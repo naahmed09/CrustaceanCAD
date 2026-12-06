@@ -36,3 +36,7 @@ Phase 1 does not start until Phase 0's exit criteria pass: CI green on all targe
 - Root cause: headless Chrome exposes `navigator.gpu` but no WebGPU adapter. wgpu 26 then builds a WebGPU-only instance, so GL is never registered (the "gl support not compiled in" message).
 - Fix: `Renderer::create_on_canvas` probes WebGPU first and falls back to a GL-only instance before the canvas gets a context. The GL device uses WebGL2 limits. Same approach as Svendsys/mandala#220 and PR #224.
 - `wasm-pack test --headless --chrome apps/mcad-web` passes locally (2 tests). A browser CI job now runs it.
+
+## Phase 1 (started 2026-12-06)
+- [x] P1.1 Geometry primitives: `Point2/3`, `Vector2/3` (distinct types), `Tolerance` (explicit), `Affine3` with inverse, OCS arbitrary-axis algorithm and conversions, robust `orient2d`/`orient3d` (via the `robust` crate, MIT/Apache). Property tests: transform inverse, OCS round trip, exact integer reference for `orient2d` (35 tests pass).
+- [ ] P1.2 onward.
