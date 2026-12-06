@@ -40,4 +40,20 @@ Phase 1 does not start until Phase 0's exit criteria pass: CI green on all targe
 ## Phase 1 (started 2026-12-06)
 - [x] P1.1 Geometry primitives: `Point2/3`, `Vector2/3` (distinct types), `Tolerance` (explicit), `Affine3` with inverse, OCS arbitrary-axis algorithm and conversions, robust `orient2d`/`orient3d` (via the `robust` crate, MIT/Apache). Property tests: transform inverse, OCS round trip, exact integer reference for `orient2d` (35 tests pass).
 - [x] P1.2 Analytic curves: `LineSeg`, `Arc2`, `Circle2`, DXF-style `Ellipse2`, bulge conversion (`segment_from_bulge`, `bulge_from_arc`), `Polyline2`, all behind a `Curve2` trait (eval, length, bbox, closest point, tessellation within chord tolerance). Unit and property tests pass.
-- [ ] P1.3 onward.
+- [x] P1.3 NURBS curves: de Boor evaluation, knot insertion, chord-length interpolation, exact rational circle, closest point that refines every local minimum (tests in `tests/nurbs.rs`).
+- [x] P1.4 Generic intersections: analytic line/line, line/circle, circle/circle, plus a tessellation-based generic fallback with arc filtering.
+- [x] P1.5 Document database (`mcad-db`): handles, object store, symbol tables (case-insensitive), header variables, `audit()` for dangling handles, duplicates and owner cycles.
+- [x] P1.6 Undo journal: `Transaction` (add, erase, modify, commit, abort) and `History` (undo, redo), with proptest coverage. Semantic diff in `mcad_db::diff`.
+- [x] P1.7 DXF ASCII and binary reader/writer (`mcad-dxf`): CRLF tolerant, line-numbered parse errors, arcs kept in degrees for exact round trips, unknown entities and objects kept verbatim.
+- [~] P1.8 Binary DXF: written and round-trip tested with our own writer. **Not verified against a real binary fixture**: the 2-byte group code width and the code ranges are assumed.
+- [~] P1.9 Round-trip gate: all 7 `mcad-dxf` round-trip tests pass (seed corpus, proptest random documents in both forms, sample document, garbage input). **Not met**: the gate needs a real DXF corpus, and the corpus has only the two seed files.
+- [~] P1.10 Fuzzing and robustness: proptest "garbage never panics" tests pass. **Not met**: no `cargo-fuzz` targets yet, and the one-CPU-hour fuzzing run has not been done.
+
+### Phase 1 blockers
+1. No real DXF corpus from producers (only seed files). The 100% round-trip gate on real files is not met.
+2. No reference CAD applications available to compare output against.
+3. Binary DXF fixture not available to verify group code width and ranges.
+4. Fuzzing: `cargo-fuzz` targets and the one-hour run are still to do.
+5. Unknown entities keep their raw pairs, but the writer does not yet preserve the original section placement exactly.
+
+Phase 2 has not started.

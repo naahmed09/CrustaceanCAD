@@ -149,10 +149,14 @@ mod tests {
     use proptest::prelude::*;
 
     fn line(x: f64) -> ObjectKind {
-        ObjectKind::Entity(Entity::Line(LineSeg {
-            a: Point2::new(x, 0.0),
-            b: Point2::new(x + 1.0, 0.0),
-        }))
+        ObjectKind::Entity {
+            geometry: Entity::Line(LineSeg {
+                a: Point2::new(x, 0.0),
+                b: Point2::new(x + 1.0, 0.0),
+            }),
+            layer: "0".into(),
+            extra: vec![],
+        }
     }
 
     #[test]

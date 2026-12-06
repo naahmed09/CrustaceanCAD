@@ -863,6 +863,11 @@ version = "0.0.0"
 [[package]]
 name = "mcad-dxf"
 version = "0.0.0"
+dependencies = [
+ "mcad-db",
+ "mcad-geom",
+ "proptest",
+]
 
 [[package]]
 name = "mcad-geom"

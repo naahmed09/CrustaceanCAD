@@ -45,8 +45,16 @@ pub enum Entity {
     Line(LineSeg),
     /// CIRCLE.
     Circle(Circle2),
-    /// ARC.
-    Arc(Arc2),
+    /// ARC. `arc` is the geometry in radians; the DXF angles in degrees are kept as read so
+    /// a write reproduces them exactly (degrees to radians and back is not exact).
+    Arc {
+        /// Geometry, counter-clockwise from start to end.
+        arc: Arc2,
+        /// Start angle as stored in the file, in degrees.
+        start_deg: f64,
+        /// End angle as stored in the file, in degrees.
+        end_deg: f64,
+    },
     /// TEXT (position and string).
     Text {
         /// Insertion point.
@@ -81,8 +89,16 @@ pub enum XValue {
 /// The kind of an object.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ObjectKind {
-    /// A drawing entity.
-    Entity(Entity),
+    /// A drawing entity: its geometry, its layer, and any group codes not modelled above
+    /// (kept so a writer can reproduce them).
+    Entity {
+        /// The modelled geometry.
+        geometry: Entity,
+        /// Layer name (group code 8).
+        layer: String,
+        /// Group codes the model does not interpret, in file order.
+        extra: Vec<(i32, RawValue)>,
+    },
     /// A symbol table record with a name and colour index (layers) or other data.
     TableRecord {
         /// Which table this record belongs to.
@@ -94,14 +110,14 @@ pub enum ObjectKind {
     },
     /// A dictionary mapping names to object handles.
     Dictionary(BTreeMap<String, Handle>),
-    /// An XRECORD holding raw group data.
-    Xrecord(Vec<RawValue>),
+    /// An XRECORD holding raw group data, with the codes as read.
+    Xrecord(Vec<(i32, RawValue)>),
     /// An object whose class we do not understand: kept so it can be written back unchanged.
     Unknown {
         /// The DXF class name.
         class: String,
-        /// The group values as read.
-        raw: Vec<RawValue>,
+        /// The group codes and values as read, in file order.
+        raw: Vec<(i32, RawValue)>,
     },
 }
 
@@ -350,6 +366,7 @@ impl fmt::Display for DbError {
 
 impl std::error::Error for DbError {}
 
+pub mod diff;
 pub mod txn;
 
 #[cfg(test)]
