@@ -1,0 +1,21 @@
+# Corpus manifest. Schema: docs/PLAN.md P0.5. Every file needs an entry.
+
+[[file]]
+path = "seed/empty.dxf"
+format = "dxf-ascii"
+version = "AC1009"
+producer = "hand-written from the public DXF Reference"
+source = "authored in this repository"
+license = "proprietary, repository-owned (ADR-0009)"
+expected = "opens"
+tags = ["seed", "minimal"]
+
+[[file]]
+path = "seed/one-line.dxf"
+format = "dxf-ascii"
+version = "AC1009"
+producer = "hand-written from the public DXF Reference"
+source = "authored in this repository"
+license = "proprietary, repository-owned (ADR-0009)"
+expected = "opens"
+tags = ["seed", "line"]

@@ -1,0 +1,13 @@
+[package]
+name = "dwg-inspect"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+mcad-dwg = { path = "../../crates/mcad-dwg" }

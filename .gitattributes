@@ -1,0 +1,3 @@
+* text=auto eol=lf
+*.dwg binary
+*.dxf text eol=lf

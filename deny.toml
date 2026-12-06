@@ -1,0 +1,27 @@
+# cargo-deny policy for Meridian CAD. See docs/adr/0005-license-policy.md.
+
+[graph]
+all-features = true
+
+[licenses]
+# Our own unpublished workspace crates are exempt. Meridian's own license is an open question (see docs/PLAN.md).
+private = { ignore = true }
+# Permissive licenses only. GPL, LGPL, AGPL and MPL are not allowed.
+allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "Unicode-3.0", "ISC", "CC0-1.0"]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { name = "openssl", reason = "Prefer rustls; keep the dependency tree small." },
+]
+
+[advisories]
+ignore = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

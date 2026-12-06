@@ -1,0 +1,27 @@
+# Status
+
+Last updated: 2026-12-06
+
+## Phase 0
+
+- [x] P0.1 Workspace skeleton: 15 library crates, 3 app shells, 2 tools. Formatting, clippy (`-D warnings`) and tests pass locally on Linux (25 tests).
+- [x] P0.2 License policy: `deny.toml`, ADR-0005, `docs/LICENSES.md`. `cargo deny check` passes.
+- [~] P0.3 CI: `.github/workflows/ci.yml` written for Linux, macOS, Windows, deny and wasm32. **Not run**: no repository exists yet.
+- [x] P0.4 Docs and ADRs: `ARCHITECTURE.md`, `COMPATIBILITY.md`, `format-notes/`, ADRs 0000–0007 and 0009.
+- [x] P0.5 Corpus layout: `tests/corpus/manifest.toml`, two seed DXF files, `corpus-runner validate` (3 unit tests plus parser tests).
+- [x] P0.6 `dwg-inspect`: `sniff` works. `dump`, `diff` and `compare-dxf` return "unsupported". The fuzz target is not yet added (needs `cargo-fuzz` on nightly).
+- [ ] P0.7 Platform traits done (`mcad-platform`). Native windows: in progress; Unicode-3.0 now allowed.
+- [ ] P0.8 Web canvas: **blocked** by the same license question as P0.7.
+
+## Open decisions for naahmed09
+1. Allow Unicode-3.0 in `deny.toml`? (Needed for winit, wgpu and most of the Rust ecosystem.)
+2. Repository for CI (name or create one).
+3. Reference CAD applications (needed for Phase 1 and later).
+
+## Next
+Phase 1 does not start until Phase 0's exit criteria pass: CI green on all targets and empty windows on macOS, Windows and in the browser.
+
+## Update (2026-12-06, later)
+- [x] P0.7 native window: `mcad-ui::run_empty_window` on winit, `mcad-render` clears through wgpu. `mcad-win --smoke` exits 0 under Xvfb with Mesa llvmpipe on Linux. **macOS and Windows not run.**
+- [~] P0.8 web canvas: `apps/mcad-web` compiles for wasm32 and clears a canvas via WebGPU or WebGL2. **Not run in a browser**; needs `wasm-pack` and a headless browser test.
+- Pending license approval: `ISC` (libloading, used by wgpu) and `CC0-1.0` (hexf-parse). `cargo deny check` currently fails on these.
