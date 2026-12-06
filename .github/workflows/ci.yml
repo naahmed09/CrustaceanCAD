@@ -46,3 +46,32 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --target wasm32-unknown-unknown -p mcad-web -p mcad-geom -p mcad-db -p mcad-dxf
+
+  smoke:
+    name: Empty window smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            app: mcad-mac
+          - os: windows-latest
+            app: mcad-win
+          - os: ubuntu-latest
+            app: mcad-win
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux display and GPU libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri
+      - name: Run smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a cargo run -p ${{ matrix.app }} -- --smoke
+      - name: Run smoke test
+        if: runner.os != 'Linux'
+        run: cargo run -p ${{ matrix.app }} -- --smoke
