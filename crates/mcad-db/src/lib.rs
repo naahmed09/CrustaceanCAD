@@ -1,12 +1,441 @@
-//! mcad-db: placeholder crate. See docs/ARCHITECTURE.md for its single responsibility.
+//! mcad-db: the document database. Every object has a handle, an owner, reactors and optional
+//! extension dictionaries and xdata. Every change goes through an undoable transaction
+//! (ADR-0001). The audit checks structural invariants and reports, never panics.
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use mcad_geom::{Arc2, Circle2, LineSeg, Point2};
+use std::collections::BTreeMap;
+use std::fmt;
 
 /// Crate identifier, used by smoke tests and diagnostics.
 pub const CRATE_NAME: &str = "mcad-db";
 
+/// A persistent object identifier (DXF group codes 5, 105, 330–369 use these).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Handle(pub u64);
+
+impl fmt::Display for Handle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:X}", self.0)
+    }
+}
+
+/// The symbol tables defined by DXF.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TableKind {
+    /// Layers.
+    Layer,
+    /// Linetypes.
+    LineType,
+    /// Text styles.
+    Style,
+    /// Dimension styles.
+    DimStyle,
+    /// Block records.
+    BlockRecord,
+    /// Application IDs.
+    AppId,
+}
+
+/// Typed entity data. Only the geometry the early phases need; other entity types arrive with
+/// their readers, and unknown ones are kept as [`ObjectKind::Unknown`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Entity {
+    /// LINE.
+    Line(LineSeg),
+    /// CIRCLE.
+    Circle(Circle2),
+    /// ARC.
+    Arc(Arc2),
+    /// TEXT (position and string).
+    Text {
+        /// Insertion point.
+        at: Point2,
+        /// Text contents.
+        value: String,
+    },
+}
+
+/// One group-code value kept verbatim for objects we do not understand.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RawValue {
+    /// String value (group codes 0–9).
+    Str(String),
+    /// Integer value (group codes 60–99 and similar).
+    Int(i64),
+    /// Floating-point value (group codes 10–59).
+    Real(f64),
+}
+
+/// Extended data value keyed by application name.
+#[derive(Debug, Clone, PartialEq)]
+pub enum XValue {
+    /// String.
+    Str(String),
+    /// Real.
+    Real(f64),
+    /// Integer.
+    Int(i64),
+}
+
+/// The kind of an object.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ObjectKind {
+    /// A drawing entity.
+    Entity(Entity),
+    /// A symbol table record with a name and colour index (layers) or other data.
+    TableRecord {
+        /// Which table this record belongs to.
+        table: TableKind,
+        /// The record name, as the user sees it.
+        name: String,
+        /// Layer colour index, or 0 for other tables.
+        color: i16,
+    },
+    /// A dictionary mapping names to object handles.
+    Dictionary(BTreeMap<String, Handle>),
+    /// An XRECORD holding raw group data.
+    Xrecord(Vec<RawValue>),
+    /// An object whose class we do not understand: kept so it can be written back unchanged.
+    Unknown {
+        /// The DXF class name.
+        class: String,
+        /// The group values as read.
+        raw: Vec<RawValue>,
+    },
+}
+
+/// One object and its relationships.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ObjectRecord {
+    /// This object's handle.
+    pub handle: Handle,
+    /// Owner handle (block record, dictionary, or owner of the object).
+    pub owner: Option<Handle>,
+    /// What the object is.
+    pub kind: ObjectKind,
+    /// Objects that observe this one (reactors, group code 102 in DXF).
+    pub reactors: Vec<Handle>,
+    /// Extension dictionary handle, if any.
+    pub ext_dict: Option<Handle>,
+    /// Extended data, keyed by application name.
+    pub xdata: BTreeMap<String, Vec<XValue>>,
+}
+
+/// One header variable, in file order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeaderVar {
+    /// The variable name, such as `$INSUNITS`.
+    pub name: String,
+    /// Its value.
+    pub value: RawValue,
+}
+
+/// Problems found by [`Database::audit`]. An empty report means the structure is sound.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct AuditReport {
+    /// Pairs `(object, missing target)` where a reference points to no object.
+    pub dangling: Vec<(Handle, Handle)>,
+    /// Handles that appear on more than one object.
+    pub duplicates: Vec<Handle>,
+    /// Owner chains that loop back on themselves.
+    pub owner_cycles: Vec<Handle>,
+}
+
+impl AuditReport {
+    /// True when no problem was found.
+    pub fn is_clean(&self) -> bool {
+        self.dangling.is_empty() && self.duplicates.is_empty() && self.owner_cycles.is_empty()
+    }
+}
+
+/// The in-memory document.
+#[derive(Debug, Clone, Default)]
+pub struct Database {
+    objects: BTreeMap<Handle, ObjectRecord>,
+    next_handle: u64,
+    tables: BTreeMap<TableKind, BTreeMap<String, Handle>>,
+    header: Vec<HeaderVar>,
+}
+
+/// Two databases are equal when they hold the same objects, names and header. The handle
+/// allocator position is not part of the document's content, so it is ignored.
+impl PartialEq for Database {
+    fn eq(&self, other: &Self) -> bool {
+        self.objects == other.objects && self.tables == other.tables && self.header == other.header
+    }
+}
+
+impl Database {
+    /// An empty database. Handles start at 1, as in DXF files.
+    pub fn new() -> Self {
+        Self {
+            next_handle: 1,
+            ..Self::default()
+        }
+    }
+
+    /// Sets the next handle to assign (for files with a `$HANDSEED`). Never goes backwards.
+    pub fn set_handle_seed(&mut self, seed: u64) {
+        self.next_handle = self.next_handle.max(seed);
+    }
+
+    /// Number of live objects.
+    pub fn len(&self) -> usize {
+        self.objects.len()
+    }
+
+    /// True when there are no objects.
+    pub fn is_empty(&self) -> bool {
+        self.objects.is_empty()
+    }
+
+    /// Looks an object up by handle.
+    pub fn get(&self, h: Handle) -> Option<&ObjectRecord> {
+        self.objects.get(&h)
+    }
+
+    /// All live objects in creation order.
+    pub fn objects(&self) -> impl Iterator<Item = &ObjectRecord> {
+        self.objects.values()
+    }
+
+    /// Inserts an object with a freshly assigned handle and registers it in its table if it is
+    /// a table record. Returns the new handle.
+    pub fn insert(&mut self, kind: ObjectKind, owner: Option<Handle>) -> Result<Handle, DbError> {
+        let handle = Handle(self.next_handle);
+        self.next_handle += 1;
+        self.insert_with_handle(handle, kind, owner)?;
+        Ok(handle)
+    }
+
+    /// Inserts an object at a known handle (used by readers). Fails if the handle is taken.
+    pub fn insert_with_handle(
+        &mut self,
+        handle: Handle,
+        kind: ObjectKind,
+        owner: Option<Handle>,
+    ) -> Result<(), DbError> {
+        if self.objects.contains_key(&handle) {
+            return Err(DbError::DuplicateHandle(handle));
+        }
+        if let ObjectKind::TableRecord { table, name, .. } = &kind {
+            let key = name.to_lowercase();
+            let names = self.tables.entry(*table).or_default();
+            if names.contains_key(&key) {
+                return Err(DbError::DuplicateName(name.clone()));
+            }
+            names.insert(key, handle);
+        }
+        self.next_handle = self.next_handle.max(handle.0 + 1);
+        let record = ObjectRecord {
+            handle,
+            owner,
+            kind,
+            reactors: Vec::new(),
+            ext_dict: None,
+            xdata: BTreeMap::new(),
+        };
+        self.objects.insert(handle, record);
+        Ok(())
+    }
+
+    /// Removes an object. Table names are unregistered so the name can be reused.
+    pub fn erase(&mut self, h: Handle) -> Result<ObjectRecord, DbError> {
+        let record = self.objects.remove(&h).ok_or(DbError::NoSuchObject(h))?;
+        if let ObjectKind::TableRecord { table, name, .. } = &record.kind {
+            if let Some(names) = self.tables.get_mut(table) {
+                names.remove(&name.to_lowercase());
+            }
+        }
+        Ok(record)
+    }
+
+    /// Replaces an object's kind in place (used for edits; transactions record the old one).
+    pub fn replace_kind(&mut self, h: Handle, kind: ObjectKind) -> Result<ObjectKind, DbError> {
+        let record = self.objects.get_mut(&h).ok_or(DbError::NoSuchObject(h))?;
+        Ok(std::mem::replace(&mut record.kind, kind))
+    }
+
+    /// Looks up a named record in a symbol table, case-insensitively.
+    pub fn table_lookup(&self, table: TableKind, name: &str) -> Option<Handle> {
+        self.tables.get(&table)?.get(&name.to_lowercase()).copied()
+    }
+
+    /// Sets (or replaces) a header variable.
+    pub fn set_header(&mut self, name: &str, value: RawValue) {
+        match self.header.iter_mut().find(|v| v.name == name) {
+            Some(v) => v.value = value,
+            None => self.header.push(HeaderVar {
+                name: name.to_string(),
+                value,
+            }),
+        }
+    }
+
+    /// Header variables in the order they were set.
+    pub fn header(&self) -> &[HeaderVar] {
+        &self.header
+    }
+
+    /// Checks structural invariants: every reference resolves, handles are unique, and owner
+    /// chains terminate. Returns a report; never panics.
+    pub fn audit(&self) -> AuditReport {
+        // Keys of a map are unique by construction; check that each record's own handle
+        // matches the key it is stored under, which is what a corrupted map would break.
+        let mut report = AuditReport {
+            duplicates: self
+                .objects
+                .iter()
+                .filter(|(k, rec)| **k != rec.handle)
+                .map(|(k, _)| *k)
+                .collect(),
+            ..AuditReport::default()
+        };
+        for rec in self.objects() {
+            let refs = references(rec);
+            for target in refs {
+                if !self.objects.contains_key(&target) {
+                    report.dangling.push((rec.handle, target));
+                }
+            }
+            // Walk the owner chain; a chain longer than the object count must loop.
+            let mut cur = rec.owner;
+            let mut steps = 0usize;
+            while let Some(h) = cur {
+                steps += 1;
+                if steps > self.objects.len() + 1 {
+                    report.owner_cycles.push(rec.handle);
+                    break;
+                }
+                cur = self.get(h).and_then(|o| o.owner);
+            }
+        }
+        report
+    }
+}
+
+/// Handles referenced by an object (owner, reactors, extension dictionary, dictionary values).
+fn references(rec: &ObjectRecord) -> Vec<Handle> {
+    let mut out: Vec<Handle> = Vec::new();
+    out.extend(rec.owner);
+    out.extend(rec.reactors.iter().copied());
+    out.extend(rec.ext_dict);
+    if let ObjectKind::Dictionary(map) = &rec.kind {
+        out.extend(map.values().copied());
+    }
+    out
+}
+
+/// Errors from database operations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DbError {
+    /// The handle is already used by another object.
+    DuplicateHandle(Handle),
+    /// The table already has a record with this name.
+    DuplicateName(String),
+    /// No live object has this handle.
+    NoSuchObject(Handle),
+}
+
+impl fmt::Display for DbError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            DbError::DuplicateHandle(h) => write!(f, "handle {h} already in use"),
+            DbError::DuplicateName(n) => write!(f, "name '{n}' already exists in its table"),
+            DbError::NoSuchObject(h) => write!(f, "no object with handle {h}"),
+        }
+    }
+}
+
+impl std::error::Error for DbError {}
+
+pub mod txn;
+
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod tests {
+    use super::*;
+
+    fn layer(name: &str) -> ObjectKind {
+        ObjectKind::TableRecord {
+            table: TableKind::Layer,
+            name: name.into(),
+            color: 7,
+        }
+    }
+
     #[test]
-    fn crate_name_is_set() {
-        assert!(!super::CRATE_NAME.is_empty());
+    fn insert_and_lookup_by_handle_and_name() {
+        let mut db = Database::new();
+        let h = db.insert(layer("Walls"), None).expect("insert");
+        assert_eq!(db.table_lookup(TableKind::Layer, "walls"), Some(h));
+        assert!(db.get(h).is_some());
+        assert_eq!(db.len(), 1);
+    }
+
+    #[test]
+    fn duplicate_names_are_rejected_case_insensitively() {
+        let mut db = Database::new();
+        db.insert(layer("A"), None).expect("first");
+        assert_eq!(
+            db.insert(layer("a"), None),
+            Err(DbError::DuplicateName("a".into()))
+        );
+    }
+
+    #[test]
+    fn erase_frees_the_name() {
+        let mut db = Database::new();
+        let h = db.insert(layer("Temp"), None).expect("insert");
+        db.erase(h).expect("erase");
+        assert!(db.table_lookup(TableKind::Layer, "temp").is_none());
+        assert!(db.insert(layer("Temp"), None).is_ok());
+    }
+
+    #[test]
+    fn audit_finds_dangling_owner() {
+        let mut db = Database::new();
+        db.insert(ObjectKind::Xrecord(vec![]), Some(Handle(999)))
+            .expect("insert");
+        let report = db.audit();
+        assert_eq!(report.dangling.len(), 1);
+        assert!(!report.is_clean());
+    }
+
+    #[test]
+    fn audit_is_clean_for_a_sound_document() {
+        let mut db = Database::new();
+        let owner = db
+            .insert(ObjectKind::Dictionary(BTreeMap::new()), None)
+            .expect("dict");
+        db.insert(ObjectKind::Xrecord(vec![]), Some(owner))
+            .expect("child");
+        assert!(db.audit().is_clean());
+    }
+
+    #[test]
+    fn audit_reports_a_loop_instead_of_hanging() {
+        let mut db = Database::new();
+        let a = db.insert(ObjectKind::Xrecord(vec![]), None).expect("a");
+        let b = db.insert(ObjectKind::Xrecord(vec![]), Some(a)).expect("b");
+        // Make a's owner b, creating a cycle.
+        db.replace_kind(a, ObjectKind::Xrecord(vec![]))
+            .expect("kind");
+        if let Some(rec) = db.objects.get_mut(&a) {
+            rec.owner = Some(b);
+        }
+        assert!(!db.audit().owner_cycles.is_empty());
+    }
+
+    #[test]
+    fn header_variables_keep_order_and_update_in_place() {
+        let mut db = Database::new();
+        db.set_header("$INSUNITS", RawValue::Int(4));
+        db.set_header("$LUNITS", RawValue::Int(2));
+        db.set_header("$INSUNITS", RawValue::Int(6));
+        let names: Vec<&str> = db.header().iter().map(|h| h.name.as_str()).collect();
+        assert_eq!(names, vec!["$INSUNITS", "$LUNITS"]);
+        assert_eq!(db.header()[0].value, RawValue::Int(6));
     }
 }

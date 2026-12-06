@@ -8,3 +8,9 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+mcad-geom = { path = "../mcad-geom" }
+
+[dev-dependencies]
+proptest = "1"
