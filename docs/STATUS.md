@@ -30,3 +30,4 @@ Phase 1 does not start until Phase 0's exit criteria pass: CI green on all targe
 - `apps/mcad-web/tests/web.rs` creates a canvas, calls `Renderer::create` and clears it. It runs with `wasm-pack test --headless --chrome apps/mcad-web`, using `apps/mcad-web/webdriver.json` for Chrome flags.
 - **Blocked:** in headless Chrome 158 here, wgpu reports `NoAdapter`. WebGL2 is available, but wgpu says the GL backend is "not compiled in" on wasm, and `navigator.gpu` is absent, so WebGPU is unavailable. The cause is not yet found.
 - The test is not in CI yet, so main stays green. P0.8 stays open until the test passes.
+- Tried wgpu 25 (does not compile against our renderer code) and 27 (same NoAdapter). The test browser does provide WebGL2 (`webgl2_context_is_available` passes). wgpu-core's `gles` cfg is enabled on wasm, yet the runtime still reports GL "not compiled in". Unresolved.

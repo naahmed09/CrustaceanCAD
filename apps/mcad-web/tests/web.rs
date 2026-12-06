@@ -35,3 +35,17 @@ async fn clears_a_canvas_in_the_browser() {
         })
         .expect("clear frame");
 }
+
+#[wasm_bindgen_test]
+fn webgl2_context_is_available() {
+    let document = web_sys::window()
+        .and_then(|w| w.document())
+        .expect("document");
+    let canvas: web_sys::HtmlCanvasElement = document
+        .create_element("canvas")
+        .expect("create canvas")
+        .dyn_into()
+        .expect("is a canvas");
+    let ctx = canvas.get_context("webgl2").expect("get_context call");
+    assert!(ctx.is_some(), "WebGL2 context unavailable in the test browser");
+}
