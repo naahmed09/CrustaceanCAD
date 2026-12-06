@@ -69,8 +69,43 @@ impl<'w> Renderer<'w> {
         width: u32,
         height: u32,
     ) -> Result<Self, RenderError> {
-        let target = target.into();
-        let instance = wgpu::Instance::default();
+        Self::build(wgpu::Instance::default(), target.into(), width, height).await
+    }
+
+    /// Creates a renderer on a browser canvas. Uses WebGPU when the browser offers an
+    /// adapter, otherwise WebGL2. The choice is made before the canvas gets a context,
+    /// because a canvas keeps the context type of its first `get_context` call.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn create_on_canvas(
+        canvas: web_sys::HtmlCanvasElement,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, RenderError> {
+        let webgpu = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::BROWSER_WEBGPU,
+            ..Default::default()
+        });
+        let webgpu_ok = webgpu
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .is_ok();
+        let instance = if webgpu_ok {
+            webgpu
+        } else {
+            wgpu::Instance::new(&wgpu::InstanceDescriptor {
+                backends: wgpu::Backends::GL,
+                ..Default::default()
+            })
+        };
+        Self::build(instance, wgpu::SurfaceTarget::Canvas(canvas), width, height).await
+    }
+
+    async fn build(
+        instance: wgpu::Instance,
+        target: wgpu::SurfaceTarget<'w>,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, RenderError> {
         let surface = instance
             .create_surface(target)
             .map_err(|e| RenderError::Surface(e.to_string()))?;
@@ -81,8 +116,17 @@ impl<'w> Renderer<'w> {
             })
             .await
             .map_err(|e| RenderError::NoAdapter(e.to_string()))?;
+        // WebGL2 has no compute limits, so asking for default limits fails on it.
+        let required_limits = if adapter.get_info().backend == wgpu::Backend::Gl {
+            wgpu::Limits::downlevel_webgl2_defaults()
+        } else {
+            wgpu::Limits::default()
+        };
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default())
+            .request_device(&wgpu::DeviceDescriptor {
+                required_limits,
+                ..Default::default()
+            })
             .await
             .map_err(|e| RenderError::Device(e.to_string()))?;
         let caps = surface.get_capabilities(&adapter);

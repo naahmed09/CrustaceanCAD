@@ -26,7 +26,7 @@ mod web {
             .ok_or_else(|| JsValue::from_str("missing #mcad-canvas"))?
             .dyn_into()?;
         let (w, h) = (canvas.width().max(1), canvas.height().max(1));
-        let mut renderer = Renderer::create(wgpu::SurfaceTarget::Canvas(canvas), w, h)
+        let mut renderer = Renderer::create_on_canvas(canvas, w, h)
             .await
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         renderer

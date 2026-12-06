@@ -75,3 +75,18 @@ jobs:
       - name: Run smoke test
         if: runner.os != 'Linux'
         run: cargo run -p ${{ matrix.app }} -- --smoke
+
+  browser:
+    name: Web canvas browser test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: v0.13.1
+      - name: Run wasm-bindgen tests in headless Chrome
+        run: wasm-pack test --headless --chrome apps/mcad-web

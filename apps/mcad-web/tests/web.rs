@@ -23,7 +23,7 @@ async fn clears_a_canvas_in_the_browser() {
     let body = document.body().expect("body");
     let _ = body.append_child(&canvas);
 
-    let mut renderer = Renderer::create(wgpu::SurfaceTarget::Canvas(canvas), 64, 64)
+    let mut renderer = Renderer::create_on_canvas(canvas, 64, 64)
         .await
         .expect("renderer on canvas");
     renderer
