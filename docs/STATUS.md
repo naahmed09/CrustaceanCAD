@@ -39,4 +39,5 @@ Phase 1 does not start until Phase 0's exit criteria pass: CI green on all targe
 
 ## Phase 1 (started 2026-12-06)
 - [x] P1.1 Geometry primitives: `Point2/3`, `Vector2/3` (distinct types), `Tolerance` (explicit), `Affine3` with inverse, OCS arbitrary-axis algorithm and conversions, robust `orient2d`/`orient3d` (via the `robust` crate, MIT/Apache). Property tests: transform inverse, OCS round trip, exact integer reference for `orient2d` (35 tests pass).
-- [ ] P1.2 onward.
+- [x] P1.2 Analytic curves: `LineSeg`, `Arc2`, `Circle2`, DXF-style `Ellipse2`, bulge conversion (`segment_from_bulge`, `bulge_from_arc`), `Polyline2`, all behind a `Curve2` trait (eval, length, bbox, closest point, tessellation within chord tolerance). Unit and property tests pass.
+- [ ] P1.3 onward.

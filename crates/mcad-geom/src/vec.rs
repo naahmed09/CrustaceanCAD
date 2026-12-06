@@ -167,3 +167,24 @@ impl Mul<f64> for Vector3 {
         Self::new(self.x * k, self.y * k, self.z * k)
     }
 }
+
+impl Sub for Vector2 {
+    type Output = Vector2;
+    fn sub(self, o: Self) -> Self {
+        Self::new(self.x - o.x, self.y - o.y)
+    }
+}
+
+impl Add for Vector2 {
+    type Output = Vector2;
+    fn add(self, o: Self) -> Self {
+        Self::new(self.x + o.x, self.y + o.y)
+    }
+}
+
+impl Mul<f64> for Vector2 {
+    type Output = Vector2;
+    fn mul(self, k: f64) -> Self {
+        Self::new(self.x * k, self.y * k)
+    }
+}

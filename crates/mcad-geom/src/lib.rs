@@ -2,12 +2,17 @@
 //! OCS (object coordinate system) helpers and robust orientation predicates.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+pub mod curve2;
 pub mod ocs;
 pub mod predicates;
 pub mod tolerance;
 pub mod transform;
 pub mod vec;
 
+pub use curve2::{
+    Arc2, Circle2, Curve2, Ellipse2, LineSeg, Polyline2, Segment2, Vertex2, bulge_from_arc,
+    segment_from_bulge,
+};
 pub use ocs::{arbitrary_axis_x, ocs_basis, ocs_to_wcs, wcs_to_ocs};
 pub use predicates::{orient2d, orient3d};
 pub use tolerance::Tolerance;
