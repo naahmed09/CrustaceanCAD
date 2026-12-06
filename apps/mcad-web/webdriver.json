@@ -1,0 +1,12 @@
+{
+  "goog:chromeOptions": {
+    "args": [
+      "--headless=new",
+      "--no-sandbox",
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader",
+      "--enable-features=Vulkan,WebGPU",
+      "--ignore-gpu-blocklist"
+    ]
+  }
+}

@@ -25,3 +25,8 @@ Phase 1 does not start until Phase 0's exit criteria pass: CI green on all targe
 - [x] P0.7 native window: `mcad-ui::run_empty_window` on winit, `mcad-render` clears through wgpu. `mcad-win --smoke` exits 0 under Xvfb with Mesa llvmpipe on Linux. **macOS and Windows not run.**
 - [~] P0.8 web canvas: `apps/mcad-web` compiles for wasm32 and clears a canvas via WebGPU or WebGL2. **Not run in a browser**; needs `wasm-pack` and a headless browser test.
 - Pending license approval: `ISC` (libloading, used by wgpu) and `CC0-1.0` (hexf-parse). `cargo deny check` currently fails on these.
+
+## P0.8 browser test (2026-12-06)
+- `apps/mcad-web/tests/web.rs` creates a canvas, calls `Renderer::create` and clears it. It runs with `wasm-pack test --headless --chrome apps/mcad-web`, using `apps/mcad-web/webdriver.json` for Chrome flags.
+- **Blocked:** in headless Chrome 158 here, wgpu reports `NoAdapter`. WebGL2 is available, but wgpu says the GL backend is "not compiled in" on wasm, and `navigator.gpu` is absent, so WebGPU is unavailable. The cause is not yet found.
+- The test is not in CI yet, so main stays green. P0.8 stays open until the test passes.

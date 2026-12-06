@@ -14,3 +14,6 @@ wgpu = "26"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster = "0.4"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "26", features = ["webgl"] }

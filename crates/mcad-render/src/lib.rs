@@ -7,8 +7,8 @@ pub const CRATE_NAME: &str = "mcad-render";
 /// Errors from setting up or drawing to a GPU surface.
 #[derive(Debug)]
 pub enum RenderError {
-    /// No suitable GPU adapter was found.
-    NoAdapter,
+    /// No suitable GPU adapter was found. The string carries the backend's reason.
+    NoAdapter(String),
     /// The device could not be created.
     Device(String),
     /// The surface could not be created or configured.
@@ -20,7 +20,7 @@ pub enum RenderError {
 impl std::fmt::Display for RenderError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            RenderError::NoAdapter => write!(f, "no suitable GPU adapter"),
+            RenderError::NoAdapter(m) => write!(f, "no suitable GPU adapter: {m}"),
             RenderError::Device(m) => write!(f, "device error: {m}"),
             RenderError::Surface(m) => write!(f, "surface error: {m}"),
             RenderError::Frame(m) => write!(f, "frame error: {m}"),
@@ -80,7 +80,7 @@ impl<'w> Renderer<'w> {
                 ..Default::default()
             })
             .await
-            .map_err(|_| RenderError::NoAdapter)?;
+            .map_err(|e| RenderError::NoAdapter(e.to_string()))?;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor::default())
             .await
@@ -180,8 +180,8 @@ mod tests {
     #[test]
     fn render_error_messages_are_readable() {
         assert_eq!(
-            RenderError::NoAdapter.to_string(),
-            "no suitable GPU adapter"
+            RenderError::NoAdapter("none".into()).to_string(),
+            "no suitable GPU adapter: none"
         );
     }
 }
