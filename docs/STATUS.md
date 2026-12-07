@@ -90,4 +90,8 @@ Phase 2 has not started.
   - `mcad-render::linetype`: `.lin` parser for simple dash patterns, with line-numbered errors. Complex linetypes are skipped and listed.
   - Property test: arbitrary text never panics the `.lin` parser. A cargo-fuzz target is not created yet.
   - **Not done:** full ACI table (indices 10 to 255 return `None`), complex linetype shapes and text, lineweight display, and golden images. Golden images need a reference application (ADR-0012).
-- [ ] P3.4 to P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
+- [~] P3.4 Text: **partial**. Implemented, unvalidated against golden images, in `mcad-text`:
+  - `mtext::parse`: MTEXT inline codes (`\P`, `\L`/`\l`, `\O`/`\o`, `\K`/`\k`, `\f`, `\H`, `\C`, `\~`, escapes, `{}` groups). Unknown codes are dropped. Property test: arbitrary input never panics. A fuzz target is not created yet.
+  - `align::anchor_offset`: TEXT horizontal and vertical justification (group codes 72 and 73).
+  - **Not done:** SHX/SHP fonts (including big fonts), TTF through `ttf-parser` and `rustybuzz`, stacked fractions (`\S`), MTEXT layout, font substitution, and our own stroke font. Golden images need a reference application (ADR-0012).
+- [ ] P3.5 to P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
