@@ -18,6 +18,7 @@ pub mod draw;
 pub mod dynblock;
 pub mod geomods;
 pub mod lispaccess;
+pub mod lispcmd;
 pub mod manage;
 pub mod modify;
 pub mod prompt;
@@ -57,6 +58,7 @@ pub struct Session {
     active: Option<(String, String)>,
     last: Option<String>,
     transcript: Vec<String>,
+    scratch: Vec<String>,
 }
 
 /// Why a name could not be resolved.
@@ -158,7 +160,15 @@ impl Session {
         self.finish_or_continue(&name, outcome)
     }
 
+    /// Answers kept by the running command. A handler pushes what it needs between inputs, and
+    /// the list is cleared when the next command starts. It is not cleared when a command ends,
+    /// so a caller can read what the last command collected.
+    pub fn scratch(&mut self) -> &mut Vec<String> {
+        &mut self.scratch
+    }
+
     fn start(&mut self, name: &str, args: &str) -> Outcome {
+        self.scratch.clear();
         self.last = Some(name.to_string());
         self.transcript.push(format!("Command: {name}"));
         let Some(handler) = self.commands.get(name).copied() else {

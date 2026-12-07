@@ -384,3 +384,14 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 **Not done:** point and window picks in `ssget` (they need a user), `entnext` and `entsel`, and `ssget` filters other than codes 0 and 8. `entmod` does not change the other group codes. Dictionary objects are not described by `entget`. Group codes and `getvar` results are not checked against AutoCAD.
 
 **Needs AutoCAD files, unvalidated:** the group codes `entget` returns, the entity names, and `ssget` window semantics on a real drawing all need comparing with AutoCAD output.
+
+### P9.3 Command integration: **partial**. Implemented in `mcad-cmd::lispcmd` with tests:
+
+- `command` and `vl-cmdf` type each argument into the command session as one answer. Strings and numbers go as text, a point list `(x y)` goes as `x,y`, nil is skipped, and `""` is Enter. A cancelled or failed command is returned as a LISP error.
+- The get functions `getpoint`, `getstring`, `getint`, `getreal` and `getdist` take their answers from a scripted queue (`DrawingEnv::inputs`) and record their prompts. `ESC` in the queue gives nil, as Esc does. An empty queue is an error.
+- The command session gained a per-command scratch list (`Session::scratch`), so a multi-step handler can keep its answers. The list is cleared when the next command starts.
+- Tests: 10 integration tests (`tests/lisp_command.rs`) drive a two-point LINE handler from LISP.
+
+**Not done:** a live user, so the get functions read from a queue. Re-prompting after a bad answer (the error is returned). `initget` keyword checks, `getkword`, `getcorner`, `getangle`, and entity selection prompts. The drawing command handlers (LINE, CIRCLE and the rest) are not registered on the session by this crate. The host does that, and `draw::Drafter` is not yet wired in as a session handler.
+
+**Needs AutoCAD, unvalidated:** what `command` does with edge cases (a nil answer, a repeated Enter, a point typed as a number) needs comparing with AutoCAD.

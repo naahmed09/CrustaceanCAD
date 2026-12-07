@@ -738,7 +738,7 @@ Suggestions only. Nothing here is acted on until you approve it.
 ### Phase 9 – Automation
 - [~] P9.1 LISP core: partial (see docs/STATUS.md)
 - [~] P9.2 Drawing access: partial (see docs/STATUS.md)
-- [ ] P9.3 Command integration
+- [~] P9.3 Command integration: partial (see docs/STATUS.md)
 - [ ] P9.4 Visual LISP extensions
 - [ ] P9.5 DCL
 - [ ] P9.6 Rust plugin API

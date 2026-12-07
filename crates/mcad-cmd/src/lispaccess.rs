@@ -16,7 +16,7 @@
 //! match AutoCAD is unconfirmed.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::f64::consts::TAU;
 use std::rc::Rc;
 
@@ -25,6 +25,7 @@ use mcad_geom::{Arc2, Circle2, LineSeg, Point2};
 use mcad_index::Bounds2;
 use mcad_lisp::{Interp, LispError, Value};
 
+use crate::Session;
 use crate::selection::{Filter, Item, Mode, Selector};
 use crate::sysvar::{Registry, SysVarError, VarType};
 
@@ -36,6 +37,14 @@ pub struct DrawingEnv {
     pub db: Database,
     /// The system variables.
     pub vars: Registry,
+    /// The command session that `command` and `vl-cmdf` drive. The host registers the command
+    /// handlers on it.
+    pub session: Session,
+    /// Scripted answers for `getpoint`, `getstring` and the other get functions, used in order.
+    /// The text `ESC` makes a get function return nil.
+    pub inputs: VecDeque<String>,
+    /// Prompts shown to the get functions, in order.
+    pub prompts: Vec<String>,
     previous: Vec<u64>,
     last: Option<u64>,
 }
@@ -45,6 +54,9 @@ impl Default for DrawingEnv {
         Self {
             db: Database::new(),
             vars: Registry::new(),
+            session: Session::new(),
+            inputs: VecDeque::new(),
+            prompts: Vec::new(),
             previous: Vec::new(),
             last: None,
         }
@@ -108,7 +120,7 @@ fn handle_of(name: &str, v: &Value) -> Result<Handle, LispError> {
     }
 }
 
-fn real_of(name: &str, v: &Value) -> Result<f64, LispError> {
+pub(crate) fn real_of(name: &str, v: &Value) -> Result<f64, LispError> {
     let r = match v {
         Value::Int(i) => *i as f64,
         Value::Real(r) => *r,
@@ -121,21 +133,21 @@ fn real_of(name: &str, v: &Value) -> Result<f64, LispError> {
     }
 }
 
-fn int_of(name: &str, v: &Value) -> Result<i64, LispError> {
+pub(crate) fn int_of(name: &str, v: &Value) -> Result<i64, LispError> {
     match v {
         Value::Int(i) => Ok(*i),
         _ => Err(type_err(name, "integer")),
     }
 }
 
-fn str_of(name: &str, v: &Value) -> Result<String, LispError> {
+pub(crate) fn str_of(name: &str, v: &Value) -> Result<String, LispError> {
     match v {
         Value::Str(s) => Ok(s.clone()),
         _ => Err(type_err(name, "string")),
     }
 }
 
-fn point_of(name: &str, v: &Value) -> Result<Point2, LispError> {
+pub(crate) fn point_of(name: &str, v: &Value) -> Result<Point2, LispError> {
     match v {
         Value::List(items) => match items.as_slice() {
             [x, y, ..] => Ok(Point2::new(real_of(name, x)?, real_of(name, y)?)),
@@ -145,7 +157,7 @@ fn point_of(name: &str, v: &Value) -> Result<Point2, LispError> {
     }
 }
 
-fn point_value(p: Point2) -> Value {
+pub(crate) fn point_value(p: Point2) -> Value {
     Value::List(vec![Value::Real(p.x), Value::Real(p.y), Value::Real(0.0)])
 }
 
