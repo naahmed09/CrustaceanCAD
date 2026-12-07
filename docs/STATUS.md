@@ -214,3 +214,8 @@ Phase 2 has not started.
   - **Not done:** drawing the caret and selection; code-aware deletion (backspace removes one source character, which can leave a code unread); undo inside the editor; fields inside MTEXT; the in-place editor UI. The fuzz runs are short (256 cases each), not the one-CPU-hour run the exit criteria ask for.
   - **Needs AutoCAD files:** comparing the parsed and written MTEXT with a reference application's output.
 - [ ] P6.6 to P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
+
+## Known bug fixed: NURBS closest point (P1.3, found and fixed 2026-12-07)
+
+- `NurbsCurve::closest_point` searched the distance samples for minima. On a curve that changes fast between samples, the true minimum could fall outside the refined bracket, so the result was up to about 3e-3 away. The test `interpolation_passes_through_fit_points` failed on that input.
+- Fix: find the sign changes of the foot-point function (C(t) - p) . C'(t) on 2000 samples, then bisect each one. The minimal failing input is kept in `crates/mcad-geom/tests/nurbs.proptest-regressions` and replays first.

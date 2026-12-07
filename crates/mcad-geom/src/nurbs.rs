@@ -367,37 +367,41 @@ impl Curve2 for NurbsCurve {
         (lo, hi)
     }
     fn closest_point(&self, p: Point2) -> (f64, Point2) {
-        // Sample, then refine every local minimum of the distance, so a nearer branch of the
-        // curve is never missed because a farther one was sampled first.
+        // The foot-point function g(t) = (C(t) - p) . C'(t) is the derivative of half the squared
+        // distance. Its sign changes from negative to positive mark the local minima of the
+        // distance. Sampling the sign of g finds them even where the distance changes so fast
+        // between samples that its own samples miss the minimum (the distance itself does not).
         let (a, b) = self.domain();
-        let n = 1000;
+        let n = 2000;
+        let h = (b - a) * 1e-7;
+        let g = |t: f64| {
+            let lo = (t - h).max(a);
+            let hi = (t + h).min(b);
+            let d1 = (self.eval(hi) - self.eval(lo)) * (1.0 / (hi - lo));
+            (self.eval(t) - p).dot(d1)
+        };
         let ts: Vec<f64> = (0..=n).map(|i| a + (b - a) * i as f64 / n as f64).collect();
-        let ds: Vec<f64> = ts
-            .iter()
-            .map(|&t| (self.point_at(t) - p).length())
-            .collect();
-        let step = (b - a) / n as f64;
-        let gr = (5f64.sqrt() - 1.0) / 2.0;
-        let mut best = (a, self.point_at(a));
-        let mut best_d = f64::INFINITY;
-        for i in 0..=n {
-            let left = if i == 0 { f64::INFINITY } else { ds[i - 1] };
-            let right = if i == n { f64::INFINITY } else { ds[i + 1] };
-            if ds[i] > left || ds[i] > right {
-                continue;
-            }
-            let (mut lo, mut hi) = ((ts[i] - step).max(a), (ts[i] + step).min(b));
-            for _ in 0..120 {
-                let c = hi - gr * (hi - lo);
-                let d = lo + gr * (hi - lo);
-                if (self.point_at(c) - p).length() < (self.point_at(d) - p).length() {
-                    hi = d;
-                } else {
-                    lo = c;
+        let gs: Vec<f64> = ts.iter().map(|&t| g(t)).collect();
+        let mut candidates: Vec<f64> = vec![a, b];
+        for i in 0..n {
+            let (g0, g1) = (gs[i], gs[i + 1]);
+            if g0 < 0.0 && g1 >= 0.0 {
+                let (mut lo, mut hi) = (ts[i], ts[i + 1]);
+                for _ in 0..80 {
+                    let mid = (lo + hi) / 2.0;
+                    if g(mid) < 0.0 {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
                 }
+                candidates.push((lo + hi) / 2.0);
             }
-            let t = (lo + hi) / 2.0;
-            let q = self.point_at(t);
+        }
+        let mut best = (a, self.eval(a));
+        let mut best_d = f64::INFINITY;
+        for t in candidates {
+            let q = self.eval(t);
             let dq = (q - p).length();
             if dq < best_d {
                 best_d = dq;
