@@ -200,4 +200,10 @@ Phase 2 has not started.
   - CONTINUE: `continue_chain` chains each dimension from the previous one's end.
   - **Not done:** QDIM, DIMEDIT and DIMTEDIT; the drawing does not yet link dimensions to the geometry they measure, so editing a line through a command does not update its dimension; the DIM command prompts; reading the parameters from `mcad-db::dimstyle`.
   - **Unvalidated against AutoCAD, needs AutoCAD files:** the baseline spacing rule and the continued-chain placement follow our reading of the public conventions. They must be compared with a reference application before this milestone is complete.
-- [ ] P6.4 to P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
+- [~] P6.4 Leaders and multileaders: **partial**. Implemented in `mcad-dim::leader` with tests:
+  - LEADER (`leader`): a polyline with an arrowhead on its first point. Needs at least two distinct points.
+  - MLEADER (`multileader`): one or more arrow points, each with a straight leader to a shared landing, a short horizontal landing and the text after it.
+  - `LeaderStyle` holds the parameters (arrow size, landing length, text gap and height).
+  - **Not done:** the LEADER and MLEADER command prompts; MLEADERSTYLE as stored style records; spline leaders; block content in multileaders; collecting text from MTEXT.
+  - **Unvalidated against AutoCAD, needs AutoCAD files:** the arrow size, landing length, gap and text placement are our defaults from the public conventions. Golden comparisons with reference leaders are not done.
+- [ ] P6.5 to P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.

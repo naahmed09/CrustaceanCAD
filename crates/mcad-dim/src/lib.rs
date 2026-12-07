@@ -10,10 +10,12 @@
 //!
 //! Done: linear (horizontal, vertical, rotated and aligned), radial and diameter.
 //! Associativity and baseline and continue are in [`chain`] (P6.3, partial).
+//! Leaders and multileaders are in [`leader`] (P6.4, partial).
 //! Not done: angular, ordinate, arc length and jogged; QDIM; reading the parameters
 //! from `mcad-db::dimstyle`.
 
 pub mod chain;
+pub mod leader;
 
 use mcad_geom::{LineSeg, Point2, Vector2};
 
@@ -86,6 +88,8 @@ pub enum DimError {
     CoincidentPoints,
     /// The radius is not positive.
     BadRadius,
+    /// Too few points for the leader kind.
+    TooFewPoints,
 }
 
 impl std::fmt::Display for DimError {
@@ -93,6 +97,7 @@ impl std::fmt::Display for DimError {
         match self {
             Self::CoincidentPoints => write!(f, "the two points coincide"),
             Self::BadRadius => write!(f, "the radius must be positive"),
+            Self::TooFewPoints => write!(f, "too few points for this leader"),
         }
     }
 }
