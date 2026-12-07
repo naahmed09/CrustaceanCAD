@@ -264,4 +264,13 @@ All eight Phase 6 milestones have partial implementations (P6.1 to P6.8). Phase 
   - Script commands ATTDEF, PLACE, ATTEDIT and ATTSYNC, with a script test.
   - **Not done:** EATTEDIT (the enhanced attribute dialog; the value edit above is the same operation without the dialog), removing an attribute definition (so ATTSYNC's dropping of removed tags is not reachable from a command yet), the attribute manager palette, and attribute prompts (ATTDEF's prompt text is not kept).
   - **Unvalidated against AutoCAD, needs AutoCAD files:** whether ATTSYNC matches AutoCAD's rules for kept and dropped values is unchecked. Its drawn result must be compared with a reference drawing.
-- [ ] P7.3 to P7.6: not started. Phase 7's exit checks need saved DWG files that reopen in a reference application, and reference renders for dynamic blocks, so Phase 7 stays incomplete.
+- [~] P7.3 Xref manager: **partial**. Implemented in `mcad-db::xrefmgr` with unit tests and a fixture test per edition:
+  - ATTACH and OVERLAY (`attach`), with overlay kept as its own kind. A file that is not found is refused. Nesting into a parent is checked, and an xref cannot contain itself.
+  - UNLOAD and RELOAD (`unload`, `reload`), with a missing file marked as missing.
+  - BIND (`bind`) marks the xref as bound. DETACH (`detach`) is refused while other xrefs are nested in it.
+  - Path types (`PathType::{Absolute, Relative, NoPath}`) with the stored form and the candidate paths. The joined path uses the host's own separator, so Windows-style paths resolve.
+  - Change notification: `refresh` compares each file's stamp with the one seen before, reports changed files, and marks vanished ones as missing.
+  - Fixture test: the same project (a relative attach, then unload and reload) runs on macOS-style, Windows-style and web-style paths. The web edition has no folder, so its store is keyed by name only.
+  - **Not done:** bind naming (`NAME$0$BLOCK`) and the bound contents (the drawing loader supplies them); the xref manager palette; the nesting rule for overlays in a host that is itself an xref; and the web edition's own store (it uses the fixture's stand-in).
+  - **Unvalidated against AutoCAD, needs AutoCAD files:** the path types and their stored form, the search order and the bind rules follow our reading of the public conventions. A reference drawing with nested xrefs is needed to check them.
+- [ ] P7.4 to P7.6: not started. Phase 7's exit checks need saved DWG files that reopen in a reference application, and reference renders for dynamic blocks, so Phase 7 stays incomplete.

@@ -371,6 +371,7 @@ pub mod diff;
 pub mod dimstyle;
 pub mod txn;
 pub mod xref;
+pub mod xrefmgr;
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
