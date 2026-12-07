@@ -6,6 +6,8 @@
     clippy::indexing_slicing
 )]
 
+pub mod bits;
+
 /// Crate identifier, used by smoke tests and diagnostics.
 pub const CRATE_NAME: &str = "mcad-dwg";
 

@@ -859,6 +859,9 @@ version = "0.0.0"
 [[package]]
 name = "mcad-dwg"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "mcad-dxf"
