@@ -423,3 +423,20 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 **Build note:** `mcad-ui` does not build for wasm32 (the existing `Renderer::new` in the window code). CI's wasm job does not include `mcad-ui`, so this was never gated. It is not caused by P9.5.
 
 **Needs AutoCAD, unvalidated:** the DCL grammar as we read it, the key and status rules (for example the implicit `accept` and `cancel` keys), and the dump format are not checked against AutoCAD.
+
+### P9.6 Rust plugin API: **partial**. Implemented in `mcad-plugin` with tests:
+
+- `API_VERSION` is 1. A plugin is a type that implements `Plugin`, with `info()` (name, version, API version) and `register()`, which adds commands through a `Registrar`.
+- `PluginHost::load` checks, in order: the name is not empty, the API version matches, no plugin with that name is loaded, and no command clashes with an existing one or repeats within the plugin. Nothing is added unless every check passes.
+- Sample plugin (`mcad_plugin::sample::SamplePlugin`) adds `SAMPLEHELLO`, which asks for a name and keeps it in the session scratch list.
+- Tests: 7 tests (`tests/plugin.rs`) cover the sample plugin and each refusal.
+
+**Loading on desktop, as built:** plugins are compiled into the application and registered by the host. Loading a compiled library at run time needs `unsafe` code (a `dlopen`-style loader). The workspace forbids `unsafe` outside the platform layer, so dynamic loading needs a decision first. **Decision needed:** whether to allow `unsafe` for a dynamic loader in a platform module, or to keep compile-time registration.
+
+**Not done:** dynamic library loading, the WASM plugin runtime (P9.7), reactors (P9.8), plugin settings, and LISP access to plugins. The API is not yet proven outside this repo, so it may change before it is called stable.
+
+**Needs AutoCAD, unvalidated:** nothing in P9.6 depends on AutoCAD files.
+
+## Known issues
+
+- **mcad-ui does not build for wasm32.** The window code in `crates/mcad-ui/src/lib.rs` calls `Renderer::new`, which does not exist for the wasm target. CI's wasm job checks only `mcad-web`, `mcad-geom`, `mcad-db` and `mcad-dxf`, so this was never gated. It has been there since Phase 0 and is not caused by any Phase 9 work. Fix when the UI moves to egui, or gate the window code with `cfg`. Logged 2026-12-07, no decision needed now.

@@ -963,6 +963,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcad-plugin"
+version = "0.0.0"
+dependencies = [
+ "mcad-cmd",
+]
+
+[[package]]
 name = "mcad-render"
 version = "0.0.0"
 dependencies = [

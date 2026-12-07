@@ -93,6 +93,13 @@ impl Session {
         self.commands.insert(name.to_ascii_uppercase(), handler);
     }
 
+    /// True when a command is registered under exactly this name (without regard to case).
+    #[must_use]
+    pub fn has_command(&self, name: &str) -> bool {
+        self.commands
+            .contains_key(&name.trim().to_ascii_uppercase())
+    }
+
     /// Adds an alias, such as `L` for `LINE`, like a `.pgp` entry.
     pub fn alias(&mut self, alias: &str, target: &str) {
         self.aliases

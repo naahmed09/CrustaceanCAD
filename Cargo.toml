@@ -16,6 +16,7 @@ members = [
     "crates/mcad-plot",
     "crates/mcad-ui",
     "crates/mcad-platform",
+    "crates/mcad-plugin",
     "apps/mcad-mac",
     "apps/mcad-win",
     "apps/mcad-web",
