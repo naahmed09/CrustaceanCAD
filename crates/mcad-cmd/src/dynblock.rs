@@ -70,6 +70,13 @@ pub struct DynState {
     pub flip: bool,
     /// Rotation in degrees.
     pub rotation_deg: f64,
+    /// XY parameter: scale factors (x, y) applied on top of the linear stretch.
+    pub xy: Option<(f64, f64)>,
+    /// Polar parameter: (distance, angle in degrees). The block moves by this vector from its
+    /// insertion point (our rule; the stage-2 polar action moves geometry, not a scale).
+    pub polar: Option<(f64, f64)>,
+    /// Array action: (columns, spacing in block units). Columns beyond one repeat the block.
+    pub array: Option<(u32, f64)>,
 }
 
 impl Default for DynState {
@@ -79,6 +86,9 @@ impl Default for DynState {
             linear: None,
             flip: false,
             rotation_deg: 0.0,
+            xy: None,
+            polar: None,
+            array: None,
         }
     }
 }
@@ -96,6 +106,12 @@ pub struct DynBlock {
     pub visible_in: BTreeMap<usize, String>,
     /// Lookup rows, each giving a linear value.
     pub rows: BTreeMap<String, f64>,
+    /// Whether the block has an XY parameter.
+    pub has_xy: bool,
+    /// Whether the block has a polar parameter.
+    pub has_polar: bool,
+    /// Whether the block has an array action.
+    pub has_array: bool,
 }
 
 impl DynBlock {
@@ -108,7 +124,27 @@ impl DynBlock {
             states: Vec::new(),
             visible_in: BTreeMap::new(),
             rows: BTreeMap::new(),
+            has_xy: false,
+            has_polar: false,
+            has_array: false,
         }
+    }
+
+    /// Checks the authored definition: rows need a linear parameter, and each visibility
+    /// assignment must name a state that exists.
+    ///
+    /// # Errors
+    /// [`DynError::NoLinear`] or [`DynError::UnknownState`].
+    pub fn validate(&self) -> Result<(), DynError> {
+        if !self.rows.is_empty() && self.linear_base.is_none() {
+            return Err(DynError::NoLinear);
+        }
+        for state in self.visible_in.values() {
+            if !self.states.contains(state) {
+                return Err(DynError::UnknownState(state.clone()));
+            }
+        }
+        Ok(())
     }
 
     /// Chooses a lookup row and returns the state with its linear value set.
@@ -147,7 +183,6 @@ impl DynBlock {
                 return Err(DynError::UnknownState(v.clone()));
             }
         }
-        // Keep only the items visible in this state.
         let kept: Vec<BlockItem> = items
             .iter()
             .enumerate()
@@ -163,7 +198,7 @@ impl DynBlock {
             defs.insert(n.to_string(), lib.items(n).unwrap_or(&[]).to_vec());
         }
         defs.insert(self.block.clone(), kept);
-        let sx = match (self.linear_base, state.linear) {
+        let mut sx = match (self.linear_base, state.linear) {
             (Some(base), Some(v)) => {
                 if !v.is_finite() || v <= 0.0 {
                     return Err(DynError::BadValue(v.to_string()));
@@ -172,17 +207,39 @@ impl DynBlock {
             }
             _ => 1.0,
         };
-        let sx = if state.flip { -sx } else { sx };
+        let mut sy = 1.0;
+        if let Some((fx, fy)) = state.xy {
+            if !fx.is_finite() || !fy.is_finite() || fx <= 0.0 || fy <= 0.0 {
+                return Err(DynError::BadValue(format!("{fx},{fy}")));
+            }
+            sx *= fx;
+            sy *= fy;
+        }
+        if state.flip {
+            sx = -sx;
+        }
+        let origin = match state.polar {
+            Some((dist, angle)) => {
+                let a = angle.to_radians();
+                Point2::new(at.x + dist * a.cos(), at.y + dist * a.sin())
+            }
+            None => at,
+        };
+        let (cols, col_spacing) = match state.array {
+            Some((n, spacing)) if n >= 1 => (n, spacing),
+            Some(_) => return Err(DynError::BadValue("array columns".into())),
+            None => (1, 0.0),
+        };
         let spec = InsertSpec {
             block: self.block.clone(),
-            at,
+            at: origin,
             sx,
-            sy: 1.0,
+            sy,
             rotation_deg: state.rotation_deg,
             rows: 1,
-            cols: 1,
+            cols,
             row_spacing: 0.0,
-            col_spacing: 0.0,
+            col_spacing,
             attribs: BTreeMap::new(),
         };
         expand(&defs, &spec).map_err(|e| DynError::Expand(e.to_string()))
@@ -397,5 +454,117 @@ mod tests {
             DynBlock::new("NOPE").evaluate(&lib, &DynState::default(), Point2::new(0.0, 0.0)),
             Err(DynError::UndefinedBlock(_))
         ));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+mod stage2_tests {
+    use super::*;
+    use mcad_geom::LineSeg;
+
+    fn lib() -> BlockLibrary {
+        let mut lib = BlockLibrary::default();
+        lib.define(
+            "PLATE",
+            vec![BlockItem::Entity(Entity::Line(LineSeg {
+                a: Point2::new(0.0, 0.0),
+                b: Point2::new(2.0, 0.0),
+            }))],
+        )
+        .expect("define");
+        lib
+    }
+
+    fn plate() -> DynBlock {
+        let mut d = DynBlock::new("plate");
+        d.linear_base = Some(2.0);
+        d.has_xy = true;
+        d.has_polar = true;
+        d.has_array = true;
+        d
+    }
+
+    #[test]
+    fn xy_scales_both_axes_on_top_of_the_linear_stretch() {
+        let (lib, d) = (lib(), plate());
+        let state = DynState {
+            linear: Some(4.0),
+            xy: Some((1.0, 3.0)),
+            ..DynState::default()
+        };
+        let ents = d.evaluate(&lib, &state, Point2::new(0.0, 0.0)).expect("xy");
+        let Entity::Line(s) = &ents[0] else {
+            panic!("line")
+        };
+        assert!((s.b.x - 4.0).abs() < 1e-9 && s.b.y.abs() < 1e-9);
+        let bad = DynState {
+            xy: Some((0.0, 1.0)),
+            ..DynState::default()
+        };
+        assert!(matches!(
+            d.evaluate(&lib, &bad, Point2::new(0.0, 0.0)),
+            Err(DynError::BadValue(_))
+        ));
+    }
+
+    #[test]
+    fn polar_moves_the_block_by_its_distance_and_angle() {
+        let (lib, d) = (lib(), plate());
+        let state = DynState {
+            polar: Some((10.0, 90.0)),
+            ..DynState::default()
+        };
+        let ents = d
+            .evaluate(&lib, &state, Point2::new(1.0, 1.0))
+            .expect("polar");
+        let Entity::Line(s) = &ents[0] else {
+            panic!("line")
+        };
+        assert!((s.a.x - 1.0).abs() < 1e-9 && (s.a.y - 11.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn array_repeats_the_block_in_columns() {
+        let (lib, d) = (lib(), plate());
+        let state = DynState {
+            array: Some((3, 5.0)),
+            ..DynState::default()
+        };
+        let ents = d
+            .evaluate(&lib, &state, Point2::new(0.0, 0.0))
+            .expect("array");
+        assert_eq!(ents.len(), 3);
+        let starts: Vec<f64> = ents
+            .iter()
+            .filter_map(|e| match e {
+                Entity::Line(s) => Some(s.a.x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(starts, vec![0.0, 5.0, 10.0]);
+        assert!(matches!(
+            d.evaluate(
+                &lib,
+                &DynState {
+                    array: Some((0, 1.0)),
+                    ..DynState::default()
+                },
+                Point2::new(0.0, 0.0)
+            ),
+            Err(DynError::BadValue(_))
+        ));
+    }
+
+    #[test]
+    fn authoring_checks_rows_need_linear_and_visibility_states_must_exist() {
+        let mut d = DynBlock::new("plate");
+        d.rows.insert("S".into(), 1.0);
+        assert_eq!(d.validate(), Err(DynError::NoLinear));
+        let mut e = plate();
+        e.rows.insert("S".into(), 1.0);
+        assert_eq!(e.validate(), Ok(()));
+        e.visible_in.insert(0, "GHOST".into());
+        assert_eq!(e.validate(), Err(DynError::UnknownState("GHOST".into())));
     }
 }

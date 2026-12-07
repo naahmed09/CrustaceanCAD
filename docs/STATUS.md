@@ -287,4 +287,18 @@ All eight Phase 6 milestones have partial implementations (P6.1 to P6.8). Phase 
   - Golden-style tests compare coordinates after each parameter change.
   - **Not done:** the parameter and action palette in the block editor; actions such as stretch or move that act on the block's geometry; reading dynamic blocks from a drawing file; stage 2 parameters (polar, XY, alignment, array, and authoring) (P7.6); golden images, which need reference renders.
   - **Unvalidated against AutoCAD, needs AutoCAD files:** the parameter rules (for example how a lookup or a linear grip maps to the stretch) follow the public conventions. A reference drawing is needed to check them.
-- [ ] P7.6: not started. Its exit checks need reference renders of dynamic blocks, so Phase 7 stays incomplete. Phase 7's exit checks need saved DWG files that reopen in a reference application, and reference renders for dynamic blocks, so Phase 7 stays incomplete.
+- [~] P7.6 Dynamic blocks, stage 2: **partial**. Added to `mcad-cmd::dynblock` with tests:
+  - XY parameter: scale factors for X and Y on top of the linear stretch. A non-positive factor is refused.
+  - Polar parameter: moves the block by a distance and angle from its insertion point. This is our rule. The public polar action moves geometry, and we do not yet model its grips.
+  - Array action: repeats the block in columns with a spacing in block units, using the existing MINSERT expansion.
+  - Authoring: `DynBlock` has flags for XY, polar and array. `validate` refuses lookup rows without a linear parameter and visibility assignments that name a missing state.
+  - **Not done:** the rows, rotation and alignment actions as separate parameters beyond the rotation value; actions that act on geometry; the authoring palette and the block editor's dynamic-block UI; the array's row direction and the authoring of a grip per action; reading dynamic blocks from a drawing file.
+  - **Unvalidated against AutoCAD, needs AutoCAD files:** the parameter and action rules here follow the public conventions, and our polar rule differs from AutoCAD's polar action. Golden images of the evaluated geometry need reference renders from AutoCAD.
+
+### Phase 7 summary: INCOMPLETE (awaiting AutoCAD .dwg/.dxf files and a reference application)
+
+All six Phase 7 milestones have partial implementations (P7.1 to P7.6). Phase 7 is not complete because its exit checks need AutoCAD files or a reference application:
+- Exit (1), a saved DWG that reopens in a reference application with zero audit errors after BEDIT, redefinition and ATTSYNC: needs DWG writing (Phase 4, blocked) and AutoCAD to check it.
+- Exit (2), the xref manager working on a real nested project on all three editions: needs real xref files; only fixture tests exist here.
+- Exit (3), dynamic blocks in the corpus showing and grip-editing with the right geometry (golden images): needs the corpus and reference renders; the stage-1 and stage-2 rules are unvalidated.
+- Unsupported dynamic-block features are not yet listed in `COMPATIBILITY.md`, and unsupported ones do not yet round-trip unchanged (they need the DWG reader and writer). Phase 7's exit checks need saved DWG files that reopen in a reference application, and reference renders for dynamic blocks, so Phase 7 stays incomplete.
