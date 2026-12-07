@@ -179,3 +179,13 @@ Phase 2 has not started.
   - Scripted floor plan test: draws a 10 x 8 room (RECTANG) and a door (ARC), adds them as groups on layers WALLS and DOORS, then makes a grouped edit (layer change and wall stretch). It checks U, REDO, BACK to the mark and MREDO, and that each step restores the exact earlier database state.
   - **Not done:** the typed command line does not reach the database yet (command handlers have no database access), so the test drives the drafter and transactions directly. Comparing the floor plan with a reference DWG needs AutoCAD files (open question 3), so that check is not done and is labelled as needing AutoCAD files.
   - Phase 5 stays incomplete until the reference DWG arrives.
+
+## Phase 6 – Annotation: INCOMPLETE (awaiting AutoCAD .dwg/.dxf files)
+
+- [~] P6.1 DIMSTYLE model: **partial**. Implemented in `mcad-db::dimstyle` with tests:
+  - A table of 20 modelled DIM* variables with their type and default. Other variables are not modelled yet.
+  - Styles hold values and an optional parent. Unset values inherit from the parent, then fall back to the default. A parent loop is reported as an error.
+  - Per-dimension overrides win over the style. They round-trip through (name, text) pairs, the form for storing them as extended data.
+  - **Not done:** all DIM* variables (only 20 are modelled), storing styles as DXF table records or reading them from files, and the xdata writer (the pairs are not yet written to a drawing).
+  - **Needs AutoCAD files:** the defaults are from our own notes and are not checked against a reference application. Each default must be verified against AutoCAD's DIMSTYLE output before this milestone is complete.
+- [ ] P6.2 to P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.

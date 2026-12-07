@@ -1,0 +1,455 @@
+//! Dimension styles: the DIM* variables, style inheritance and per-dimension overrides
+//! (P6.1, partial).
+//!
+//! - [`DimVar`] lists the variables this model knows, with their type and default.
+//!   Defaults are from our own notes and must be checked against a reference
+//!   application (needs AutoCAD files). Variables not listed here are not yet modelled.
+//! - A [`DimStyle`] holds values for some variables and may name a parent style. A
+//!   value not set here is inherited from the parent. Unset values resolve to the
+//!   default in the table.
+//! - A [`DimOverrides`] set holds values set on one dimension. An override wins over
+//!   the style. Overrides round-trip through a list of (name, text) pairs, the form
+//!   stored as extended data.
+//!
+//! Not done: writing styles as DXF table records, reading them from files, and
+//! generating dimension geometry (P6.2).
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+/// The type of a dimension variable's value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DimKind {
+    /// A real number (distances, scale factors).
+    Real,
+    /// An integer (flags, precision, colour indices).
+    Int,
+    /// Text (names of styles, text overrides).
+    Text,
+}
+
+/// A typed value of a dimension variable.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DimValue {
+    /// A real number.
+    Real(f64),
+    /// An integer.
+    Int(i32),
+    /// Text.
+    Text(String),
+}
+
+/// A dimension variable: its name, type and default.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DimVar {
+    /// The DIM* name, such as `DIMASZ`.
+    pub name: &'static str,
+    /// The value's type.
+    pub kind: DimKind,
+    /// The default value, as text, parsed with the kind.
+    pub default: &'static str,
+}
+
+/// The modelled DIM* variables. Defaults are unverified (see the module notes).
+pub const DIM_VARS: &[DimVar] = &[
+    DimVar {
+        name: "DIMSCALE",
+        kind: DimKind::Real,
+        default: "1",
+    },
+    DimVar {
+        name: "DIMASZ",
+        kind: DimKind::Real,
+        default: "0.18",
+    },
+    DimVar {
+        name: "DIMEXO",
+        kind: DimKind::Real,
+        default: "0.0625",
+    },
+    DimVar {
+        name: "DIMEXE",
+        kind: DimKind::Real,
+        default: "0.18",
+    },
+    DimVar {
+        name: "DIMGAP",
+        kind: DimKind::Real,
+        default: "0.09",
+    },
+    DimVar {
+        name: "DIMTXT",
+        kind: DimKind::Real,
+        default: "0.18",
+    },
+    DimVar {
+        name: "DIMLFAC",
+        kind: DimKind::Real,
+        default: "1",
+    },
+    DimVar {
+        name: "DIMTSZ",
+        kind: DimKind::Real,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTOFL",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTAD",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTIH",
+        kind: DimKind::Int,
+        default: "1",
+    },
+    DimVar {
+        name: "DIMTOH",
+        kind: DimKind::Int,
+        default: "1",
+    },
+    DimVar {
+        name: "DIMDEC",
+        kind: DimKind::Int,
+        default: "4",
+    },
+    DimVar {
+        name: "DIMZIN",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMJUST",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMCLRD",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMCLRE",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMCLRT",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTXSTY",
+        kind: DimKind::Text,
+        default: "Standard",
+    },
+    DimVar {
+        name: "DIMBLK",
+        kind: DimKind::Text,
+        default: "",
+    },
+];
+
+/// Looks up a modelled variable by name, ignoring case.
+#[must_use]
+pub fn var(name: &str) -> Option<&'static DimVar> {
+    let key = name.trim().to_ascii_uppercase();
+    DIM_VARS.iter().find(|v| v.name == key)
+}
+
+/// Parses text as the kind of a variable.
+///
+/// # Errors
+/// [`DimError::BadValue`] when the text does not parse as that kind, or a real is not finite.
+pub fn parse_value(kind: DimKind, text: &str) -> Result<DimValue, DimError> {
+    let t = text.trim();
+    let bad = || DimError::BadValue(text.to_string());
+    match kind {
+        DimKind::Real => match t.parse::<f64>() {
+            Ok(v) if v.is_finite() => Ok(DimValue::Real(v)),
+            _ => Err(bad()),
+        },
+        DimKind::Int => t.parse::<i32>().map(DimValue::Int).map_err(|_| bad()),
+        DimKind::Text => Ok(DimValue::Text(t.to_string())),
+    }
+}
+
+/// Errors from dimension style handling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DimError {
+    /// The name is not a modelled DIM* variable.
+    UnknownVariable(String),
+    /// The text does not parse as the variable's type.
+    BadValue(String),
+    /// A parent chain loops back on itself.
+    Cycle(String),
+}
+
+impl fmt::Display for DimError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownVariable(n) => write!(f, "{n} is not a modelled dimension variable"),
+            Self::BadValue(v) => write!(f, "'{v}' is not a valid value"),
+            Self::Cycle(n) => write!(f, "dimension style parents loop at '{n}'"),
+        }
+    }
+}
+
+impl std::error::Error for DimError {}
+
+/// A named dimension style: some variable values and an optional parent.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DimStyle {
+    /// The style's name, such as `STANDARD`.
+    pub name: String,
+    /// The parent style's name, whose values fill in unset ones.
+    pub parent: Option<String>,
+    values: BTreeMap<&'static str, DimValue>,
+}
+
+impl DimStyle {
+    /// A style with no values set (everything resolves to the defaults, or the parent).
+    #[must_use]
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.to_ascii_uppercase(),
+            parent: None,
+            values: BTreeMap::new(),
+        }
+    }
+
+    /// Sets a variable from text.
+    ///
+    /// # Errors
+    /// [`DimError::UnknownVariable`] or [`DimError::BadValue`].
+    pub fn set_text(&mut self, name: &str, text: &str) -> Result<(), DimError> {
+        let v = var(name).ok_or_else(|| DimError::UnknownVariable(name.to_string()))?;
+        let value = parse_value(v.kind, text)?;
+        self.values.insert(v.name, value);
+        Ok(())
+    }
+
+    /// The value this style sets itself, without the parent.
+    #[must_use]
+    pub fn own(&self, name: &str) -> Option<&DimValue> {
+        var(name).and_then(|v| self.values.get(v.name))
+    }
+}
+
+/// The styles in a drawing, looked up by name.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DimStyles {
+    styles: BTreeMap<String, DimStyle>,
+}
+
+impl DimStyles {
+    /// Adds or replaces a style.
+    pub fn insert(&mut self, style: DimStyle) {
+        self.styles.insert(style.name.clone(), style);
+    }
+
+    /// Looks up a style by name, ignoring case.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&DimStyle> {
+        self.styles.get(&name.to_ascii_uppercase())
+    }
+
+    /// Resolves a variable through the style and its parents. Returns the default when
+    /// no style in the chain sets it.
+    ///
+    /// # Errors
+    /// [`DimError::UnknownVariable`] for a name not modelled, or [`DimError::Cycle`]
+    /// when the parent chain loops.
+    pub fn resolve(&self, style: &str, name: &str) -> Result<DimValue, DimError> {
+        let v = var(name).ok_or_else(|| DimError::UnknownVariable(name.to_string()))?;
+        let mut current = self.get(style);
+        let mut hops = 0;
+        while let Some(s) = current {
+            if let Some(value) = s.own(v.name) {
+                return Ok(value.clone());
+            }
+            hops += 1;
+            if hops > self.styles.len() {
+                return Err(DimError::Cycle(s.name.clone()));
+            }
+            current = s.parent.as_deref().and_then(|p| self.get(p));
+        }
+        parse_value(v.kind, v.default)
+    }
+}
+
+/// Values set on one dimension. They win over the style.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DimOverrides {
+    values: BTreeMap<&'static str, DimValue>,
+}
+
+impl DimOverrides {
+    /// Sets an override from text.
+    ///
+    /// # Errors
+    /// [`DimError::UnknownVariable`] or [`DimError::BadValue`].
+    pub fn set_text(&mut self, name: &str, text: &str) -> Result<(), DimError> {
+        let v = var(name).ok_or_else(|| DimError::UnknownVariable(name.to_string()))?;
+        self.values.insert(v.name, parse_value(v.kind, text)?);
+        Ok(())
+    }
+
+    /// The override for a variable, if one is set.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&DimValue> {
+        var(name).and_then(|v| self.values.get(v.name))
+    }
+
+    /// Resolves a variable: the override if set, otherwise the style.
+    ///
+    /// # Errors
+    /// As [`DimStyles::resolve`].
+    pub fn resolve(
+        &self,
+        styles: &DimStyles,
+        style: &str,
+        name: &str,
+    ) -> Result<DimValue, DimError> {
+        match self.get(name) {
+            Some(value) => Ok(value.clone()),
+            None => styles.resolve(style, name),
+        }
+    }
+
+    /// The overrides as (name, text) pairs, in name order, for storing as extended data.
+    #[must_use]
+    pub fn to_xdata(&self) -> Vec<(String, String)> {
+        self.values
+            .iter()
+            .map(|(name, value)| {
+                let text = match value {
+                    DimValue::Real(v) => format!("{v:?}"),
+                    DimValue::Int(v) => v.to_string(),
+                    DimValue::Text(t) => t.clone(),
+                };
+                ((*name).to_string(), text)
+            })
+            .collect()
+    }
+
+    /// Reads overrides back from (name, text) pairs.
+    ///
+    /// # Errors
+    /// The first pair that is not a modelled variable or does not parse.
+    pub fn from_xdata(pairs: &[(String, String)]) -> Result<Self, DimError> {
+        let mut out = Self::default();
+        for (name, text) in pairs {
+            out.set_text(name, text)?;
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    fn styles() -> DimStyles {
+        let mut base = DimStyle::new("base");
+        base.set_text("DIMASZ", "2.5").expect("asz");
+        base.set_text("DIMTXT", "2.5").expect("txt");
+        let mut child = DimStyle::new("Metric");
+        child.parent = Some("BASE".to_string());
+        child.set_text("DIMTXT", "3.5").expect("txt");
+        let mut s = DimStyles::default();
+        s.insert(base);
+        s.insert(child);
+        s
+    }
+
+    #[test]
+    fn a_child_style_inherits_unset_values_from_its_parent() {
+        let s = styles();
+        assert_eq!(
+            s.resolve("METRIC", "DIMASZ").expect("v"),
+            DimValue::Real(2.5)
+        );
+        assert_eq!(
+            s.resolve("METRIC", "DIMTXT").expect("v"),
+            DimValue::Real(3.5)
+        );
+    }
+
+    #[test]
+    fn unset_values_fall_back_to_defaults() {
+        let s = styles();
+        assert_eq!(
+            s.resolve("BASE", "DIMEXO").expect("v"),
+            DimValue::Real(0.0625)
+        );
+        assert_eq!(
+            s.resolve("BASE", "DIMTXSTY").expect("v"),
+            DimValue::Text("Standard".into())
+        );
+        assert_eq!(s.resolve("MISSING", "DIMDEC").expect("v"), DimValue::Int(4));
+    }
+
+    #[test]
+    fn an_override_wins_over_the_style() {
+        let s = styles();
+        let mut o = DimOverrides::default();
+        o.set_text("dimtxt", "5").expect("set");
+        assert_eq!(
+            o.resolve(&s, "METRIC", "DIMTXT").expect("v"),
+            DimValue::Real(5.0)
+        );
+        assert_eq!(
+            o.resolve(&s, "METRIC", "DIMASZ").expect("v"),
+            DimValue::Real(2.5)
+        );
+    }
+
+    #[test]
+    fn overrides_round_trip_through_xdata() {
+        let mut o = DimOverrides::default();
+        o.set_text("DIMASZ", "0.35").expect("set");
+        o.set_text("DIMDEC", "2").expect("set");
+        o.set_text("DIMTXSTY", "Notes").expect("set");
+        let pairs = o.to_xdata();
+        let back = DimOverrides::from_xdata(&pairs).expect("read back");
+        assert_eq!(back, o);
+        assert_eq!(back.to_xdata(), pairs);
+    }
+
+    #[test]
+    fn bad_names_and_values_are_rejected() {
+        let mut o = DimOverrides::default();
+        assert_eq!(
+            o.set_text("DIMNOPE", "1"),
+            Err(DimError::UnknownVariable("DIMNOPE".into()))
+        );
+        assert_eq!(
+            o.set_text("DIMDEC", "2.5"),
+            Err(DimError::BadValue("2.5".into()))
+        );
+        assert_eq!(
+            o.set_text("DIMASZ", "nan"),
+            Err(DimError::BadValue("nan".into()))
+        );
+        let pairs = vec![("DIMASZ".to_string(), "x".to_string())];
+        assert!(DimOverrides::from_xdata(&pairs).is_err());
+    }
+
+    #[test]
+    fn a_parent_loop_is_reported_not_followed_forever() {
+        let mut a = DimStyle::new("A");
+        a.parent = Some("B".into());
+        let mut b = DimStyle::new("B");
+        b.parent = Some("A".into());
+        let mut s = DimStyles::default();
+        s.insert(a);
+        s.insert(b);
+        assert!(matches!(s.resolve("A", "DIMASZ"), Err(DimError::Cycle(_))));
+    }
+}
