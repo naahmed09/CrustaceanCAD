@@ -20,6 +20,7 @@ mod builtins;
 mod eval;
 mod reader;
 pub mod value;
+mod vl;
 
 pub use eval::Interp;
 pub use reader::read_all;

@@ -1,0 +1,6 @@
+(setq layers '(("0" . 7) ("WALLS" . 3) ("DOORS" . 5)))
+(princ (cdr (assoc "DOORS" layers)))
+(princ " ")
+(princ (vl-position 3 '(7 3 5)))
+(princ " ")
+(princ (vl-list-length (reverse '(1 2 3))))

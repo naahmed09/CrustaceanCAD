@@ -1,0 +1,7 @@
+(setq line "  Level 1 - Plan  ")
+(setq t1 (vl-string-trim " " line))
+(princ (strcat "[" t1 "]"))
+(princ " at ")
+(princ (vl-string-search "Plan" t1))
+(princ " ")
+(princ (vl-prin1-to-string t1))

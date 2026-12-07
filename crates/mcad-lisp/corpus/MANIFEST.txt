@@ -1,0 +1,9 @@
+# name | license | status
+# status: supported = must run and print the .out file; error = must fail with the .out text.
+# These routines were written for this repository, not taken from a public collection, so the
+# public-domain corpus of P9.4 is still not in place. Each one is CC0-1.0 by its author.
+factorial | CC0-1.0 | supported
+string_utils | CC0-1.0 | supported
+list_tools | CC0-1.0 | supported
+filename_parts | CC0-1.0 | supported
+com_call | CC0-1.0 | error

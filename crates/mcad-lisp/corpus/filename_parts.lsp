@@ -1,0 +1,5 @@
+(princ (vl-filename-base "C:\\Drawings\\plan-01.dwg"))
+(princ " ")
+(princ (vl-filename-extension "plan-01.dwg"))
+(princ " ")
+(princ (vl-string-right-trim "." "end..."))

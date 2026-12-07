@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::value::Value;
-use crate::{LispError, arity, builtins, read_all, type_err};
+use crate::{LispError, arity, builtins, read_all, type_err, vl};
 
 const DEFAULT_MAX_STEPS: u64 = 2_000_000;
 const DEFAULT_MAX_DEPTH: usize = 100;
@@ -184,7 +184,9 @@ impl Interp {
                 } else if let Some(native) = self.natives.get_mut(name) {
                     native(&argv)
                 } else {
-                    match builtins::apply(name, &argv, &mut self.output) {
+                    match builtins::apply(name, &argv, &mut self.output)
+                        .or_else(|| vl::apply(name, &argv))
+                    {
                         Some(result) => result,
                         None => Err(LispError::UnknownFunction(name.to_string())),
                     }

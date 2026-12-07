@@ -395,3 +395,16 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 **Not done:** a live user, so the get functions read from a queue. Re-prompting after a bad answer (the error is returned). `initget` keyword checks, `getkword`, `getcorner`, `getangle`, and entity selection prompts. The drawing command handlers (LINE, CIRCLE and the rest) are not registered on the session by this crate. The host does that, and `draw::Drafter` is not yet wired in as a session handler.
 
 **Needs AutoCAD, unvalidated:** what `command` does with edge cases (a nil answer, a repeated Enter, a point typed as a number) needs comparing with AutoCAD.
+
+### P9.4 Visual LISP extensions: **partial**. Implemented in `mcad-lisp::vl` with tests:
+
+- `vl-*` functions that work on values and text: `vl-consp`, `vl-symbolp`, `vl-stringp`, `vl-list-length`, `vl-position`, `vl-string-search`, `vl-string-position`, `vl-string-trim`, `vl-string-left-trim`, `vl-string-right-trim`, `vl-string->list`, `vl-list->string`, `vl-princ-to-string`, `vl-prin1-to-string`, `vl-filename-base`, `vl-filename-extension`, and `vl-load-com` (does nothing).
+- `vlax-3d-point` (no COM needed). Any other `vla-` or `vlax-` name fails with "COM is not available".
+- Corpus: `crates/mcad-lisp/corpus/` holds 5 routines. Each has a license and a status in `MANIFEST.txt`, and an expected result in an `.out` file. The corpus tests check that every routine has a license, that every supported routine passes, and that at least 90% of the corpus passes.
+- Tests: 7 `vl` tests (`tests/vl.rs`) and the corpus tests (`tests/corpus.rs`).
+
+**Not done:** COM (`vlax-get`, `vlax-put`, `vlax-invoke`, `vla-*`); the functions that take a function argument (`vl-remove-if`, `vl-sort`, `vl-position` with a predicate), since there are no lambdas yet; `vl-catch-all-apply` and `vl-catch-all-error-p`; and `vl-filename-directory`.
+
+**The corpus is not the P9.4 public-domain corpus.** The five routines were written for this repository and are CC0-1.0 by their author. The exit check needs public-domain AutoLISP routines with recorded licenses, and none are in the repo yet. Its 100% and 90% thresholds are therefore not met in the sense the plan means.
+
+**Needs AutoCAD, unvalidated:** the exact results of `vl-filename-extension` (with or without the dot), `vl-prin1-to-string` escaping, the error text, and `vl-string-search` on edge cases all need checking against AutoCAD.
