@@ -13,6 +13,7 @@
 )]
 
 pub mod draw;
+pub mod geomods;
 pub mod modify;
 pub mod prompt;
 pub mod selection;

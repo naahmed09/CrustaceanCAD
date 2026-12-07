@@ -157,4 +157,11 @@ Phase 2 has not started.
   - MOVE and COPY (COPY returns copies and keeps the originals), ROTATE and SCALE about a base point (uniform scale only), MIRROR (lines, circles and arcs; an arc's direction is reversed so it stays counter-clockwise), ERASE by index, ARRAY (rectangular, the first copy is the original), and STRETCH (points inside a window move).
   - `mcad_db::blocks::transform_entity` is now public, so the rules are shared with block inserts.
   - **Not done:** MATCHPROP (needs layer and colour on each entity, which the model does not yet carry), polar and path arrays, STRETCH of polyline vertices (no polylines in the model yet), and the command-line prompts for these commands (they follow the P5.1 pattern when wired up). Behaviour checked against a reference application is still needed.
-- [ ] P5.7 to P5.9: not started. P5.9's floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.
+- [~] P5.7 Geometric modify commands: **partial**. Implemented in `mcad-cmd::geomods` with exact geometry and tests:
+  - OFFSET of lines (on the side picked), circles and arcs (grows outside, shrinks inside; a non-positive radius is an error).
+  - FILLET and CHAMFER between two lines. Tangent points, fillet arc and chamfer line are computed exactly.
+  - TRIM and EXTEND of a line to a boundary line (the end nearest the pick moves onto the boundary).
+  - BREAK of a line between two points on it.
+  - **Our rule, to confirm against a reference application:** the kept part of each line in a fillet or chamfer runs from the corner to its far endpoint.
+  - **Not done:** offsets of polylines and splines (the model has no polylines or splines yet), JOIN, EXPLODE, LENGTHEN, PEDIT and SPLINEDIT, multi-line trims, and the command prompts.
+- [ ] P5.8 and P5.9: not started. P5.9's floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.
