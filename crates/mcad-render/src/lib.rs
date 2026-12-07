@@ -1,6 +1,7 @@
 //! mcad-render: GPU rendering. Phase 0 provides a surface that clears to a colour.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+pub mod annotative;
 pub mod budget;
 pub mod camera;
 pub mod golden;

@@ -226,7 +226,20 @@ Phase 2 has not started.
   - Fuzz tests: arbitrary input never panics, and valid sums match Rust's arithmetic.
   - **Not done:** other field kinds (object properties, sheet and block fields), other format codes such as `%pr`, and re-evaluating fields when drawing geometry changes (the drawing does not link to fields yet).
   - **Needs AutoCAD files, unvalidated:** the field syntax and the `%lu` default are our reading of the public conventions. Field results must be checked against a reference application.
-- [ ] P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
+- [~] P6.8 Annotative scaling: **partial**. Implemented in `mcad-render::annotative` with tests:
+  - A `ScaleList` of named scales (paper units per model unit), with validation of ratios and duplicate names.
+  - An annotative object has a paper height. Its model height at a scale is the paper height divided by the scale ratio, so it prints the same size at any scale. Objects with a list of scales are visible only in those scales.
+  - **Not done:** per-scale representations with their own heights (the model stores only the scale names), reading the scale list from a drawing header, annotative blocks and dimensions, the viewport UI, and golden images of annotative objects at every scale in the corpus.
+  - **Needs AutoCAD files, unvalidated:** the size and visibility rules follow the public conventions. Golden images need reference renders from AutoCAD.
+
+### Phase 6 summary: INCOMPLETE (awaiting AutoCAD .dwg/.dxf files and a reference application)
+
+All eight Phase 6 milestones have partial implementations (P6.1 to P6.8). Phase 6 is not complete because its exit checks need AutoCAD files or a reference application:
+- Exit (1), dimension blocks matching reference blocks: needs AutoCAD reference blocks (P6.2, P6.3).
+- Exit (2), a saved DWG that reopens in a reference application with zero audit errors: needs DWG writing (Phase 4, blocked) and AutoCAD to check it.
+- Exit (3), MTEXT and field parsers fuzzed clean for one CPU-hour: not done. The fuzz tests in this phase run for seconds, not an hour.
+- Exit (4), annotative golden images at every scale: needs reference renders.
+- Exit (1) and (4) also need reference images to check our geometry against. Until those arrive, each milestone is labelled "unvalidated against AutoCAD" in its entry above. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
 
 ## Known bug fixed: NURBS closest point (P1.3, found and fixed 2026-12-07)
 
