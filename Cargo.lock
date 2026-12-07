@@ -866,6 +866,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcad-brep"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
 name = "mcad-cmd"
 version = "0.0.0"
 dependencies = [

@@ -746,7 +746,7 @@ Suggestions only. Nothing here is acted on until you approve it.
 - [~] P9.8 Reactors: partial (see docs/STATUS.md)
 
 ### Phase 10 – 3D
-- [ ] P10.0 Kernel spike and decision
+- [~] P10.0 Kernel spike and decision: partial (see docs/STATUS.md and ADR-0013)
 - [ ] P10.1 B-rep data structure
 - [ ] P10.2 Primitives and sweeps
 - [ ] P10.3 Booleans

@@ -483,3 +483,16 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - Exit 2 (DCL golden images and scripted input): the scripted runs exist, and there is no rendering, so no golden images.
 - Exit 3 (one CPU-hour fuzz of the reader and parser): property tests exist, and the one-hour fuzz run is not done.
 - Exit 4 (a sample Rust plugin and a sample WASM plugin on desktop and web): the Rust sample exists; the WASM sample runs only on the test runtime, and the real runtimes are open questions.
+
+## Phase 10 – 3D: INCOMPLETE (P10.0 partial)
+
+### P10.0 Kernel spike and decision: **partial**. Decision in ADR-0013; spike in `mcad-brep` with tests:
+
+- **Decision:** write our own B-rep kernel. No kernel dependency. OpenCASCADE is LGPL and fails the license policy (ADR-0005). ACIS and Parasolid are commercial. `truck` (Apache-2.0) was considered but not evaluated in code, and is not a dependency. Revisit if the boolean work (P10.3) proves out of reach.
+- **Spike (what it does):** a body is vertices plus faces, each face a closed ring. `Body::validate` checks ring shape, that every vertex is used, that every undirected edge is shared by exactly two faces traversed in opposite directions (closed and oriented), and that `V - E + F = 2`. `Body::volume` uses the divergence theorem. Builders: `cuboid` and `prism` (regular n-gon extruded).
+- **Tests:** 10 tests (`tests/topology.rs`). Boxes and prisms (3 to 24 sides, and 3 to 40 sides as property tests) validate, and their volumes match the analytic values. A missing face, a flipped face, a bad ring and an unused vertex are all refused.
+- **Findings:** straight edges and planar faces are enough to validate topology and measure volume. The spike is about 250 lines with no dependencies.
+
+**Not done (open risk for P10.3):** a boolean. The spike does not attempt one, as the decision needed the topology model first. Booleans need surface-surface intersection and robust classification, and they are the riskiest part of the kernel. Also not done: geometry on edges and faces (curves and surfaces), fillets, chamfers, sweeps, lofts, and SAT I/O.
+
+**Needs AutoCAD, unvalidated:** nothing here depends on AutoCAD files. The SAT data for P10.5 will need the public spec, which the ODA spec fetch did not give us.

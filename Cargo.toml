@@ -17,6 +17,7 @@ members = [
     "crates/mcad-ui",
     "crates/mcad-platform",
     "crates/mcad-plugin",
+    "crates/mcad-brep",
     "apps/mcad-mac",
     "apps/mcad-win",
     "apps/mcad-web",
