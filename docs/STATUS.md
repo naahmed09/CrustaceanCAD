@@ -121,3 +121,7 @@ Phase 2 has not started.
   - **Not done, and needs AutoCAD files or hardware:** file open on native dialogs (needs a dialogs dependency and licence check), web File System Access and OPFS with workers, the 100 MB open-time measurement, 60 fps at 2 M entities, and the web 50 MB no-freeze test. The benchmark runs against the reference hardware and real drawings.
 - **PDF underlays (P3.8): deferred** by decision. Needs a dependency and licence decision for a PDF renderer before any code is added.
 - Phase 3 is **INCOMPLETE** overall: P3.1 to P3.9 are partial, and the exit criteria (golden images, budgets) depend on reference renders, reference hardware and real drawings. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
+
+## Phase 4 – DWG write: INCOMPLETE (blocked on Phase 2 decoders and the ODA spec)
+- [~] P4.1 Object encoders: **partial, blocked**. The main encoders mirror the P2.6–P2.8 decoders, and those decoders are not implemented (Phase 2 is incomplete, awaiting the spec and AutoCAD files). Done: `mcad-dwg::raw::RawBits`, which stores an object's exact bits and writes them back unchanged at any bit offset. It is property-tested, and it supports the "unknown objects byte-for-byte" rule. Not done: decode-to-encode bit-equality over corpus objects, which needs real files.
+- [ ] P4.2 to P4.7: not started. They depend on P4.1 and on reference applications (ADR-0012 defers reference-app validation).

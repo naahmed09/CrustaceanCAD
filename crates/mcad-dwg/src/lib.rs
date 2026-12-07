@@ -7,6 +7,7 @@
 )]
 
 pub mod bits;
+pub mod raw;
 
 /// Crate identifier, used by smoke tests and diagnostics.
 pub const CRATE_NAME: &str = "mcad-dwg";
