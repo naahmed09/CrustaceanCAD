@@ -59,10 +59,15 @@ Phase 1 does not start until Phase 0's exit criteria pass: CI green on all targe
 Phase 2 has not started.
 
 ## Phase 2 – DWG read (2026-12-07)
-- [x] P2.1 Bit stream primitives: `crates/mcad-dwg/src/bits.rs`. Reader and writer for B, BB, BS, BL, BD, RC, RS, RL, RD, MC, MS, BT, BE, TV and the handle header. Round-trip tests at random bit offsets pass, and reading arbitrary bytes never panics. Encodings are not yet checked against a real drawing.
+- [x] P2.1 Bit stream primitives (*implemented, unvalidated against real files*): `crates/mcad-dwg/src/bits.rs`. Reader and writer for B, BB, BS, BL, BD, RC, RS, RL, RD, MC, MS, BT, BE, TV and the handle header. Round-trip tests at random bit offsets pass, and reading arbitrary bytes never panics. Encodings are not yet checked against a real drawing.
 - [ ] Spike (`docs/format-notes/dwg-r2000-spike.md`): **blocked**. No AC1015 sample file is available, and the ODA spec is not in the repository.
 - [ ] P2.2 to P2.10: not started. Each needs real DWG files and matching DXF exports. The exit criterion (99% of the corpus opens) cannot be measured with no corpus.
 
 ### Phase 2 blockers
 1. DWG samples from several producers and versions (R13 to AC1032), each with a DXF export of the same drawing. naahmed09 has said these will come.
 2. The ODA specification, or agreement on what we may reference from it.
+
+## Real-file validation deferred (ADR-0012, 2026-12-07)
+- naahmed09 has no AutoCAD access right now and will supply `.dwg` and `.dxf` files later.
+- Every real-file, corpus and reference-app exit criterion is now in the **File compatibility validation** section of `docs/PLAN.md`. Milestones built before that phase are marked *implemented, unvalidated against real files*.
+- P2.2 to P2.10: not implemented in this update. The public ODA spec text is not in the repository, and I won't write container or decoder code from memory without it, since it can't be checked. Needs a decision from naahmed09 on whether to fetch the public spec for this work.
