@@ -110,4 +110,8 @@ Phase 2 has not started.
   - Per-viewport layer overrides, case-insensitive, that win over layer state.
   - Layout checks: exactly one Model layout, no duplicate names.
   - **Not done:** reading layouts and viewports from DWG or DXF, twisted viewports, drawing the clipped content, and golden images.
-- [ ] P3.8 to P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
+- [~] P3.8 Images and underlays: **partial**. Implemented, unvalidated against golden images, in `mcad-render::raster`:
+  - `RasterImage`: an RGBA buffer placed by an origin and full-width and full-height vectors, with nearest-neighbour sampling (row 0 at the top), an optional boundary polygon, and validation of buffer size and axes. The caller supplies pixels, so no image-format crate is added.
+  - `wipeout_covers`: wipeout polygon masking, reusing the even-odd point test.
+  - **Not done:** decoding image files, PDF underlays (**needs a dependency decision**: a PDF renderer is large and its licence needs checking, see plan open question list), bilinear or filtered sampling, and golden images.
+- [ ] P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.

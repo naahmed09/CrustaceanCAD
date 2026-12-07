@@ -3,6 +3,7 @@
 
 pub mod camera;
 pub mod linetype;
+pub mod raster;
 pub mod style;
 pub mod viewport;
 
