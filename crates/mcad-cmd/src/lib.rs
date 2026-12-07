@@ -14,6 +14,7 @@
 
 pub mod draw;
 pub mod geomods;
+pub mod manage;
 pub mod modify;
 pub mod prompt;
 pub mod selection;

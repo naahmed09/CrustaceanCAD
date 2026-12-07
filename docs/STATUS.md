@@ -164,4 +164,12 @@ Phase 2 has not started.
   - BREAK of a line between two points on it.
   - **Our rule, to confirm against a reference application:** the kept part of each line in a fillet or chamfer runs from the corner to its far endpoint.
   - **Not done:** offsets of polylines and splines (the model has no polylines or splines yet), JOIN, EXPLODE, LENGTHEN, PEDIT and SPLINEDIT, multi-line trims, and the command prompts.
-- [ ] P5.8 and P5.9: not started. P5.9's floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.
+- [~] P5.8 Grips, Properties and layer manager: **partial**. Implemented in `mcad-cmd::manage` with tests:
+  - Grips for lines (both ends and the middle), arcs (both ends, centre) and circles (centre and quadrants). `hit_grip` finds a grip within a pick radius.
+  - Stretching a grip moves only that point (line ends, arc ends and centre, circle radius through a quadrant grip). Each stretch is one transaction and one undo step.
+  - Hot grip menu lists the commands that apply to each grip kind (STRETCH, MOVE, and so on).
+  - Changing an entity's layer through Properties is one transaction and one undo step.
+  - Layer manager: create, rename, set current, freeze/off flags, delete (only empty unused layers, one undo step). Off and frozen layers are reported as hidden.
+  - **Not done:** the Properties palette UI, multifunctional grip menus, and saving layer flags with the drawing (flags live in memory only).
+  - **Our rules, to confirm against a reference application:** the quadrant grip changes the radius only; the arc centre grip moves the centre only.
+- [ ] P5.9 Undo and end-to-end floor plan: not started. Its floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.
