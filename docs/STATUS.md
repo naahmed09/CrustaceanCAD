@@ -337,4 +337,20 @@ All six Phase 7 milestones have partial implementations (P7.1 to P7.6). Phase 7 
   - Manual checklist for macOS, Windows and web in `docs/PRINTING-CHECKLIST.md`.
   - **Not done:** the macOS and Windows print systems, and the web's print. No edition implements `Printer` yet, so the manual checklist is **not run** and is blocked.
   - **Needs a real print system (manual, not run):** the checklist items need a printer on each edition.
-- [ ] P8.6 Batch publish: not started. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete.
+- [~] P8.6 Batch publish: **partial**. Implemented in `mcad-plot::publish` with tests:
+  - `SheetList` holds sheets, each with its page setup. `publish` renders each sheet with the caller's renderer (so PDF, SVG and PNG share one batch path) and writes the outputs into a virtual folder keyed by file name.
+  - A sheet that fails does not stop the batch. The `PublishReport` lists what was written and what failed, with the reason.
+  - File names: characters not allowed in file names become `_`, an empty name becomes `sheet`, and a repeated name gets `-2`, `-3` and so on. A name already in the folder is never overwritten.
+  - Tests: a 20-sheet batch publishes cleanly; a failing sheet does not stop the batch; names are cleaned and repeats are numbered; an existing file is not overwritten.
+  - **Not done:** the PUBLISH dialog; the sheet-list file format; writing the outputs to a real folder; golden comparison of the batch output with reference PDFs; the 20-sheet batch on a real drawing corpus.
+  - **Needs AutoCAD files and reference PDFs, unvalidated:** whether the batch output matches AutoCAD's PUBLISH output.
+
+### Phase 8 summary: **INCOMPLETE**
+
+Phase 8 has milestones P8.1 to P8.6, all partial. The code exists and is tested in isolation, but none of it is validated against AutoCAD. Phase 8's exit checks are not met and cannot be met yet. They need:
+
+- reference PDFs and reference renders from AutoCAD, to compare plot output against;
+- a real print system on macOS, Windows and the web, to run the printing checklist in `docs/PRINTING-CHECKLIST.md`;
+- the PUBLISH dialog, the sheet-list file format, and writing batch output to a real folder.
+
+PDF underlays are deferred, and no PDF renderer is added for them.
