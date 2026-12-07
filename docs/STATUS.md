@@ -331,4 +331,10 @@ All six Phase 7 milestones have partial implementations (P7.1 to P7.6). Phase 7 
   - Golden pixel test: the line lands at the expected pixel and the background stays white.
   - **Not done:** anti-aliasing (edges are hard); compression in the PNG (stored blocks only, so files are large); text and hatches; and PNG colour depth other than 8-bit RGB.
   - **Needs AutoCAD files and reference renders, unvalidated:** comparing SVG and PNG output with reference renders within a golden tolerance needs AutoCAD output.
-- [ ] P8.5 and P8.6: not started. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete.
+- [~] P8.5 System printing: **partial**. Implemented in `mcad-platform` with tests:
+  - `Printer` trait (list printers, print a job), with default methods that report `Unsupported`, as the other platform traits do. `PrintJob` holds the PDF, the copies and the printer name, and `validate` refuses zero copies, a non-PDF job, and empty data.
+  - `VirtualPrinter`: a test double that checks jobs the same way and keeps them. It is used by the tests.
+  - Manual checklist for macOS, Windows and web in `docs/PRINTING-CHECKLIST.md`.
+  - **Not done:** the macOS and Windows print systems, and the web's print. No edition implements `Printer` yet, so the manual checklist is **not run** and is blocked.
+  - **Needs a real print system (manual, not run):** the checklist items need a printer on each edition.
+- [ ] P8.6 Batch publish: not started. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete.
