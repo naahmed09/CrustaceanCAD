@@ -284,6 +284,8 @@ Milestone IDs are `P<phase>.<n>`, so `P2.3` is Phase 2, milestone 3.
 
 **Exit (brief §4):** opens 99%+ of the corpus with no panics, and `dwg-inspect` output matches the DXF export of the same drawing.
 
+**Revised (ADR-0012):** the corpus and DXF-match parts of this exit are moved to the **File compatibility validation** phase below. Phase 2 code is built from the public spec and our own tests, and each milestone is marked *implemented, unvalidated against real files* until that phase runs.
+
 **Spike first (before P2.1):** read the header and object map of one small AC1015 (R2000) file by hand against the ODA spec, and write up any spec ambiguities found in `docs/format-notes/dwg-r2000-spike.md`. This sets realistic sizes for the rest of the phase.
 
 ### P2.1 Bit stream primitives
@@ -417,6 +419,25 @@ Milestone IDs are `P<phase>.<n>`, so `P2.3` is Phase 2, milestone 3.
 | `dwg-inspect` output matches DXF export | P2.5, P2.7, P2.8 (same DB model as DXF), P2.10 (`compare-dxf`) |
 | All versions R13 → AC1032 | P2.2 (R13–R2000), P2.3 (R2004/2010/2013/2018), P2.4 (R2007) |
 | Unknown objects kept | P2.6 (raw fallback), P2.8 (proxies) |
+
+---
+
+## File compatibility validation (deferred, ADR-0012)
+
+**Why it exists:** every exit criterion that needs real DWG/DXF files, reference applications or a corpus is collected here, so feature milestones can be built without them. naahmed09 has no AutoCAD access right now and will supply `.dwg` and `.dxf` files later.
+
+**Status:** not started. Waiting for naahmed09 to provide files, and for access to reference applications where needed.
+
+**Moved from the phases above:**
+- P0.5: populate `tests/corpus/manifest.toml` with real producer files, beyond the two seed files.
+- P1 exit: 100% round-trip of the real DXF corpus (`corpus-runner roundtrip`) and its nightly gate, plus the corpus-building step in P1.10.
+- P1.7 and P1.8: binary DXF checked against a real binary fixture (group-code width and code ranges).
+- P2 exit and P2.10: opens 99%+ of the DWG corpus with no panics; `dwg-inspect compare-dxf` matches the DXF export of the same drawing; `corpus-runner open --format dwg` gate; per-object-type status in `COMPATIBILITY.md`; open-time baseline.
+- P2.2 to P2.8: corpus tests (section listings, header and object parity, per-entity comparison against DXF).
+- Open questions 3 (reference applications) and 4 (corpus sources) must be answered before this phase can finish.
+- P4.7 reference validation loop, and the reference-application exits of Phases 4, 6 to 10.
+
+**Exit:** the corpus gates above pass at their stated rates, and every milestone marked *implemented, unvalidated* is either validated or has a recorded gap in `COMPATIBILITY.md`.
 
 ---
 
