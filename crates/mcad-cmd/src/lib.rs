@@ -20,6 +20,7 @@ pub mod prompt;
 pub mod selection;
 pub mod snap;
 pub mod sysvar;
+pub mod undo;
 
 use std::collections::BTreeMap;
 

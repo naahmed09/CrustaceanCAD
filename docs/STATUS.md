@@ -172,4 +172,10 @@ Phase 2 has not started.
   - Layer manager: create, rename, set current, freeze/off flags, delete (only empty unused layers, one undo step). Off and frozen layers are reported as hidden.
   - **Not done:** the Properties palette UI, multifunctional grip menus, and saving layer flags with the drawing (flags live in memory only).
   - **Our rules, to confirm against a reference application:** the quadrant grip changes the radius only; the arc centre grip moves the centre only.
-- [ ] P5.9 Undo and end-to-end floor plan: not started. Its floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.
+- [~] P5.9 Undo and end-to-end floor plan: **partial**. Implemented in `mcad-cmd::undo` and `mcad-db::txn`:
+  - `U` (undo one step), `REDO` (redo one step), `MREDO n` (redo up to n steps).
+  - `UNDO` marks and `BACK`: `undo::mark` records the depth and `undo::back` undoes to it. `History::undo_to` does the stepping.
+  - Command groups: `undo::group` joins every step a block records into one undo step, so one `U` removes the whole group.
+  - Scripted floor plan test: draws a 10 x 8 room (RECTANG) and a door (ARC), adds them as groups on layers WALLS and DOORS, then makes a grouped edit (layer change and wall stretch). It checks U, REDO, BACK to the mark and MREDO, and that each step restores the exact earlier database state.
+  - **Not done:** the typed command line does not reach the database yet (command handlers have no database access), so the test drives the drafter and transactions directly. Comparing the floor plan with a reference DWG needs AutoCAD files (open question 3), so that check is not done and is labelled as needing AutoCAD files.
+  - Phase 5 stays incomplete until the reference DWG arrives.

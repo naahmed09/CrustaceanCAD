@@ -140,6 +140,28 @@ impl History {
     }
 }
 
+impl History {
+    /// Undoes steps until `depth` steps remain, as BACK does with a mark. Returns how many
+    /// steps were undone. A depth at or above the current depth undoes nothing.
+    pub fn undo_to(&mut self, db: &mut Database, depth: usize) -> usize {
+        let mut undone = 0;
+        while self.undo.len() > depth && self.undo(db) {
+            undone += 1;
+        }
+        undone
+    }
+
+    /// Joins every step recorded after `depth` into one step, so a group of commands
+    /// undoes with a single U. Does nothing when fewer than two steps were recorded.
+    pub fn merge_since(&mut self, depth: usize) {
+        if self.undo.len() < depth.saturating_add(2) {
+            return;
+        }
+        let merged: Vec<Change> = self.undo.drain(depth..).flatten().collect();
+        self.undo.push(merged);
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
@@ -263,5 +285,38 @@ mod tests {
             while hist.redo(&mut db) {}
             prop_assert_eq!(&db, &end);
         }
+    }
+
+    #[test]
+    fn grouped_steps_undo_as_one_and_back_stops_at_a_mark() {
+        let mut db = Database::new();
+        let mut hist = History::default();
+        let start = db.clone();
+        for x in 0..3 {
+            let mut t = Transaction::new();
+            t.add(&mut db, line(f64::from(x)), None).expect("add");
+            t.commit(&mut hist);
+        }
+        hist.merge_since(0);
+        assert_eq!(hist.undo_depth(), 1);
+        assert!(hist.undo(&mut db));
+        assert_eq!(db, start);
+        assert!(hist.redo(&mut db));
+        assert_eq!(db.len(), start.len() + 3);
+    }
+
+    #[test]
+    fn undo_to_stops_at_mark() {
+        let mut db = Database::new();
+        let mut hist = History::default();
+        for x in 0..4 {
+            let mut t = Transaction::new();
+            t.add(&mut db, line(f64::from(x)), None).expect("add");
+            t.commit(&mut hist);
+        }
+        assert_eq!(hist.undo_to(&mut db, 2), 2);
+        assert_eq!(hist.undo_depth(), 2);
+        assert_eq!(db.len(), 2);
+        assert_eq!(hist.undo_to(&mut db, 5), 0);
     }
 }
