@@ -16,6 +16,8 @@
 
 use std::collections::BTreeMap;
 
+pub mod topo;
+
 /// A point in 3D space.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Point3 {

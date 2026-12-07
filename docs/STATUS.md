@@ -496,3 +496,16 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 **Not done (open risk for P10.3):** a boolean. The spike does not attempt one, as the decision needed the topology model first. Booleans need surface-surface intersection and robust classification, and they are the riskiest part of the kernel. Also not done: geometry on edges and faces (curves and surfaces), fillets, chamfers, sweeps, lofts, and SAT I/O.
 
 **Needs AutoCAD, unvalidated:** nothing here depends on AutoCAD files. The SAT data for P10.5 will need the public spec, which the ODA spec fetch did not give us.
+
+### P10.1 B-rep data structure: **partial**. Implemented in `mcad-brep::topo` with tests:
+
+- Records: lump, shell, face, loop, coedge, edge and vertex, linked by index. A coedge has a partner (the coedge on the other side of the edge, traversed the other way), and a loop is a cyclic list of coedges. `Solid::from_body` builds the full structure from the P10.0 spike body.
+- Geometry binding: each edge has a line (origin and unit direction), and each face has a plane (origin and Newell normal, which is outward for an outward ring).
+- `Solid::validate` checks every link: ids in range, partner symmetry (same edge, opposite direction), loop continuity (each coedge ends where the next starts), each edge used by exactly two coedges, each face in exactly its one shell, Euler characteristic 2 per shell, and every vertex on its edge's line and its face's plane.
+- `Solid::volume` agrees with the spike volume.
+- Tests: 11 tests (`tests/topo.rs`), including a property test over random prisms (3 to 29 sides) that checks record counts, validity and volume. Broken partners, loops, bindings, shell membership and dangling indices are all refused.
+
+**Not done:** curves other than lines and surfaces other than planes; topology edits (add, split, merge, remove), which the booleans and blends will need; and the boolean operations (P10.3). Vertex and face ids are plain indices, not typed handles, which is a choice to revisit before P10.3.
+
+**Needs AutoCAD, unvalidated:** nothing here depends on AutoCAD files.
+
