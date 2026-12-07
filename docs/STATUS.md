@@ -188,4 +188,10 @@ Phase 2 has not started.
   - Per-dimension overrides win over the style. They round-trip through (name, text) pairs, the form for storing them as extended data.
   - **Not done:** all DIM* variables (only 20 are modelled), storing styles as DXF table records or reading them from files, and the xdata writer (the pairs are not yet written to a drawing).
   - **Needs AutoCAD files:** the defaults are from our own notes and are not checked against a reference application. Each default must be verified against AutoCAD's DIMSTYLE output before this milestone is complete.
-- [ ] P6.2 to P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
+- [~] P6.2 Dimension generation: **partial**. Implemented in the new crate `mcad-dim` with tests:
+  - Linear dimensions: horizontal, vertical, rotated and aligned. Each block has two extension lines, a dimension line, two filled arrowheads and a label. The label is never upside down.
+  - Radius (`R` plus the value) and diameter (`Ø` plus the value) with their leaders and arrowheads.
+  - Each block is a list of pieces (lines, arrowheads, text). Nothing is written to a drawing yet.
+  - **Not done:** angular, ordinate, arc length and jogged dimensions; baseline and continue; reading the parameters from `mcad-db::dimstyle` (P6.3); golden block comparisons, which need reference blocks.
+  - **Unvalidated against AutoCAD, needs AutoCAD files:** all geometry comes from the public conventions and our defaults (arrow length and width, extension offset and extension, label gap, label placement). Each block must be compared with the reference application's block before this milestone is complete.
+- [ ] P6.3 to P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.

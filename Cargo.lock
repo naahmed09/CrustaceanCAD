@@ -886,6 +886,9 @@ dependencies = [
 [[package]]
 name = "mcad-dim"
 version = "0.0.0"
+dependencies = [
+ "mcad-geom",
+]
 
 [[package]]
 name = "mcad-dwg"
