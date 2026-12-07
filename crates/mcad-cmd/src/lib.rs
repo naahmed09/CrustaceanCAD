@@ -22,6 +22,7 @@ pub mod lispcmd;
 pub mod manage;
 pub mod modify;
 pub mod prompt;
+pub mod reactors;
 pub mod selection;
 pub mod snap;
 pub mod sysvar;
@@ -91,6 +92,7 @@ pub struct Session {
     last: Option<String>,
     transcript: Vec<String>,
     scratch: Vec<String>,
+    starts: u64,
 }
 
 /// Why a name could not be resolved.
@@ -137,6 +139,25 @@ impl Session {
             name.to_ascii_uppercase(),
             Cmd::Boxed(Rc::new(RefCell::new(boxed))),
         );
+    }
+
+    /// The name of the command that is running, if one is.
+    #[must_use]
+    pub fn active_command(&self) -> Option<&str> {
+        self.active.as_ref().map(|(name, _)| name.as_str())
+    }
+
+    /// The name of the last command started, if any.
+    #[must_use]
+    pub fn last_command(&self) -> Option<&str> {
+        self.last.as_deref()
+    }
+
+    /// How many commands have been started in this session. A reactor compares this before and
+    /// after an input to see whether the input started a command.
+    #[must_use]
+    pub fn command_count(&self) -> u64 {
+        self.starts
     }
 
     /// True when a command is registered under exactly this name (without regard to case).
@@ -221,6 +242,7 @@ impl Session {
     }
 
     fn start(&mut self, name: &str, args: &str) -> Outcome {
+        self.starts += 1;
         self.scratch.clear();
         self.last = Some(name.to_string());
         self.transcript.push(format!("Command: {name}"));

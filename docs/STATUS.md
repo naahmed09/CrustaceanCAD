@@ -453,10 +453,33 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 
 **Not done:** a real sandbox. The desktop runtime (wasmtime, Apache-2.0) needs a dependency and licence review, and the CI build time for it is untested. The web runtime needs the browser's WebAssembly engine. Fuel limits are passed through but not enforced. There is no real `.wasm` sample build yet, and no host imports beyond the capability checks. The web edition is not started. So the P9.7 exit check (a sample WASM plugin on desktop and on web) is not met.
 
-**Needs decision:** whether to add wasmtime for the desktop sandbox, and how the web runtime should be provided.
+**Exit check not met.** The P9.7 exit check (a sample WASM plugin on desktop and on web) is not met, and this stays open until the real runtimes exist.
+
+**Open questions (recorded 2026-12-07, deferred by the coordinator, not decided):**
+1. Desktop runtime: whether to add wasmtime (Apache-2.0) for the sandbox. It needs dependency and licence review and a check of CI build time.
+2. Web runtime: whether to use the browser's WebAssembly engine, and how it is reached from the web edition.
 
 **Needs AutoCAD, unvalidated:** nothing in P9.7 depends on AutoCAD files.
 
 ## Decision: plugin loading (2026-12-07)
 
 Plugins are compiled into the application and registered by the host (`PluginHost` and `WasmHost`). There is no unsafe dynamic loader. The workspace forbids `unsafe` outside the platform layer, and a dlopen-style loader would need it. This was a choice of safety over flexibility. It can be revisited later if a loader is needed.
+
+### P9.8 Reactors: **partial**. Implemented in `mcad-cmd::reactors` with tests:
+
+- Three topics. `Object`: objects inserted, modified or erased through the hub (`db_insert`, `db_replace`, `db_erase`). `Editor`: prompts, cancels and errors from typed input. `Command`: commands starting and ending, with whether they finished normally (`ok`).
+- Subscribers pick their topics and get events in the order they happened. `remove` stops a subscription.
+- `Reactors::input` wraps the session's input and publishes the editor and command events from its outcome. The session gained `active_command`, `last_command` and `command_count` for this.
+- Tests: 8 tests (`tests/reactors.rs`) cover object order, failed changes reporting nothing, topic filtering, removal, a LINE command's events, a cancelled command, and an unknown command.
+
+**Not done:** LISP reactors (`vlr-*`), reactors for the drawing's change sets, and reactors that can veto a change. Object events come only from changes made through the hub, so the host must route its changes through it. Callbacks cannot call back into the hub.
+
+**Needs AutoCAD, unvalidated:** the order and the ok flag of the command events need comparing with AutoCAD's reactor behaviour.
+
+## Phase 9 summary: INCOMPLETE (exit checks outstanding)
+
+All eight milestones are partial. Phase 9's exit checks are not met yet:
+- Exit 1 (the public-domain corpus at 100%/90%): the corpus in the repo is project-authored, and the public-domain set is outstanding.
+- Exit 2 (DCL golden images and scripted input): the scripted runs exist, and there is no rendering, so no golden images.
+- Exit 3 (one CPU-hour fuzz of the reader and parser): property tests exist, and the one-hour fuzz run is not done.
+- Exit 4 (a sample Rust plugin and a sample WASM plugin on desktop and web): the Rust sample exists; the WASM sample runs only on the test runtime, and the real runtimes are open questions.
