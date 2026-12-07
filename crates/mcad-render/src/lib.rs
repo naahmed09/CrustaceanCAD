@@ -4,6 +4,7 @@
 pub mod camera;
 pub mod linetype;
 pub mod style;
+pub mod viewport;
 
 /// Crate identifier, used by smoke tests and diagnostics.
 pub const CRATE_NAME: &str = "mcad-render";

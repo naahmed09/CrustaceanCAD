@@ -104,4 +104,10 @@ Phase 2 has not started.
   - `blocks`: 2D transform (scale, then rotate, then translate, as AutoCAD applies INSERT), MINSERT rows and columns, nested inserts, attribute values from the insert or the default, and cycle and depth checks (depth limit 32). Circles and arcs stay round only under uniform scale; non-uniform scale returns an error.
   - `xref`: search-path resolution against a caller-supplied existence check, a nesting stack that rejects cycles and depth above 16, and Liang-Barsky clipping for rectangular XCLIP.
   - **Not done:** reading INSERT, ATTRIB and XREF objects from DWG/DXF into these types (the mapping from `Entity` is not wired yet), non-rectangular XCLIP, non-uniform scale of circles and arcs (ellipses), text height scaling, and golden images.
-- [ ] P3.7 to P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
+- [~] P3.7 Paper space and viewports: **partial**. Implemented, unvalidated against golden images, in `mcad-render::viewport`:
+  - Viewport mapping, `paper = paper_center + (model - view_center) * scale`, which matches AutoCAD's paper units per model unit.
+  - Rectangular and polygonal clipping (even-odd for polygons), with tests.
+  - Per-viewport layer overrides, case-insensitive, that win over layer state.
+  - Layout checks: exactly one Model layout, no duplicate names.
+  - **Not done:** reading layouts and viewports from DWG or DXF, twisted viewports, drawing the clipped content, and golden images.
+- [ ] P3.8 to P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
