@@ -213,7 +213,13 @@ Phase 2 has not started.
   - Format-code round trip: `mtext::serialize` writes parsed content back as source, and parsing the result gives the same content. A randomized test checks it, and another checks that random edit sequences never panic and keep the caret in range.
   - **Not done:** drawing the caret and selection; code-aware deletion (backspace removes one source character, which can leave a code unread); undo inside the editor; fields inside MTEXT; the in-place editor UI. The fuzz runs are short (256 cases each), not the one-CPU-hour run the exit criteria ask for.
   - **Needs AutoCAD files:** comparing the parsed and written MTEXT with a reference application's output.
-- [ ] P6.6 to P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
+- [~] P6.6 Tables: **partial**. Implemented in `mcad-text::table` with tests:
+  - A table of cells with column widths and row heights. Each cell holds MTEXT source, so formatting codes work in cells.
+  - Merge a rectangle of cells (corners in either order); overlapping merges and covered cells are refused. Unmerge from any cell of a merge.
+  - Text round trip (`to_text` and `from_text`), checked by a randomized test over random edits. A script runner applies `CELL`, `MERGE` and `UNMERGE` lines.
+  - **Not done:** the TABLE and TABLESTYLE commands; storing tables as ACAD_TABLE entities in a drawing; borders, fills and other cell formats; the in-place cell editor (the MTEXT editor in P6.5 is the base for it).
+  - **Unvalidated against AutoCAD, needs AutoCAD files:** the rule that a merge keeps only the top-left text is ours. Reference tables and DWG round trips need AutoCAD files.
+- [ ] P6.7 and P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
 
 ## Known bug fixed: NURBS closest point (P1.3, found and fixed 2026-12-07)
 

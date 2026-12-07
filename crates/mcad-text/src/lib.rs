@@ -13,6 +13,7 @@
 pub mod align;
 pub mod editor;
 pub mod mtext;
+pub mod table;
 
 /// Crate identifier, used by smoke tests and diagnostics.
 pub const CRATE_NAME: &str = "mcad-text";
