@@ -366,8 +366,10 @@ impl fmt::Display for DbError {
 
 impl std::error::Error for DbError {}
 
+pub mod blocks;
 pub mod diff;
 pub mod txn;
+pub mod xref;
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]

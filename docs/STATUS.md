@@ -100,4 +100,8 @@ Phase 2 has not started.
   - `Fill`: marks for pattern, solid and gradient fills. **Gradient is a marker only**, not rendered.
   - Rows exactly on a horizontal boundary edge are degenerate under even-odd and are not drawn. This matches our current rule, but needs checking against a reference application (ADR-0012).
   - **Not done:** multi-family patterns combined per hatch, the 5-million-segment budget not yet measured, a `.pat` fuzz target, and golden images.
-- [ ] P3.6 to P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
+- [~] P3.6 Blocks, attributes, xrefs: **partial**. Implemented, unvalidated against golden images, in `mcad-db`:
+  - `blocks`: 2D transform (scale, then rotate, then translate, as AutoCAD applies INSERT), MINSERT rows and columns, nested inserts, attribute values from the insert or the default, and cycle and depth checks (depth limit 32). Circles and arcs stay round only under uniform scale; non-uniform scale returns an error.
+  - `xref`: search-path resolution against a caller-supplied existence check, a nesting stack that rejects cycles and depth above 16, and Liang-Barsky clipping for rectangular XCLIP.
+  - **Not done:** reading INSERT, ATTRIB and XREF objects from DWG/DXF into these types (the mapping from `Entity` is not wired yet), non-rectangular XCLIP, non-uniform scale of circles and arcs (ellipses), text height scaling, and golden images.
+- [ ] P3.7 to P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
