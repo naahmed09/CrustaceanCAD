@@ -11,6 +11,7 @@
 )]
 
 pub mod align;
+pub mod editor;
 pub mod mtext;
 
 /// Crate identifier, used by smoke tests and diagnostics.

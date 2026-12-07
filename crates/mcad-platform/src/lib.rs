@@ -63,6 +63,23 @@ pub trait Clipboard {
     }
 }
 
+/// Input method (IME) for in-place text editing (P6.5). The platform shows the
+/// composition (marked) text and commits the final text. No edition implements this yet.
+pub trait ImeInput {
+    /// Shows `text` as the uncommitted composition at the caret.
+    fn set_marked_text(&self, _text: &str) -> PlatformResult<()> {
+        Err(PlatformError::Unsupported("ImeInput::set_marked_text"))
+    }
+    /// Commits `text` and clears the composition.
+    fn commit_text(&self, _text: &str) -> PlatformResult<()> {
+        Err(PlatformError::Unsupported("ImeInput::commit_text"))
+    }
+    /// Clears the composition without committing anything.
+    fn cancel_marked_text(&self) -> PlatformResult<()> {
+        Err(PlatformError::Unsupported("ImeInput::cancel_marked_text"))
+    }
+}
+
 /// Settings storage: registry or profile for system variables later.
 pub trait Settings {
     /// Reads a setting by key.

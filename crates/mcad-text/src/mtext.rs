@@ -268,3 +268,105 @@ mod property_tests {
         }
     }
 }
+
+/// Escapes text so that MTEXT reads it back as plain text.
+#[must_use]
+pub fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\\' | '{' | '}' => {
+                out.push('\\');
+                out.push(c);
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Writes parsed content back as MTEXT source. Each run is its own group, so the
+/// style is restored after it. Parsing the result gives the same content (P6.5 round trip).
+#[must_use]
+pub fn serialize(content: &MText) -> String {
+    let mut out = String::new();
+    for (i, paragraph) in content.paragraphs.iter().enumerate() {
+        if i > 0 {
+            out.push_str("\\P");
+        }
+        for run in paragraph {
+            if run.text.is_empty() {
+                continue;
+            }
+            out.push('{');
+            let s = &run.style;
+            if let Some(font) = &s.font {
+                out.push_str("\\f");
+                out.push_str(font);
+                out.push(';');
+            }
+            if let Some(h) = s.height {
+                out.push_str(&format!("\\H{h};"));
+            }
+            if let Some(c) = s.aci {
+                out.push_str(&format!("\\C{c};"));
+            }
+            if s.underline {
+                out.push_str("\\L");
+            }
+            if s.overline {
+                out.push_str("\\O");
+            }
+            if s.strike {
+                out.push_str("\\K");
+            }
+            out.push_str(&escape(&run.text));
+            out.push('}');
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod serialize_tests {
+    use super::*;
+
+    #[test]
+    fn serialized_content_parses_back_to_the_same_content() {
+        for src in [
+            "plain",
+            "\\L under\\l and {\\O over\\o}",
+            "a\\Pb",
+            "\\H2.5;big \\C1;red\\C7; \\\\ \\{x\\}",
+            "{\\fArial;\\K strike\\k} end",
+        ] {
+            let m = parse(src);
+            assert_eq!(parse(&serialize(&m)), m, "source {src:?}");
+        }
+    }
+
+    #[test]
+    fn text_with_codes_characters_is_escaped() {
+        let m = MText {
+            paragraphs: vec![vec![Run {
+                text: "a\\b{c}".into(),
+                style: RunStyle::default(),
+            }]],
+        };
+        assert_eq!(parse(&serialize(&m)), m);
+    }
+}
+
+#[cfg(test)]
+mod fuzz_tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn parse_then_serialize_is_stable(s in "[ -~\\\\{}\n]{0,120}") {
+            let m = parse(&s);
+            prop_assert_eq!(parse(&serialize(&m)), m);
+        }
+    }
+}

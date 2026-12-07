@@ -206,4 +206,11 @@ Phase 2 has not started.
   - `LeaderStyle` holds the parameters (arrow size, landing length, text gap and height).
   - **Not done:** the LEADER and MLEADER command prompts; MLEADERSTYLE as stored style records; spline leaders; block content in multileaders; collecting text from MTEXT.
   - **Unvalidated against AutoCAD, needs AutoCAD files:** the arrow size, landing length, gap and text placement are our defaults from the public conventions. Golden comparisons with reference leaders are not done.
-- [ ] P6.5 to P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
+- [~] P6.5 MTEXT editor: **partial**. Implemented in `mcad-text::editor` and `mcad-text::mtext` with tests:
+  - Editor model on MTEXT source: insert (typed text is escaped, and a newline becomes `\P`), backspace and delete, caret movement with selection, and typing over a selection.
+  - Underline, overline and strike-through on a selection, written as a group with the code.
+  - Input method composition is kept apart from the source: shown at the caret, joined on commit, cancelled without a trace. The platform side is the `ImeInput` trait in `mcad-platform`, which no edition implements yet.
+  - Format-code round trip: `mtext::serialize` writes parsed content back as source, and parsing the result gives the same content. A randomized test checks it, and another checks that random edit sequences never panic and keep the caret in range.
+  - **Not done:** drawing the caret and selection; code-aware deletion (backspace removes one source character, which can leave a code unread); undo inside the editor; fields inside MTEXT; the in-place editor UI. The fuzz runs are short (256 cases each), not the one-CPU-hour run the exit criteria ask for.
+  - **Needs AutoCAD files:** comparing the parsed and written MTEXT with a reference application's output.
+- [ ] P6.6 to P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
