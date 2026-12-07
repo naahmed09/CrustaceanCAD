@@ -20,6 +20,14 @@ Status values: `none`, `read`, `write`, `round-trip`, `edit`. Tests point at the
 | Hatches (creation, islands) | Drawing model | none | — | Not in any phase yet; see plan's proposed change 3 |
 | Blocks and attributes | Drawing model | none | — | Phase 3 (display), Phase 7 (editing) |
 | Dynamic blocks | Drawing model | none | — | Phase 7 |
+| Dynamic blocks, stage 1: visibility, linear, flip, rotation, lookup, linear grip | Drawing model | none | `mcad-cmd::dynblock` tests (coordinate golden) | Phase 7 (P7.5). Partial; unvalidated against AutoCAD |
+| Dynamic blocks, stage 2: XY, polar (moves the block), array (MINSERT columns) | Drawing model | none | `mcad-cmd::dynblock` stage 2 tests | Phase 7 (P7.6). Partial; polar differs from AutoCAD's polar action (not modelled) |
+| Dynamic blocks: polar action with its own grips and geometry | Drawing model | none | — | Not supported yet. Listed so it is not mistaken for done |
+| Dynamic blocks: stretch, move, scale and rotate actions on geometry | Drawing model | none | — | Not supported yet |
+| Dynamic blocks: alignment and other parameter types beyond the ones listed above | Drawing model | none | — | Not supported yet |
+| Dynamic blocks: reading dynamic blocks from a drawing file | Drawing model | none | — | Not supported yet (needs the DWG reader, Phase 2) |
+| Dynamic blocks: authoring palette and block editor UI | Drawing model | none | — | Not supported yet. Authoring checks exist in `DynBlock::validate` |
+| Dynamic blocks: unsupported types round-trip unchanged | Drawing model | none | — | Not supported yet (needs the DWG reader and writer, Phases 2 and 4) |
 | Xrefs | Drawing model | none | — | Phase 3 (display), Phase 7 (manager) |
 | Paper space and viewports | Drawing model | none | — | Phase 3 |
 | Tables, fields | Drawing model | none | — | Phase 6 |

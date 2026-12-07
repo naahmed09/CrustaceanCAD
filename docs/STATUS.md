@@ -302,3 +302,14 @@ All six Phase 7 milestones have partial implementations (P7.1 to P7.6). Phase 7 
 - Exit (2), the xref manager working on a real nested project on all three editions: needs real xref files; only fixture tests exist here.
 - Exit (3), dynamic blocks in the corpus showing and grip-editing with the right geometry (golden images): needs the corpus and reference renders; the stage-1 and stage-2 rules are unvalidated.
 - Unsupported dynamic-block features are not yet listed in `COMPATIBILITY.md`, and unsupported ones do not yet round-trip unchanged (they need the DWG reader and writer). Phase 7's exit checks need saved DWG files that reopen in a reference application, and reference renders for dynamic blocks, so Phase 7 stays incomplete.
+
+## Phase 8 – Plotting and output: INCOMPLETE (awaiting AutoCAD files and reference PDFs)
+
+- [~] P8.1 Plot pipeline and page setups: **partial**. Implemented in `mcad-plot` with tests:
+  - `PageSetup`: paper (ISO A0 to A4 and Letter, our table), orientation, margins, plot area (extents or a window), scale (fit or a ratio), offset or centring, and rotation (0, 90, 180, 270).
+  - `PageSetup::plan` turns the setup and the drawing extents into a `PlotPlan`: printable area, scale, and the model-to-paper transform. Fit scale fills the printable area in the limiting direction.
+  - `PlotPlan::plot_lines` clips segments to the model window (Liang-Barsky) and maps them to paper millimetres. This is the geometry the PDF, SVG, PNG and printing backends will consume.
+  - Text form of a setup (`to_text` and `from_text`, our format), which round-trips.
+  - **Not done:** reading `.pc3` files; a layout-aware plot (paper space and viewports, which Phase 3 covers for display only); plot-scale rules for plot devices; and the PLOT and PAGESETUP command prompts.
+  - **Unvalidated against AutoCAD, needs AutoCAD files:** the paper table, the fit and centring rules, and the rotation direction follow the public conventions. Output must be compared with reference plots, which need AutoCAD and reference PDFs.
+- [ ] P8.2 to P8.6: not started. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete.
