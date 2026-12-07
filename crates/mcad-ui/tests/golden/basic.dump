@@ -1,0 +1,7 @@
+dialog basic
+  dialog label="Set Layer"
+    edit_box edit_width="20" key="name" label="Name:" value="WALLS-2"
+    toggle key="frozen" label="Frozen" value="0"
+    button key="help" label="Help"
+    button is_cancel="true" key="close" label="Close"
+    ok_cancel

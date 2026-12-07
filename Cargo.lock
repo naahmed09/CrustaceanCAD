@@ -985,6 +985,7 @@ name = "mcad-ui"
 version = "0.0.0"
 dependencies = [
  "mcad-render",
+ "proptest",
  "winit",
 ]
 

@@ -410,3 +410,16 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 **Needs AutoCAD, unvalidated:** the exact results of `vl-filename-extension` (with or without the dot), `vl-prin1-to-string` escaping, the error text, and `vl-string-search` on edge cases all need checking against AutoCAD.
 
 **Corpus decision (2026-12-07):** the 5 routines above are project-authored CC0-1.0 and stay in the repo. The P9.4 exit corpus (public-domain AutoLISP with recorded licenses) is still outstanding. It may come from the project owner later, alongside the AutoCAD files. No third-party code has been searched for or added.
+
+### P9.5 DCL: **partial**. Implemented in `mcad-ui::dcl` with tests:
+
+- Parser for `name : dialog { ... }` blocks, with attributes (`key = value;`), child tiles (`: kind { ... }`), strings joined with `+`, numbers and bare words, and `//` and `/* */` comments. Tile kinds are checked against a list. Nesting is capped at 64.
+- Canonical text dump (`DialogDef::dump`) used as the golden check (`tests/golden/basic.dump`).
+- Scripted runner `run`: plays `Set`, `Action` and `Click` events. OK tiles (and `accept` on an unkeyed OK tile) close with status 1. `cancel` on an unkeyed cancel tile, or a click on an `is_cancel` button, closes with 0. Toggles flip. Callbacks registered with `Action` are returned in order. Unknown keys, bad toggle values, events after close and runs that never close are errors.
+- Tests: 8 DCL tests (golden dump, parsing, runs) and 3 property tests (random text and random events never panic). These are not cargo-fuzz runs, so the one-CPU-hour fuzz check is not done.
+
+**Not done:** rendering, so there are no golden images, and the egui dialog renderer; `list_box`, `image`, `layout` and tile `action` attributes; and the LISP functions `new_dialog`, `start_dialog`, `set_tile`, `get_tile`, `action_tile` and `done_dialog`, which will call this module when the host wires them. The exit check for DCL dialogs in the public-domain corpus is outstanding, along with that corpus (see the P9.4 note).
+
+**Build note:** `mcad-ui` does not build for wasm32 (the existing `Renderer::new` in the window code). CI's wasm job does not include `mcad-ui`, so this was never gated. It is not caused by P9.5.
+
+**Needs AutoCAD, unvalidated:** the DCL grammar as we read it, the key and status rules (for example the implicit `accept` and `cancel` keys), and the dump format are not checked against AutoCAD.

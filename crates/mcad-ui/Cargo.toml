@@ -12,3 +12,6 @@ workspace = true
 [dependencies]
 winit = "0.30"
 mcad-render = { path = "../mcad-render" }
+
+[dev-dependencies]
+proptest = "1"
