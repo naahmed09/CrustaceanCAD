@@ -505,7 +505,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - `Solid::volume` agrees with the spike volume.
 - Tests: 11 tests (`tests/topo.rs`), including a property test over random prisms (3 to 29 sides) that checks record counts, validity and volume. Broken partners, loops, bindings, shell membership and dangling indices are all refused.
 
-**Not done:** curves other than lines and surfaces other than planes; topology edits (add, split, merge, remove), which the booleans and blends will need; and the boolean operations (P10.3). Vertex and face ids are plain indices, not typed handles, which is a choice to revisit before P10.3.
+**Not done:** curves beyond lines and circles, and surfaces beyond planes, cylinders, cones, spheres and tori (see P10.2); topology edits (add, split, merge, remove), which the booleans and blends will need; and the boolean operations (P10.3). Vertex and face ids are plain indices, not typed handles, which is a choice to revisit before P10.3.
 
 **Needs AutoCAD, unvalidated:** nothing here depends on AutoCAD files.
 
@@ -516,9 +516,17 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - `polygon_area`.
 - Tests: 8 tests (`tests/primitives.rs`). Boxes, oblique and downward extrusions, a clockwise polygon, a wedge, refused inputs, and a property test over random tilted extrusions. Each result validates in both the spike and the P10.1 solid, and its volume matches area times normal height.
 
-**Not done (need curved surface types, not in the model yet):** CYLINDER, CONE, SPHERE and TORUS, REVOLVE (a revolved profile has non-planar faces), SWEEP and LOFT. Adding cylinder, cone, sphere and torus surfaces to `topo` is the next step for this milestone. The P10.2 exit (primitives with analytic volumes and sweeps) is not met yet.
+**Curved surfaces (added in this step):** `topo` now has cylinder, cone (given by apex, axis and slope, both nappes), sphere and torus surfaces, and circle curves. `Shell` has a genus, and `validate` checks Euler `2 - 2g` per shell and each curved vertex against its surface. `mcad-brep::curved` builds exact solids with the analytic volume functions beside them:
+- `cylinder(r, h)`, `frustum(r1, r2, h)` (a cylinder when the radii are equal, otherwise a cone): two rings and one lateral face, 2 vertices, 3 edges, 3 faces.
+- `sphere(r)`: two hemispheres on one equator circle, 1 vertex, 1 edge, 2 faces.
+- `torus(R, r)`: one face with two seams, genus 1, 1 vertex, 2 edges, 1 face.
+- `revolve(profile)`: a closed (radius, height) profile with positive radii, swept through a full turn. Each segment gives a cylinder (vertical), a plane (horizontal) or a cone (otherwise), and the result has genus 1. `revolve_volume` is the Pappus volume of the profile, which is exact for this solid.
+- Analytic volumes: `cylinder_volume`, `frustum_volume`, `sphere_volume`, `torus_volume`, `revolve_volume`. `Solid::volume` is still exact only for planar faces.
+- Tests: 16 tests (`tests/curved.rs`). Each builder validates, the record counts and surface kinds are right, the analytic volumes match their formulas, a 64-sided circle revolved about an axis is within 1% of the torus volume, random tori and frusta validate, and moved vertices, wrong radii, wrong genus, flipped coedges, degenerate surfaces and bad inputs are all refused.
 
-**Not checked:** self-intersecting polygons are not detected; a non-convex polygon extrudes to a valid body only if it does not cross itself.
+**Not done:** cone apexes (every radius must be positive, so no solid touches the axis), partial revolutions, SWEEP and LOFT, and face orientation checks (validation checks topology and vertices, not whether each face points outward). The P10.2 exit (primitives with analytic volumes and sweeps) is not met until SWEEP and LOFT exist.
 
-**Needs AutoCAD, unvalidated:** the EXTRUDE and WEDGE results against AutoCAD's own output are not compared, since no AutoCAD files are available.
+**Not checked:** self-intersecting polygons are not detected; a non-convex polygon extrudes to a valid body only if it does not cross itself. A self-intersecting revolve profile is not detected either.
+
+**Needs AutoCAD, unvalidated:** the EXTRUDE, WEDGE and curved results against AutoCAD's own output are not compared, since no AutoCAD files are available.
 
