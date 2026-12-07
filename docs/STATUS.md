@@ -194,4 +194,10 @@ Phase 2 has not started.
   - Each block is a list of pieces (lines, arrowheads, text). Nothing is written to a drawing yet.
   - **Not done:** angular, ordinate, arc length and jogged dimensions; baseline and continue; reading the parameters from `mcad-db::dimstyle` (P6.3); golden block comparisons, which need reference blocks.
   - **Unvalidated against AutoCAD, needs AutoCAD files:** all geometry comes from the public conventions and our defaults (arrow length and width, extension offset and extension, label gap, label placement). Each block must be compared with the reference application's block before this milestone is complete.
-- [ ] P6.3 to P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
+- [~] P6.3 Dimension commands and associativity: **partial**. Implemented in `mcad-dim::chain` with tests:
+  - `Dimension` keeps its definition (points, direction, dimension line point, parameters). Moving a point and generating the block again is the associative update. Linear, radial and diameter are supported.
+  - BASELINE: `baseline` stacks dimension lines from one origin, each `spacing` further out than the last, on the side of the given point.
+  - CONTINUE: `continue_chain` chains each dimension from the previous one's end.
+  - **Not done:** QDIM, DIMEDIT and DIMTEDIT; the drawing does not yet link dimensions to the geometry they measure, so editing a line through a command does not update its dimension; the DIM command prompts; reading the parameters from `mcad-db::dimstyle`.
+  - **Unvalidated against AutoCAD, needs AutoCAD files:** the baseline spacing rule and the continued-chain placement follow our reading of the public conventions. They must be compared with a reference application before this milestone is complete.
+- [ ] P6.4 to P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.

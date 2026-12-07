@@ -9,8 +9,11 @@
 //! reference application, which needs AutoCAD files.
 //!
 //! Done: linear (horizontal, vertical, rotated and aligned), radial and diameter.
-//! Not done: angular, ordinate, arc length, jogged, baseline and continue, and
-//! reading the parameters from `mcad-db::dimstyle` (that wiring is P6.3).
+//! Associativity and baseline and continue are in [`chain`] (P6.3, partial).
+//! Not done: angular, ordinate, arc length and jogged; QDIM; reading the parameters
+//! from `mcad-db::dimstyle`.
+
+pub mod chain;
 
 use mcad_geom::{LineSeg, Point2, Vector2};
 
