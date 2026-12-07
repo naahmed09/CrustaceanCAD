@@ -279,4 +279,12 @@ All eight Phase 6 milestones have partial implementations (P6.1 to P6.8). Phase 
   - REFEDIT (`refedit_begin`, `refedit_add`, `refedit_save`, `refedit_discard`): only a loaded xref can be opened. It is opened in the block editor, saved as a redefinition of the xref's block, or discarded.
   - **Not done:** exact cutting of circles and arcs by the boundary; XCLIP inverse and new-boundary-from-selection; writing REFEDIT changes back to the reference file (the edit stays in the drawing); pixel golden images, which need reference renders from AutoCAD.
   - **Unvalidated against AutoCAD, needs AutoCAD files:** whether the clipped result matches AutoCAD's XCLIP for every entity type, and REFEDIT's save and conflict behaviour, need a reference drawing to check.
-- [ ] P7.5 and P7.6: not started. Their exit checks need reference renders of dynamic blocks, so Phase 7 stays incomplete. Phase 7's exit checks need saved DWG files that reopen in a reference application, and reference renders for dynamic blocks, so Phase 7 stays incomplete.
+- [~] P7.5 Dynamic blocks, stage 1: **partial**. Implemented in `mcad-cmd::dynblock` with tests:
+  - Visibility: items belong to one visibility state, and items of other states are not drawn. Items with no state are always drawn.
+  - Linear: a distance stretches the block in X (`value / base`). A lookup row sets the linear value.
+  - Flip mirrors the block in X about its insertion point. Rotation turns it about the insertion point.
+  - Grips: the linear grip sits at the end of the stretch. Dragging it sets the value from the distance along the block's X axis, and a non-positive distance is refused.
+  - Golden-style tests compare coordinates after each parameter change.
+  - **Not done:** the parameter and action palette in the block editor; actions such as stretch or move that act on the block's geometry; reading dynamic blocks from a drawing file; stage 2 parameters (polar, XY, alignment, array, and authoring) (P7.6); golden images, which need reference renders.
+  - **Unvalidated against AutoCAD, needs AutoCAD files:** the parameter rules (for example how a lookup or a linear grip maps to the stretch) follow the public conventions. A reference drawing is needed to check them.
+- [ ] P7.6: not started. Its exit checks need reference renders of dynamic blocks, so Phase 7 stays incomplete. Phase 7's exit checks need saved DWG files that reopen in a reference application, and reference renders for dynamic blocks, so Phase 7 stays incomplete.

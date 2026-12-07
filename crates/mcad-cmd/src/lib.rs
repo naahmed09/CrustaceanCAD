@@ -15,6 +15,7 @@
 pub mod blockcmd;
 pub mod clipedit;
 pub mod draw;
+pub mod dynblock;
 pub mod geomods;
 pub mod manage;
 pub mod modify;
