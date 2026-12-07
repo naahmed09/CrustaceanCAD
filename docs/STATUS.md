@@ -408,3 +408,5 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 **The corpus is not the P9.4 public-domain corpus.** The five routines were written for this repository and are CC0-1.0 by their author. The exit check needs public-domain AutoLISP routines with recorded licenses, and none are in the repo yet. Its 100% and 90% thresholds are therefore not met in the sense the plan means.
 
 **Needs AutoCAD, unvalidated:** the exact results of `vl-filename-extension` (with or without the dot), `vl-prin1-to-string` escaping, the error text, and `vl-string-search` on edge cases all need checking against AutoCAD.
+
+**Corpus decision (2026-12-07):** the 5 routines above are project-authored CC0-1.0 and stay in the repo. The P9.4 exit corpus (public-domain AutoLISP with recorded licenses) is still outstanding. It may come from the project owner later, alongside the AutoCAD files. No third-party code has been searched for or added.
