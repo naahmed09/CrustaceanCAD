@@ -17,6 +17,7 @@
 //! are **unvalidated against AutoCAD**. Output that matches a reference application needs
 //! AutoCAD files and reference output.
 
+pub mod pdf;
 pub mod plotstyle;
 
 use mcad_geom::{LineSeg, Point2};

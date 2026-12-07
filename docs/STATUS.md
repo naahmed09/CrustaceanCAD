@@ -319,4 +319,10 @@ All six Phase 7 milestones have partial implementations (P7.1 to P7.6). Phase 7 
   - A fuzz test checks that arbitrary text never panics the reader.
   - **Not done:** the binary CTB and STB files, the plot style manager UI, end and join styles, lineweight-to-pen mapping for a particular plotter, and golden images of styled output.
   - **Unvalidated against AutoCAD, needs AutoCAD files:** the text form is our own reading, not AutoCAD's CTB or STB format. The screening blend and the default lineweight are our rules. Real CTB and STB files and reference output are needed to check them.
-- [ ] P8.3 to P8.6: not started. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete.
+- [~] P8.3 PDF export: **partial**. Implemented in `mcad-plot::pdf` with tests:
+  - Our own PDF writer (no third-party PDF crate yet): one page, vector stroked line segments in paper millimetres converted to points, and a cross-reference table.
+  - Layers are optional content groups (OCGs). Each layer's paths sit in their own marked content, and layer names are escaped.
+  - A structural check runs on the raw bytes: header, cross-reference offsets, the start pointer and the content stream length. A test shows a damaged offset is caught.
+  - **Not done:** text and fonts (TrueType embedding; SHX text needs its geometry, which we don't have yet); hatches and images; the PDF/A and validator checks; the plot pipeline wired to the drawing (the writer takes paths, and P8.1 produces them).
+  - **Needs AutoCAD files and reference PDFs, unvalidated:** comparing the output with reference PDFs within a golden tolerance, and running a PDF validator, both need reference output and a validator run.
+- [ ] P8.4 to P8.6: not started. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete.
