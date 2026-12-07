@@ -938,6 +938,9 @@ version = "0.0.0"
 [[package]]
 name = "mcad-lisp"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "mcad-mac"
