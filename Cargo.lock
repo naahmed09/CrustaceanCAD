@@ -868,6 +868,11 @@ dependencies = [
 [[package]]
 name = "mcad-cmd"
 version = "0.0.0"
+dependencies = [
+ "mcad-geom",
+ "mcad-index",
+ "proptest",
+]
 
 [[package]]
 name = "mcad-db"

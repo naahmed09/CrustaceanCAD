@@ -13,6 +13,7 @@
 )]
 
 pub mod prompt;
+pub mod selection;
 pub mod sysvar;
 
 use std::collections::BTreeMap;

@@ -6,5 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[dependencies]
+mcad-geom = { path = "../mcad-geom" }
+mcad-index = { path = "../mcad-index" }
+
+[dev-dependencies]
+proptest = "1"
+
 [lints]
 workspace = true

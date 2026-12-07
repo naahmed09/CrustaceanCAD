@@ -137,4 +137,10 @@ Phase 2 has not started.
   - Drawing scope (saved) and profile scope (not saved). Drawing values round-trip through `save_drawing` and `load_drawing`, and the save output is deterministic.
   - `setvar` and `getvar` functions. They are not yet registered as commands on the session.
   - Built-in set: LTSCALE, ORTHOMODE, SNAPANG, CLAYER, PICKFIRST. **Defaults and ranges are our own and unchecked against a reference application.** Each needs confirming before the set grows, and the full AutoCAD list is not included.
-- [ ] P5.3 to P5.9: not started. P5.9's floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.
+- [~] P5.3 Selection: **partial**. Implemented in `mcad-cmd::selection`, **on bounding boxes**:
+  - Window (box fully inside), crossing (box touches), WPolygon and CPolygon, fence, pick with aperture (nearest item), All, Previous, Last.
+  - Filters by layer and type (the QSELECT idea), without regard to case.
+  - PICKFIRST as a pre-selection that a command takes once.
+  - Property test: a window selection is always a subset of a crossing selection over the same window.
+  - **Not done:** exact tests against entity geometry (a box test selects an entity whose geometry is outside the window only when its box is inside, so this is an approximation until the entity model feeds real shapes), the full QSELECT dialog, and filters beyond layer and type. Reference behaviour (for example, whether a window selects entities that only partly lie inside) needs confirming with a reference application.
+- [ ] P5.4 to P5.9: not started. P5.9's floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.
