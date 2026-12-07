@@ -94,4 +94,10 @@ Phase 2 has not started.
   - `mtext::parse`: MTEXT inline codes (`\P`, `\L`/`\l`, `\O`/`\o`, `\K`/`\k`, `\f`, `\H`, `\C`, `\~`, escapes, `{}` groups). Unknown codes are dropped. Property test: arbitrary input never panics. A fuzz target is not created yet.
   - `align::anchor_offset`: TEXT horizontal and vertical justification (group codes 72 and 73).
   - **Not done:** SHX/SHP fonts (including big fonts), TTF through `ttf-parser` and `rustybuzz`, stacked fractions (`\S`), MTEXT layout, font substitution, and our own stroke font. Golden images need a reference application (ADR-0012).
-- [ ] P3.5 to P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
+- [~] P3.5 Hatches: **partial**. Implemented, unvalidated against golden images, in `mcad-hatch`:
+  - `pat::parse`: `.pat` parser (name, description, angle, base, offset, dash lengths), with line-numbered errors. Property test: arbitrary text never panics.
+  - `generate::family_segments`: one line family clipped to boundary loops. Islands are handled by even-odd pairing of edge crossings. Dash patterns are applied along the inside intervals. Output is capped at 5 million segments.
+  - `Fill`: marks for pattern, solid and gradient fills. **Gradient is a marker only**, not rendered.
+  - Rows exactly on a horizontal boundary edge are degenerate under even-odd and are not drawn. This matches our current rule, but needs checking against a reference application (ADR-0012).
+  - **Not done:** multi-family patterns combined per hatch, the 5-million-segment budget not yet measured, a `.pat` fuzz target, and golden images.
+- [ ] P3.6 to P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
