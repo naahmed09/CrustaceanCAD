@@ -354,3 +354,19 @@ Phase 8 has milestones P8.1 to P8.6, all partial. The code exists and is tested 
 - the PUBLISH dialog, the sheet-list file format, and writing batch output to a real folder.
 
 PDF underlays are deferred, and no PDF renderer is added for them.
+
+## Phase 9 – Automation: IN PROGRESS (P9.1 partial)
+
+### P9.1 LISP core: **partial**. Implemented in `mcad-lisp` with tests:
+
+- Reader: atoms, integers, reals, strings with `\"`, `\\` and `\n` escapes, quotes (`'x` reads as `(QUOTE x)`), `;` comments, symbols in upper case, `()` as nil. Nesting is capped at 256.
+- Evaluator: dynamic scope (a callee sees its caller's locals, as AutoLISP does), `defun` with `/` locals, and the special forms `quote`, `if`, `cond`, `progn`, `setq`, `while`, `foreach`, `and`, `or`, `defun`.
+- Functions: arithmetic (`+ - * / 1+ 1- abs fix float rem max min`), comparison (`= /= < > <= >=`), logic (`not null atom listp`), lists (`car cdr cadr caddr cons list append length nth last reverse member assoc`), strings (`strcat strlen substr chr ascii itoa atoi atof`), and `princ`.
+- Integer arithmetic is checked and reports overflow. Integer `/` truncates. Zero is true, as in AutoLISP.
+- `*error*`: if the program defines it, it is called with the message before the error is returned.
+- Limits: a run stops after 2,000,000 steps by default, and calls nest at most 100 deep by default. Both are set with `Interp::with_limits`.
+- Tests: 19 behaviour tests (`tests/core.rs`) and 4 property tests (`tests/fuzz.rs`). The property tests generate random text and check that the reader and interpreter never panic, and that integer `+` and `*` match Rust. They are not cargo-fuzz runs, so the one-CPU-hour fuzz exit check is not yet run.
+
+**Not done:** dotted pairs, `lambda`, `eval`, `apply`, `vl-*` and `vlax-*` (P9.4), `command` and the drawing functions (P9.2 and P9.3), file I/O, `strcase` (its argument rules are not confirmed), and the public-domain routine corpus.
+
+**Needs AutoCAD, unvalidated:** how `princ` prints reals, the exact results of `substr` and `rem` on edge cases, and `*error*` message text all need checking against AutoCAD output.

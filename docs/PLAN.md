@@ -736,7 +736,7 @@ Suggestions only. Nothing here is acted on until you approve it.
 - [ ] P8.6 Batch publish
 
 ### Phase 9 – Automation
-- [ ] P9.1 LISP core
+- [~] P9.1 LISP core: partial (see docs/STATUS.md)
 - [ ] P9.2 Drawing access
 - [ ] P9.3 Command integration
 - [ ] P9.4 Visual LISP extensions
