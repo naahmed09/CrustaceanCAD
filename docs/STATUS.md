@@ -143,4 +143,10 @@ Phase 2 has not started.
   - PICKFIRST as a pre-selection that a command takes once.
   - Property test: a window selection is always a subset of a crossing selection over the same window.
   - **Not done:** exact tests against entity geometry (a box test selects an entity whose geometry is outside the window only when its box is inside, so this is an approximation until the entity model feeds real shapes), the full QSELECT dialog, and filters beyond layer and type. Reference behaviour (for example, whether a window selects entities that only partly lie inside) needs confirming with a reference application.
-- [ ] P5.4 to P5.9: not started. P5.9's floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.
+- [~] P5.4 Drafting aids: **partial**. Implemented in `mcad-cmd::snap`:
+  - Object snaps: endpoint, midpoint, centre, quadrant, nearest, perpendicular, and intersection (line to line). Candidates come from an R-tree (`mcad-index`) near the cursor. Each mode has unit tests.
+  - Tab cycling: `all_snaps` returns every snap in the aperture, nearest first.
+  - Ortho (dominant axis from a base point), polar tracking (angle increments within a tolerance), and object snap tracking (alignment with up to two acquired points).
+  - **Latency:** one osnap query over 100 000 lines took about 31 µs on this sandbox (an ignored test, run with `--ignored`). The 8 ms budget is only judged on reference hardware, so this is not a gate.
+  - **Not done:** tangent, extension, parallel, apparent intersection, insertion and node snaps; the extension tracking; dynamic input (a UI feature); and checking the snap priority order and tolerances against a reference application.
+- [ ] P5.5 to P5.9: not started. P5.9's floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.

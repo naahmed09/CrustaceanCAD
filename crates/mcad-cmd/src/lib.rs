@@ -14,6 +14,7 @@
 
 pub mod prompt;
 pub mod selection;
+pub mod snap;
 pub mod sysvar;
 
 use std::collections::BTreeMap;
