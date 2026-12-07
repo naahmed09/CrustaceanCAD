@@ -509,3 +509,16 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 
 **Needs AutoCAD, unvalidated:** nothing here depends on AutoCAD files.
 
+### P10.2 Primitives and sweeps: **partial**. Implemented in `mcad-brep::primitives` with tests:
+
+- `extrude(polygon, dir)`: a planar polygon extruded along any direction not parallel to its plane. The orientation is fixed whichever way the polygon was given, so the result is outward. Errors: fewer than 3 points, non-planar or zero area, zero direction, direction in the plane.
+- `wedge(width, depth, height)`: a right-triangle prism.
+- `polygon_area`.
+- Tests: 8 tests (`tests/primitives.rs`). Boxes, oblique and downward extrusions, a clockwise polygon, a wedge, refused inputs, and a property test over random tilted extrusions. Each result validates in both the spike and the P10.1 solid, and its volume matches area times normal height.
+
+**Not done (need curved surface types, not in the model yet):** CYLINDER, CONE, SPHERE and TORUS, REVOLVE (a revolved profile has non-planar faces), SWEEP and LOFT. Adding cylinder, cone, sphere and torus surfaces to `topo` is the next step for this milestone. The P10.2 exit (primitives with analytic volumes and sweeps) is not met yet.
+
+**Not checked:** self-intersecting polygons are not detected; a non-convex polygon extrudes to a valid body only if it does not cross itself.
+
+**Needs AutoCAD, unvalidated:** the EXTRUDE and WEDGE results against AutoCAD's own output are not compared, since no AutoCAD files are available.
+

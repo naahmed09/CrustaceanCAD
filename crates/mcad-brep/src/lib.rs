@@ -16,6 +16,7 @@
 
 use std::collections::BTreeMap;
 
+pub mod primitives;
 pub mod topo;
 
 /// A point in 3D space.
