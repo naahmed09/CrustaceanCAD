@@ -218,7 +218,8 @@ fn expand_into(
     Ok(())
 }
 
-fn transform_entity(e: &Entity, t: &Transform2) -> Result<Entity, BlockError> {
+/// Transforms one entity by `t`. Arcs keep their counter-clockwise direction, so use [`mirror_arc`] for reflections.
+pub fn transform_entity(e: &Entity, t: &Transform2) -> Result<Entity, BlockError> {
     Ok(match e {
         Entity::Line(seg) => Entity::Line(LineSeg {
             a: t.apply(seg.a),

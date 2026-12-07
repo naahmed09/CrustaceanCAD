@@ -13,6 +13,7 @@
 )]
 
 pub mod draw;
+pub mod modify;
 pub mod prompt;
 pub mod selection;
 pub mod snap;
