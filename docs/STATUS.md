@@ -85,4 +85,9 @@ Phase 2 has not started.
 ## Phase 3 status: IN PROGRESS
 - [x] P3.1 Render core, partial: `mcad-render::camera::Camera2` with f64 world coordinates, camera-relative f32 rebasing, pan and anchor zoom, and a survey-coordinate precision test. Implemented, unvalidated against golden images. No headless offscreen render yet.
 - [x] P3.2 Spatial index, partial: `mcad-index` wraps `rstar`, with bulk load, incremental insert and overlap queries. Property tests check it against a brute-force scan. Implemented, unvalidated on large data. View-dependent tessellation and parallel regen are not done.
-- [ ] P3.3 to P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
+- [~] P3.3 Layers, colours, linetypes, lineweights: **partial**. Implemented, unvalidated against golden images:
+  - `mcad-render::style`: ByLayer and ByBlock resolution, ACI 1 to 9 and true colour, layer on, frozen and locked state, and the LTSCALE times entity scale rule.
+  - `mcad-render::linetype`: `.lin` parser for simple dash patterns, with line-numbered errors. Complex linetypes are skipped and listed.
+  - Property test: arbitrary text never panics the `.lin` parser. A cargo-fuzz target is not created yet.
+  - **Not done:** full ACI table (indices 10 to 255 return `None`), complex linetype shapes and text, lineweight display, and golden images. Golden images need a reference application (ADR-0012).
+- [ ] P3.4 to P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
