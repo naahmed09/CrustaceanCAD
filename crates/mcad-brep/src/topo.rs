@@ -282,7 +282,7 @@ impl From<TopologyError> for TopoError {
 }
 
 /// The unit normal of a planar ring by Newell's method, which is outward for an outward ring.
-fn newell_normal(points: &[Point3]) -> Option<Point3> {
+pub(crate) fn newell_normal(points: &[Point3]) -> Option<Point3> {
     let mut n = Point3::new(0.0, 0.0, 0.0);
     for (i, p) in points.iter().enumerate() {
         let q = points.get((i + 1) % points.len())?;

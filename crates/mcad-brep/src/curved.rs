@@ -5,14 +5,20 @@
 //! Volumes come from the analytic functions in this module, not from [`Solid::volume`], which is
 //! exact only for planar faces.
 //!
-//! Not done: cone apexes (every radius must be positive), partial revolutions, sweeps, lofts,
-//! and face orientation checks. Validation checks the topology and the vertices, not the
-//! orientation of the faces.
+//! SWEEP here means a turn about the Z axis through a given angle (a partial revolve), and LOFT
+//! joins two planar polygons with triangulated ruled sides. Straight-path sweeps are extrusions,
+//! which live in [`crate::primitives`].
+//!
+//! Not done: cone apexes (every radius must be positive), sweeps along paths other than arcs
+//! about Z, lofts with curved sides, and face orientation checks. Validation checks the topology
+//! and the vertices, not the orientation of the faces.
 
 use std::f64::consts::PI;
 
 use crate::Point3;
-use crate::topo::{Curve, EdgeSpec, FaceSpec, Solid, Surface, TopoError, assemble, unit};
+use crate::topo::{
+    Curve, EdgeSpec, FaceSpec, Solid, Surface, TopoError, assemble, newell_normal, unit,
+};
 
 /// A cylinder of the given radius and height, with its axis on +Z and its base at the origin.
 ///
@@ -182,14 +188,198 @@ pub fn torus_volume(major: f64, minor: f64) -> f64 {
 /// [`revolve`] builds from the same profile.
 #[must_use]
 pub fn revolve_volume(profile: &[(f64, f64)]) -> f64 {
-    let n = profile.len();
-    let mut sum = 0.0;
-    for i in 0..n {
-        let (r0, z0) = profile[i];
-        let (r1, z1) = profile[(i + 1) % n];
-        sum += (r0 * z1 - r1 * z0) * (r0 + r1);
+    sweep_volume(profile, 2.0 * PI)
+}
+
+/// A solid swept by a closed (radius, height) profile through `angle` radians about the Z axis,
+/// with 0 < `angle` < 2π. The two end positions of the profile become planar caps, and each
+/// profile segment sweeps out an exact face, as in [`revolve`]. The result is a ball, with
+/// genus 0.
+///
+/// # Errors
+///
+/// Returns [`TopoError::Degenerate`] for a bad profile (as in [`revolve`]) or an angle outside
+/// (0, 2π).
+pub fn sweep(profile: &[(f64, f64)], angle: f64) -> Result<Solid, TopoError> {
+    check_profile(profile)?;
+    if !(angle > 0.0 && angle < 2.0 * PI) {
+        return Err(TopoError::Degenerate("sweep angle"));
     }
-    PI / 3.0 * sum.abs()
+    let n = profile.len();
+    let (sin, cos) = angle.sin_cos();
+    // Vertices 0..n lie at angle zero, and n..2n at the end angle.
+    let at_zero: Vec<Point3> = profile
+        .iter()
+        .map(|&(r, z)| Point3::new(r, 0.0, z))
+        .collect();
+    let at_end: Vec<Point3> = profile
+        .iter()
+        .map(|&(r, z)| Point3::new(r * cos, r * sin, z))
+        .collect();
+    let vertices: Vec<Point3> = at_zero.iter().chain(at_end.iter()).copied().collect();
+    // Edges 0..n are arcs from each zero vertex to its end vertex. Edges n..2n are the profile
+    // segments at angle zero, and edges 2n..3n are the segments at the end angle.
+    let mut edges: Vec<EdgeSpec> = Vec::with_capacity(3 * n);
+    for (i, &(r, z)) in profile.iter().enumerate() {
+        let curve = Curve::Circle {
+            center: Point3::new(0.0, 0.0, z),
+            normal: axis_z(),
+            radius: r,
+        };
+        edges.push((i, n + i, Some(curve)));
+    }
+    for (points, offset) in [(&at_zero, 0), (&at_end, n)] {
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let (a, b) = (points[i], points[j]);
+            let dir = unit(b.sub(a)).ok_or(TopoError::Degenerate("sweep segment"))?;
+            edges.push((offset + i, offset + j, Some(Curve::Line { origin: a, dir })));
+        }
+    }
+    let mut faces: Vec<FaceSpec> = Vec::with_capacity(n + 2);
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let surface = segment_surface(profile[i], profile[j])?;
+        let seam_zero = n + i;
+        let seam_end = 2 * n + i;
+        // Along the zero seam, up the arc at j, back along the end seam, down the arc at i.
+        let uses = vec![(seam_zero, false), (j, false), (seam_end, true), (i, true)];
+        faces.push((Some(surface), uses));
+    }
+    // The zero cap is traversed against its seams and the end cap along them, so that each seam
+    // is used once in each direction.
+    let zero_cap: Vec<FaceSpec> = vec![(
+        Some(Surface::Plane {
+            origin: at_zero[0],
+            normal: Point3::new(0.0, -1.0, 0.0),
+        }),
+        (0..n).rev().map(|i| (n + i, true)).collect(),
+    )];
+    faces.extend(zero_cap);
+    let end_normal = Point3::new(-sin, cos, 0.0);
+    faces.push((
+        Some(Surface::Plane {
+            origin: at_end[0],
+            normal: end_normal,
+        }),
+        (0..n).map(|i| (2 * n + i, false)).collect(),
+    ));
+    Ok(assemble(vertices, edges, faces, 0))
+}
+
+/// The volume of the solid [`sweep`] builds: (angle / 6) |Σ cᵢ (rᵢ + rᵢ₊₁)|, by Pappus.
+#[must_use]
+pub fn sweep_volume(profile: &[(f64, f64)], angle: f64) -> f64 {
+    let sum: f64 = profile
+        .iter()
+        .zip(profile.iter().cycle().skip(1))
+        .map(|(&(r0, z0), &(r1, z1))| (r0 * z1 - r1 * z0) * (r0 + r1))
+        .sum();
+    angle / 6.0 * sum.abs()
+}
+
+/// A solid joining two planar polygons with the same number of vertices, `bottom` and `top`.
+/// Each side quad is split into two triangles, so every face is planar and the volume is exact
+/// by [`Solid::volume`]. The vertices of each polygon must be coplanar and in the same order.
+/// The result is a ball, with genus 0.
+///
+/// # Errors
+///
+/// Returns [`TopoError::Degenerate`] when the polygons have fewer than three vertices or do not
+/// match in count, a polygon is not planar, or a triangle is degenerate.
+pub fn loft(bottom: &[Point3], top: &[Point3]) -> Result<Solid, TopoError> {
+    let n = bottom.len();
+    if n < 3 || top.len() != n {
+        return Err(TopoError::Degenerate("loft profile"));
+    }
+    let bottom_plane = cap_plane(bottom)?;
+    let top_plane = cap_plane(top)?;
+    // Vertices: a_i = i (bottom), b_i = n + i (top).
+    let vertices: Vec<Point3> = bottom.iter().chain(top.iter()).copied().collect();
+    // Edges: E_i = a_i→a_j (bottom ring), T_i = b_i→b_j (top ring), R_i = a_i→b_i (rung), and
+    // D_i = a_i→b_j (diagonal), with j = i + 1 throughout.
+    let mut edges: Vec<EdgeSpec> = Vec::with_capacity(4 * n);
+    let ring = |points: &[Point3], offset: usize| -> Result<Vec<EdgeSpec>, TopoError> {
+        (0..n)
+            .map(|i| {
+                let j = (i + 1) % n;
+                let (a, b) = (points[i], points[j]);
+                let dir = unit(b.sub(a)).ok_or(TopoError::Degenerate("loft edge"))?;
+                Ok((offset + i, offset + j, Some(Curve::Line { origin: a, dir })))
+            })
+            .collect()
+    };
+    edges.extend(ring(bottom, 0)?);
+    edges.extend(ring(top, n)?);
+    for i in 0..n {
+        let (a, b) = (bottom[i], top[i]);
+        let dir = unit(b.sub(a)).ok_or(TopoError::Degenerate("loft rung"))?;
+        edges.push((i, n + i, Some(Curve::Line { origin: a, dir })));
+    }
+    for (i, &a) in bottom.iter().enumerate() {
+        let j = (i + 1) % n;
+        let b = top[j];
+        let dir = unit(b.sub(a)).ok_or(TopoError::Degenerate("loft diagonal"))?;
+        edges.push((i, n + j, Some(Curve::Line { origin: a, dir })));
+    }
+    let (e_base, t_base, r_base, d_base) = (0, n, 2 * n, 3 * n);
+    let mut faces: Vec<FaceSpec> = Vec::with_capacity(2 * n + 2);
+    // The bottom cap runs against the bottom ring and the top cap along the top ring.
+    faces.push((
+        Some(bottom_plane),
+        (0..n).rev().map(|i| (e_base + i, true)).collect(),
+    ));
+    faces.push((
+        Some(top_plane),
+        (0..n).map(|i| (t_base + i, false)).collect(),
+    ));
+    for i in 0..n {
+        let j = (i + 1) % n;
+        // Triangle (a_i, a_j, b_j): bottom edge, rung j, then the diagonal back.
+        let t1 = [bottom[i], bottom[j], top[j]];
+        let t1_uses = vec![(e_base + i, false), (r_base + j, false), (d_base + i, true)];
+        faces.push((Some(triangle_plane(t1)?), t1_uses));
+        // Triangle (a_i, b_j, b_i): diagonal, top edge backwards, then rung i backwards.
+        let t2 = [bottom[i], top[j], top[i]];
+        let t2_uses = vec![(d_base + i, false), (t_base + i, true), (r_base + i, true)];
+        faces.push((Some(triangle_plane(t2)?), t2_uses));
+    }
+    Ok(assemble(vertices, edges, faces, 0))
+}
+
+/// The plane of a polygon, checked to contain every vertex.
+fn cap_plane(points: &[Point3]) -> Result<Surface, TopoError> {
+    let normal = newell_normal(points).ok_or(TopoError::Degenerate("loft cap"))?;
+    let origin = points[0];
+    for p in points {
+        if p.sub(origin).dot(normal).abs() > 1e-9 {
+            return Err(TopoError::Degenerate("loft cap not planar"));
+        }
+    }
+    Ok(Surface::Plane { origin, normal })
+}
+
+/// The plane through three points, which must not be collinear.
+fn triangle_plane(t: [Point3; 3]) -> Result<Surface, TopoError> {
+    let normal =
+        unit(t[1].sub(t[0]).cross(t[2].sub(t[0]))).ok_or(TopoError::Degenerate("loft triangle"))?;
+    Ok(Surface::Plane {
+        origin: t[0],
+        normal,
+    })
+}
+
+fn check_profile(profile: &[(f64, f64)]) -> Result<(), TopoError> {
+    if profile.len() < 3 {
+        return Err(TopoError::Degenerate("revolve profile"));
+    }
+    for &(r, z) in profile {
+        positive(r, "revolve radius")?;
+        if !z.is_finite() {
+            return Err(TopoError::Degenerate("revolve height"));
+        }
+    }
+    Ok(())
 }
 
 fn axis_z() -> Point3 {

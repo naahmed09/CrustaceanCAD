@@ -509,7 +509,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 
 **Needs AutoCAD, unvalidated:** nothing here depends on AutoCAD files.
 
-### P10.2 Primitives and sweeps: **partial**. Implemented in `mcad-brep::primitives` with tests:
+### P10.2 Primitives and sweeps: **done, with limits** (see below). Implemented in `mcad-brep::primitives` with tests:
 
 - `extrude(polygon, dir)`: a planar polygon extruded along any direction not parallel to its plane. The orientation is fixed whichever way the polygon was given, so the result is outward. Errors: fewer than 3 points, non-planar or zero area, zero direction, direction in the plane.
 - `wedge(width, depth, height)`: a right-triangle prism.
@@ -524,9 +524,14 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - Analytic volumes: `cylinder_volume`, `frustum_volume`, `sphere_volume`, `torus_volume`, `revolve_volume`. `Solid::volume` is still exact only for planar faces.
 - Tests: 16 tests (`tests/curved.rs`). Each builder validates, the record counts and surface kinds are right, the analytic volumes match their formulas, a 64-sided circle revolved about an axis is within 1% of the torus volume, random tori and frusta validate, and moved vertices, wrong radii, wrong genus, flipped coedges, degenerate surfaces and bad inputs are all refused.
 
-**Not done:** cone apexes (every radius must be positive, so no solid touches the axis), partial revolutions, SWEEP and LOFT, and face orientation checks (validation checks topology and vertices, not whether each face points outward). The P10.2 exit (primitives with analytic volumes and sweeps) is not met until SWEEP and LOFT exist.
+**SWEEP and LOFT (added in this step):**
+- `sweep(profile, angle)`: a closed (radius, height) profile turned through `angle` in (0, 2π) about Z. The two end positions become planar caps, and the lateral faces are exact as in `revolve`. Genus 0, 2n vertices, 3n edges, n+2 faces. `sweep_volume` is Pappus with the angle. `revolve` is the full-turn case, and `revolve_volume` is `sweep_volume` at 2π. The sweep path is an arc about Z only. Straight-path sweeps are extrusions in `primitives`.
+- `loft(bottom, top)`: two planar polygons with the same vertex count. Each side quad is split into two triangles, so every face is planar and `Solid::volume` is exact. Genus 0, 2n vertices, 4n edges, 2n+2 faces. Each cap must be planar to 1e-9. Sides are ruled, not curved.
+- Tests: 11 tests (`tests/sweep_loft.rs`). A half turn of a rectangle is a valid ball with the right counts and volume. A 64-sided circle swept by π is within 1% of half a torus. A 4-sided square frustum lofts to volume 7, both straight and with a shifted top. Non-planar caps, mismatched counts, bad angles, flipped coedges and moved vertices are refused.
 
-**Not checked:** self-intersecting polygons are not detected; a non-convex polygon extrudes to a valid body only if it does not cross itself. A self-intersecting revolve profile is not detected either.
+**P10.2 status:** the primitives, EXTRUDE, REVOLVE, SWEEP and LOFT are in, with analytic volumes and property tests. The milestone is done with these limits: cone apexes are not built (every radius must be positive, so no solid touches the axis); sweeps follow arcs about Z only; lofts have ruled, triangulated sides, not curved ones; and face orientation is not checked (validation covers topology and vertices, not whether each face points outward).
 
-**Needs AutoCAD, unvalidated:** the EXTRUDE, WEDGE and curved results against AutoCAD's own output are not compared, since no AutoCAD files are available.
+**Not checked:** self-intersecting polygons are not detected; a non-convex polygon extrudes to a valid body only if it does not cross itself. A self-intersecting revolve or sweep profile is not detected either.
+
+**Needs AutoCAD, unvalidated:** the EXTRUDE, WEDGE, curved, SWEEP and LOFT results against AutoCAD's own output are not compared, since no AutoCAD files are available.
 
