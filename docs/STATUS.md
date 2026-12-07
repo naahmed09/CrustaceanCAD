@@ -440,3 +440,23 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 ## Known issues
 
 - **mcad-ui does not build for wasm32.** The window code in `crates/mcad-ui/src/lib.rs` calls `Renderer::new`, which does not exist for the wasm target. CI's wasm job checks only `mcad-web`, `mcad-geom`, `mcad-db` and `mcad-dxf`, so this was never gated. It has been there since Phase 0 and is not caused by any Phase 9 work. Fix when the UI moves to egui, or gate the window code with `cfg`. Logged 2026-12-07, no decision needed now.
+
+### P9.7 WASM plugin API: **partial**. Implemented in `mcad-plugin::wasm` with tests:
+
+- Manifest format (`key = value` lines): `name`, `version`, `api`, repeatable `capability`, and repeatable `command = NAME export`. Unknown keys and capabilities are refused.
+- Capabilities: `read_drawing`, `write_drawing`, `register_commands`, `filesystem` and `network`. They are denied by default. The host's `Policy` grants them. A plugin that asks for more than the policy grants is refused, and a plugin with commands must have `register_commands`.
+- Each instance only gets the capabilities its manifest asked for (`Grants`). A host function checks `Grants::require` before it acts.
+- Runtime trait `WasmRuntime`, and an instance trait `WasmInstance` that answers in a line protocol (`push`, `ask`, `done`, `error`).
+- The command session gained boxed handlers (`Session::register_boxed`), so a command can hold a plugin instance.
+- Sample: `SAMPLEWASM` asks for a name and keeps it. `SAMPLEWRITE` needs `write_drawing`. The sample is Rust code behind a module key (`FakeRuntime`), not a `.wasm` binary.
+- Tests: 11 tests (`tests/wasm.rs`) cover manifest errors, each refusal, capability use inside an instance, and a failing export.
+
+**Not done:** a real sandbox. The desktop runtime (wasmtime, Apache-2.0) needs a dependency and licence review, and the CI build time for it is untested. The web runtime needs the browser's WebAssembly engine. Fuel limits are passed through but not enforced. There is no real `.wasm` sample build yet, and no host imports beyond the capability checks. The web edition is not started. So the P9.7 exit check (a sample WASM plugin on desktop and on web) is not met.
+
+**Needs decision:** whether to add wasmtime for the desktop sandbox, and how the web runtime should be provided.
+
+**Needs AutoCAD, unvalidated:** nothing in P9.7 depends on AutoCAD files.
+
+## Decision: plugin loading (2026-12-07)
+
+Plugins are compiled into the application and registered by the host (`PluginHost` and `WasmHost`). There is no unsafe dynamic loader. The workspace forbids `unsafe` outside the platform layer, and a dlopen-style loader would need it. This was a choice of safety over flexibility. It can be revisited later if a loader is needed.

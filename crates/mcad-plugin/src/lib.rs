@@ -18,9 +18,10 @@
 use std::collections::HashSet;
 use std::fmt;
 
-pub use mcad_cmd::{Handler, Outcome, Session};
+pub use mcad_cmd::{BoxedHandler, Handler, Outcome, Session};
 
 pub mod sample;
+pub mod wasm;
 
 /// The plugin API version this crate provides. A plugin must declare the same version.
 pub const API_VERSION: u32 = 1;

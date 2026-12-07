@@ -27,7 +27,9 @@ pub mod snap;
 pub mod sysvar;
 pub mod undo;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 pub use prompt::{Answer, Prompt, PromptError};
 
@@ -50,10 +52,40 @@ pub enum Outcome {
 /// A command handler. It receives each typed answer in turn, and returns what happens next.
 pub type Handler = fn(&mut Session, &str) -> Outcome;
 
+/// A command handler that can hold state, such as a host-side closure or a plugin instance.
+pub type BoxedHandler = Box<dyn FnMut(&mut Session, &str) -> Outcome>;
+
+/// A registered command: a plain function or a boxed handler shared between calls.
+#[derive(Clone)]
+enum Cmd {
+    Plain(Handler),
+    Boxed(Rc<RefCell<BoxedHandler>>),
+}
+
+impl std::fmt::Debug for Cmd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Cmd::Plain(_) => write!(f, "Cmd::Plain"),
+            Cmd::Boxed(_) => write!(f, "Cmd::Boxed"),
+        }
+    }
+}
+
+fn call_cmd(cmd: &Cmd, s: &mut Session, text: &str) -> Outcome {
+    match cmd {
+        Cmd::Plain(f) => f(s, text),
+        Cmd::Boxed(f) => {
+            let rc = Rc::clone(f);
+            let mut f = rc.borrow_mut();
+            f(s, text)
+        }
+    }
+}
+
 /// The state a running command needs: the last command for repeat, and the transcript.
 #[derive(Debug, Default)]
 pub struct Session {
-    commands: BTreeMap<String, Handler>,
+    commands: BTreeMap<String, Cmd>,
     aliases: BTreeMap<String, String>,
     active: Option<(String, String)>,
     last: Option<String>,
@@ -90,7 +122,21 @@ impl Session {
 
     /// Registers a command under its full name, upper-cased.
     pub fn register(&mut self, name: &str, handler: Handler) {
-        self.commands.insert(name.to_ascii_uppercase(), handler);
+        self.commands
+            .insert(name.to_ascii_uppercase(), Cmd::Plain(handler));
+    }
+
+    /// Registers a command whose handler keeps state, such as a plugin instance.
+    pub fn register_boxed(
+        &mut self,
+        name: &str,
+        handler: impl FnMut(&mut Session, &str) -> Outcome + 'static,
+    ) {
+        let boxed: BoxedHandler = Box::new(handler);
+        self.commands.insert(
+            name.to_ascii_uppercase(),
+            Cmd::Boxed(Rc::new(RefCell::new(boxed))),
+        );
     }
 
     /// True when a command is registered under exactly this name (without regard to case).
@@ -159,11 +205,11 @@ impl Session {
         let Some((name, _)) = self.active.clone() else {
             return Outcome::Done;
         };
-        let Some(handler) = self.commands.get(&name).copied() else {
+        let Some(handler) = self.commands.get(&name).cloned() else {
             self.active = None;
             return Outcome::Error(format!("no handler for {name}"));
         };
-        let outcome = handler(self, text);
+        let outcome = call_cmd(&handler, self, text);
         self.finish_or_continue(&name, outcome)
     }
 
@@ -178,11 +224,11 @@ impl Session {
         self.scratch.clear();
         self.last = Some(name.to_string());
         self.transcript.push(format!("Command: {name}"));
-        let Some(handler) = self.commands.get(name).copied() else {
+        let Some(handler) = self.commands.get(name).cloned() else {
             return Outcome::Error(format!("no handler for {name}"));
         };
         self.active = Some((name.to_string(), args.to_string()));
-        let outcome = handler(self, args);
+        let outcome = call_cmd(&handler, self, args);
         self.finish_or_continue(name, outcome)
     }
 

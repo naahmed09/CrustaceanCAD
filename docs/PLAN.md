@@ -742,7 +742,7 @@ Suggestions only. Nothing here is acted on until you approve it.
 - [~] P9.4 Visual LISP extensions: partial (see docs/STATUS.md)
 - [~] P9.5 DCL: partial (see docs/STATUS.md)
 - [~] P9.6 Rust plugin API: partial (see docs/STATUS.md)
-- [ ] P9.7 WASM plugin API
+- [~] P9.7 WASM plugin API: partial (see docs/STATUS.md)
 - [ ] P9.8 Reactors
 
 ### Phase 10 – 3D
