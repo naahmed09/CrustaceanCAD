@@ -312,4 +312,11 @@ All six Phase 7 milestones have partial implementations (P7.1 to P7.6). Phase 7 
   - Text form of a setup (`to_text` and `from_text`, our format), which round-trips.
   - **Not done:** reading `.pc3` files; a layout-aware plot (paper space and viewports, which Phase 3 covers for display only); plot-scale rules for plot devices; and the PLOT and PAGESETUP command prompts.
   - **Unvalidated against AutoCAD, needs AutoCAD files:** the paper table, the fit and centring rules, and the rotation direction follow the public conventions. Output must be compared with reference plots, which need AutoCAD and reference PDFs.
-- [ ] P8.2 to P8.6: not started. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete.
+- [~] P8.2 Plot styles: **partial**. Implemented in `mcad-plot::plotstyle` with tests and a fuzz test:
+  - Colour-dependent (CTB, keyed by ACI 1 to 255) and named (STB) styles, read and written in our line-based text form. Parsing the written text gives the same style.
+  - Colour mapping: a colour, or the object's own colour, blended towards white by the screening percentage. Lineweights per colour, with a default of 0.25 mm.
+  - Validation: out-of-range colours, screening above 100, non-positive lineweights, unknown lines and duplicate keys are refused.
+  - A fuzz test checks that arbitrary text never panics the reader.
+  - **Not done:** the binary CTB and STB files, the plot style manager UI, end and join styles, lineweight-to-pen mapping for a particular plotter, and golden images of styled output.
+  - **Unvalidated against AutoCAD, needs AutoCAD files:** the text form is our own reading, not AutoCAD's CTB or STB format. The screening blend and the default lineweight are our rules. Real CTB and STB files and reference output are needed to check them.
+- [ ] P8.3 to P8.6: not started. Phase 8's exit checks need reference PDFs, reference renders and a print system, so Phase 8 stays incomplete.

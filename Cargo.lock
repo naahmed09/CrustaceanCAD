@@ -955,6 +955,7 @@ name = "mcad-plot"
 version = "0.0.0"
 dependencies = [
  "mcad-geom",
+ "proptest",
 ]
 
 [[package]]

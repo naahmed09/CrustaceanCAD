@@ -11,3 +11,6 @@ mcad-geom = { path = "../mcad-geom" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+proptest = "1"
