@@ -9,6 +9,8 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
 
+pub mod panels;
+
 /// Crate identifier, used by smoke tests and diagnostics.
 pub const CRATE_NAME: &str = "mcad-ui";
 

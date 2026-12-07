@@ -114,4 +114,10 @@ Phase 2 has not started.
   - `RasterImage`: an RGBA buffer placed by an origin and full-width and full-height vectors, with nearest-neighbour sampling (row 0 at the top), an optional boundary polygon, and validation of buffer size and axes. The caller supplies pixels, so no image-format crate is added.
   - `wipeout_covers`: wipeout polygon masking, reusing the even-odd point test.
   - **Not done:** decoding image files, PDF underlays (**needs a dependency decision**: a PDF renderer is large and its licence needs checking, see plan open question list), bilinear or filtered sampling, and golden images.
-- [ ] P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
+- [~] P3.9 Viewer app and performance gate: **partial**. Implemented in code, unvalidated:
+  - `mcad-render::golden`: RGBA golden comparison with per-channel and failing-fraction tolerance. **Harness only: there are no golden images yet** (they need reference renders, ADR-0012).
+  - `mcad-render::budget`: budget checks with the plan's three limits. **Not enforced:** the plan says budgets are enforced on reference hardware, and that hardware does not exist yet.
+  - `mcad-ui::panels`: read-only layer rows (sorted, case-insensitive, with visibility) and the Model-first tab list. Model only: nothing is drawn yet.
+  - **Not done, and needs AutoCAD files or hardware:** file open on native dialogs (needs a dialogs dependency and licence check), web File System Access and OPFS with workers, the 100 MB open-time measurement, 60 fps at 2 M entities, and the web 50 MB no-freeze test. The benchmark runs against the reference hardware and real drawings.
+- **PDF underlays (P3.8): deferred** by decision. Needs a dependency and licence decision for a PDF renderer before any code is added.
+- Phase 3 is **INCOMPLETE** overall: P3.1 to P3.9 are partial, and the exit criteria (golden images, budgets) depend on reference renders, reference hardware and real drawings. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
