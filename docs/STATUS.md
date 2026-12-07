@@ -219,7 +219,14 @@ Phase 2 has not started.
   - Text round trip (`to_text` and `from_text`), checked by a randomized test over random edits. A script runner applies `CELL`, `MERGE` and `UNMERGE` lines.
   - **Not done:** the TABLE and TABLESTYLE commands; storing tables as ACAD_TABLE entities in a drawing; borders, fills and other cell formats; the in-place cell editor (the MTEXT editor in P6.5 is the base for it).
   - **Unvalidated against AutoCAD, needs AutoCAD files:** the rule that a merge keeps only the top-left text is ours. Reference tables and DWG round trips need AutoCAD files.
-- [ ] P6.7 and P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
+- [~] P6.7 Fields: **partial**. Implemented in `mcad-text::field` with unit and fuzz tests:
+  - Reads `\AcExpr <expression> \f "%lu<n>"` (decimal places, default 2) and `\AcVar <name>` fields between `%<` and `>%`, and finds fields in MTEXT source.
+  - Expression evaluator over named values: `+ - * / ^`, parentheses and unary minus. It reports unknown names, division by zero, non-finite results, bad syntax and deep nesting as errors. It never panics.
+  - Update rules: `Manual` fields keep their cached text until asked; `OnChange` fields re-evaluate when the context changes, and keep their cache when they cannot be evaluated.
+  - Fuzz tests: arbitrary input never panics, and valid sums match Rust's arithmetic.
+  - **Not done:** other field kinds (object properties, sheet and block fields), other format codes such as `%pr`, and re-evaluating fields when drawing geometry changes (the drawing does not link to fields yet).
+  - **Needs AutoCAD files, unvalidated:** the field syntax and the `%lu` default are our reading of the public conventions. Field results must be checked against a reference application.
+- [ ] P6.8: not started. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
 
 ## Known bug fixed: NURBS closest point (P1.3, found and fixed 2026-12-07)
 

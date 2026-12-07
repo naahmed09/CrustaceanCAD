@@ -12,6 +12,7 @@
 
 pub mod align;
 pub mod editor;
+pub mod field;
 pub mod mtext;
 pub mod table;
 
