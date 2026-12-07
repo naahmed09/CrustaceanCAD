@@ -12,6 +12,7 @@
     clippy::indexing_slicing
 )]
 
+pub mod blockcmd;
 pub mod draw;
 pub mod geomods;
 pub mod manage;

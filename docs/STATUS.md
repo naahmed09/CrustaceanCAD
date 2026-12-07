@@ -245,3 +245,14 @@ All eight Phase 6 milestones have partial implementations (P6.1 to P6.8). Phase 
 
 - `NurbsCurve::closest_point` searched the distance samples for minima. On a curve that changes fast between samples, the true minimum could fall outside the refined bracket, so the result was up to about 3e-3 away. The test `interpolation_passes_through_fit_points` failed on that input.
 - Fix: find the sign changes of the foot-point function (C(t) - p) . C'(t) on 2000 samples, then bisect each one. The minimal failing input is kept in `crates/mcad-geom/tests/nurbs.proptest-regressions` and replays first.
+
+## Phase 7 – Blocks and references: INCOMPLETE (awaiting AutoCAD .dwg/.dxf files)
+
+- [~] P7.1 Block commands and block editor: **partial**. Implemented in `mcad-cmd::blockcmd` with tests:
+  - `BlockLibrary`: BLOCK (`define`; redefining an existing name replaces it), INSERT (`insert`, via the existing `mcad_db::blocks::expand`), WBLOCK (`wblock`, copies a block into another library in place of a file), and names checked against the characters AutoCAD forbids.
+  - BEDIT: one block open at a time. `begin_edit`, `add_to_edit`, then `commit_edit` (saves as a redefinition) or `cancel_edit` (discards the working copy).
+  - Redefinition is tested through nesting: redefining an inner block changes inserts of the outer block too.
+  - A script runner (`run_script`) reads BLOCK/ENDBLOCK, LINE, CIRCLE, INSERT, WBLOCK, BEDIT, BEDITSAVE and BEDITCANCEL, and names the failing line in its error.
+  - **Not done:** BLOCK from selected drawing entities; saving the library into the drawing file; putting block changes in the undo journal (they cannot be undone with U yet); the block editor's palette and grips; attributes (P7.2).
+  - **Unvalidated against AutoCAD, needs AutoCAD files:** whether redefinition and WBLOCK match AutoCAD's behaviour, including its warnings, has not been checked. The scripted round trip against a saved DWG is not done.
+- [ ] P7.2 to P7.6: not started. Phase 7's exit checks need saved DWG files that reopen in a reference application, and reference renders for dynamic blocks, so Phase 7 stays incomplete.
