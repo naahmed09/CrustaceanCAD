@@ -1,4 +1,4 @@
-# Meridian CAD
+# RustCad
 
 Native 2D/3D CAD in Rust. Editions: macOS, Windows, Web (WASM). Working name; see `docs/PLAN.md`.
 

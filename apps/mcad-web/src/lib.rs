@@ -1,4 +1,4 @@
-//! Browser entry point for Meridian CAD.
+//! Browser entry point for RustCad.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[cfg(target_arch = "wasm32")]

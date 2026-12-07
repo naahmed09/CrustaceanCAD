@@ -1,4 +1,4 @@
-# Meridian CAD: Working Plan
+# RustCad: Working Plan
 
 Status: **draft, awaiting approval** · Written 2026-12-06 · Source: project brief (sections 1–7)
 
@@ -602,7 +602,7 @@ These are the decisions the brief says to ask about, plus inputs the plan depend
 4. **Corpus sources.** Do you have drawings you own and may commit, or should the corpus start from self-authored files plus publicly licensed samples?
 5. **Reference hardware** for performance budgets (needed by Phase 3).
 6. **Repository and CI host.** The plan assumes a private GitHub repository with GitHub Actions. There is no repository in this project yet.
-7. **Product license** for Meridian's own code (proprietary, or open source and which license). Affects P0.1's `LICENSE` file.
+7. **Product license** for RustCad's own code (proprietary, or open source and which license). Affects P0.1's `LICENSE` file.
 
 ---
 

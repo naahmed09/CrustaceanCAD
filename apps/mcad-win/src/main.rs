@@ -3,7 +3,7 @@
 fn main() -> std::process::ExitCode {
     let smoke = std::env::args().any(|a| a == "--smoke");
     let options = mcad_ui::WindowOptions {
-        title: "Meridian CAD".into(),
+        title: "RustCad".into(),
         smoke,
     };
     match mcad_ui::run_empty_window(options) {
