@@ -255,4 +255,13 @@ All eight Phase 6 milestones have partial implementations (P6.1 to P6.8). Phase 
   - A script runner (`run_script`) reads BLOCK/ENDBLOCK, LINE, CIRCLE, INSERT, WBLOCK, BEDIT, BEDITSAVE and BEDITCANCEL, and names the failing line in its error.
   - **Not done:** BLOCK from selected drawing entities; saving the library into the drawing file; putting block changes in the undo journal (they cannot be undone with U yet); the block editor's palette and grips; attributes (P7.2).
   - **Unvalidated against AutoCAD, needs AutoCAD files:** whether redefinition and WBLOCK match AutoCAD's behaviour, including its warnings, has not been checked. The scripted round trip against a saved DWG is not done.
-- [ ] P7.2 to P7.6: not started. Phase 7's exit checks need saved DWG files that reopen in a reference application, and reference renders for dynamic blocks, so Phase 7 stays incomplete.
+- [~] P7.2 Attributes: **partial**. Implemented in `mcad-cmd::blockcmd` with unit and script tests:
+  - ATTDEF (`attdef`): attribute definitions on a block. Tags are upper-cased, must have no spaces, and must be unique within the block.
+  - Placed inserts with attribute values (`place`, `redraw`). A tag with no value shows the default, and unknown tags are refused.
+  - ATTEDIT (`edit_attribute`) changes the value of one placed insert, and the others are unaffected.
+  - Attribute manager view (`attributes`): each defined tag with its value or default. This is the data view only, not the palette.
+  - ATTSYNC (`attsync`): stores defaults for tags that are new, keeps values for tags that still exist, drops values for removed tags, and returns how many inserts changed.
+  - Script commands ATTDEF, PLACE, ATTEDIT and ATTSYNC, with a script test.
+  - **Not done:** EATTEDIT (the enhanced attribute dialog; the value edit above is the same operation without the dialog), removing an attribute definition (so ATTSYNC's dropping of removed tags is not reachable from a command yet), the attribute manager palette, and attribute prompts (ATTDEF's prompt text is not kept).
+  - **Unvalidated against AutoCAD, needs AutoCAD files:** whether ATTSYNC matches AutoCAD's rules for kept and dropped values is unchecked. Its drawn result must be compared with a reference drawing.
+- [ ] P7.3 to P7.6: not started. Phase 7's exit checks need saved DWG files that reopen in a reference application, and reference renders for dynamic blocks, so Phase 7 stays incomplete.

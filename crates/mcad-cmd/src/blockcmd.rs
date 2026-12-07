@@ -42,6 +42,14 @@ pub enum BlockCmdError {
     NotEditing,
     /// The block could not be expanded (see [`BlockError`]).
     Expand(BlockError),
+    /// An attribute tag is empty or contains a space.
+    BadTag(String),
+    /// The block already has an attribute definition with this tag.
+    DuplicateTag(String),
+    /// The block has no attribute definition with this tag.
+    UnknownTag(String),
+    /// No placed insert has this index.
+    NoInsert(usize),
 }
 
 impl std::fmt::Display for BlockCmdError {
@@ -52,6 +60,10 @@ impl std::fmt::Display for BlockCmdError {
             Self::AlreadyEditing(n) => write!(f, "block {n} is already open in the block editor"),
             Self::NotEditing => write!(f, "no block is open in the block editor"),
             Self::Expand(e) => write!(f, "{e}"),
+            Self::BadTag(t) => write!(f, "'{t}' is not a valid attribute tag"),
+            Self::DuplicateTag(t) => write!(f, "the block already has attribute {t}"),
+            Self::UnknownTag(t) => write!(f, "the block has no attribute {t}"),
+            Self::NoInsert(i) => write!(f, "no placed insert number {i}"),
         }
     }
 }
@@ -78,6 +90,7 @@ pub enum Defined {
 pub struct BlockLibrary {
     defs: BTreeMap<String, Vec<BlockItem>>,
     editing: Option<(String, Vec<BlockItem>)>,
+    inserts: Vec<InsertSpec>,
 }
 
 fn normalise(name: &str) -> Result<String, BlockCmdError> {
@@ -220,6 +233,201 @@ impl BlockLibrary {
             .ok_or(BlockCmdError::NotEditing)
     }
 
+    /// Adds an attribute definition (ATTDEF) to a block. The tag is upper-cased and must be
+    /// unique within the block.
+    ///
+    /// # Errors
+    /// [`BlockCmdError::Undefined`], [`BlockCmdError::BadTag`] or
+    /// [`BlockCmdError::DuplicateTag`].
+    pub fn attdef(
+        &mut self,
+        block: &str,
+        tag: &str,
+        default: &str,
+        at: Point2,
+    ) -> Result<(), BlockCmdError> {
+        let n = block.trim().to_ascii_uppercase();
+        let t = tag.trim().to_ascii_uppercase();
+        if t.is_empty() || t.chars().any(char::is_whitespace) {
+            return Err(BlockCmdError::BadTag(tag.to_string()));
+        }
+        let items = self
+            .defs
+            .get_mut(&n)
+            .ok_or_else(|| BlockCmdError::Undefined(n.clone()))?;
+        let exists = items
+            .iter()
+            .any(|it| matches!(it, BlockItem::AttDef { tag, .. } if *tag == t));
+        if exists {
+            return Err(BlockCmdError::DuplicateTag(t));
+        }
+        items.push(BlockItem::AttDef {
+            tag: t,
+            default: default.to_string(),
+            at,
+        });
+        Ok(())
+    }
+
+    /// The attribute tags a block defines, in order.
+    #[must_use]
+    pub fn attdef_tags(&self, block: &str) -> Vec<String> {
+        self.items(block)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|it| match it {
+                BlockItem::AttDef { tag, .. } => Some(tag.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Places a block as a stored insert (INSERT with attributes). Values are given by tag
+    /// and must be attribute definitions of the block. Returns the insert's index.
+    ///
+    /// # Errors
+    /// [`BlockCmdError::Undefined`], [`BlockCmdError::UnknownTag`] or an expansion error.
+    pub fn place(
+        &mut self,
+        name: &str,
+        at: Point2,
+        sx: f64,
+        sy: f64,
+        rotation_deg: f64,
+        values: &[(&str, &str)],
+    ) -> Result<usize, BlockCmdError> {
+        let n = name.trim().to_ascii_uppercase();
+        if !self.defs.contains_key(&n) {
+            return Err(BlockCmdError::Undefined(n));
+        }
+        let defined = self.attdef_tags(&n);
+        let mut attribs = BTreeMap::new();
+        for (tag, value) in values {
+            let t = tag.trim().to_ascii_uppercase();
+            if !defined.contains(&t) {
+                return Err(BlockCmdError::UnknownTag(t));
+            }
+            attribs.insert(t, (*value).to_string());
+        }
+        let spec = InsertSpec {
+            block: n,
+            at,
+            sx,
+            sy,
+            rotation_deg,
+            rows: 1,
+            cols: 1,
+            row_spacing: 0.0,
+            col_spacing: 0.0,
+            attribs,
+        };
+        // Expand once now, so a block that cannot be drawn is refused at placement.
+        expand(&self.defs, &spec)?;
+        self.inserts.push(spec);
+        Ok(self.inserts.len() - 1)
+    }
+
+    /// The entities a placed insert draws now.
+    ///
+    /// # Errors
+    /// [`BlockCmdError::NoInsert`] or an expansion error.
+    pub fn redraw(&self, index: usize) -> Result<Vec<Entity>, BlockCmdError> {
+        let spec = self
+            .inserts
+            .get(index)
+            .ok_or(BlockCmdError::NoInsert(index))?;
+        Ok(expand(&self.defs, spec)?)
+    }
+
+    /// ATTEDIT: sets one attribute value of a placed insert. The tag must be defined by the
+    /// insert's block.
+    ///
+    /// # Errors
+    /// [`BlockCmdError::NoInsert`], [`BlockCmdError::UnknownTag`].
+    pub fn edit_attribute(
+        &mut self,
+        index: usize,
+        tag: &str,
+        value: &str,
+    ) -> Result<(), BlockCmdError> {
+        let block = self
+            .inserts
+            .get(index)
+            .ok_or(BlockCmdError::NoInsert(index))?
+            .block
+            .clone();
+        let t = tag.trim().to_ascii_uppercase();
+        if !self.attdef_tags(&block).contains(&t) {
+            return Err(BlockCmdError::UnknownTag(t));
+        }
+        if let Some(spec) = self.inserts.get_mut(index) {
+            spec.attribs.insert(t, value.to_string());
+        }
+        Ok(())
+    }
+
+    /// The attribute manager's view of a placed insert: each defined tag with its value.
+    /// A tag with no value shows the block's default.
+    ///
+    /// # Errors
+    /// [`BlockCmdError::NoInsert`].
+    pub fn attributes(&self, index: usize) -> Result<Vec<(String, String)>, BlockCmdError> {
+        let spec = self
+            .inserts
+            .get(index)
+            .ok_or(BlockCmdError::NoInsert(index))?;
+        let mut out = Vec::new();
+        for it in self.items(&spec.block).unwrap_or(&[]) {
+            if let BlockItem::AttDef { tag, default, .. } = it {
+                let value = spec
+                    .attribs
+                    .get(tag)
+                    .cloned()
+                    .unwrap_or_else(|| default.clone());
+                out.push((tag.clone(), value));
+            }
+        }
+        Ok(out)
+    }
+
+    /// ATTSYNC: after a block's attribute definitions change, updates every placed insert
+    /// of it. Tags that are new get their default stored. Values for tags that still exist
+    /// are kept. Values for tags that were removed are dropped. Returns how many inserts
+    /// changed.
+    pub fn attsync(&mut self, block: &str) -> usize {
+        let n = block.trim().to_ascii_uppercase();
+        let defined: Vec<(String, String)> = self
+            .items(&n)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|it| match it {
+                BlockItem::AttDef { tag, default, .. } => Some((tag.clone(), default.clone())),
+                _ => None,
+            })
+            .collect();
+        let mut changed = 0;
+        for spec in self.inserts.iter_mut().filter(|s| s.block == n) {
+            let before = spec.attribs.clone();
+            spec.attribs
+                .retain(|tag, _| defined.iter().any(|(t, _)| t == tag));
+            for (tag, default) in &defined {
+                spec.attribs
+                    .entry(tag.clone())
+                    .or_insert_with(|| default.clone());
+            }
+            if spec.attribs != before {
+                changed += 1;
+            }
+        }
+        changed
+    }
+
+    /// Number of placed inserts.
+    #[must_use]
+    pub fn insert_count(&self) -> usize {
+        self.inserts.len()
+    }
+
     /// Whether a block is open in BEDIT.
     #[must_use]
     pub fn editing(&self) -> Option<&str> {
@@ -330,6 +538,45 @@ pub fn run_script(
             }
             Some("BEDITSAVE") => lib.commit_edit().map_err(|e| fail(&e.to_string()))?,
             Some("BEDITCANCEL") => lib.cancel_edit().map_err(|e| fail(&e.to_string()))?,
+            Some("ATTDEF") => {
+                let block = parts
+                    .get(1)
+                    .ok_or_else(|| fail("ATTDEF needs a block name"))?;
+                let tag = parts.get(2).ok_or_else(|| fail("ATTDEF needs a tag"))?;
+                let default = parts.get(3).ok_or_else(|| fail("ATTDEF needs a default"))?;
+                let at = Point2::new(num(4)?, num(5)?);
+                lib.attdef(block, tag, default, at)
+                    .map_err(|e| fail(&e.to_string()))?;
+            }
+            Some("PLACE") => {
+                let name = parts.get(1).ok_or_else(|| fail("PLACE needs a name"))?;
+                let at = Point2::new(num(2)?, num(3)?);
+                let mut values = Vec::new();
+                for kv in parts.iter().skip(7) {
+                    let (k, v) = kv
+                        .split_once('=')
+                        .ok_or_else(|| fail("attribute values are tag=value"))?;
+                    values.push((k, v));
+                }
+                lib.place(name, at, num(4)?, num(5)?, num(6)?, &values)
+                    .map_err(|e| fail(&e.to_string()))?;
+            }
+            Some("ATTEDIT") => {
+                let index: usize = parts
+                    .get(1)
+                    .and_then(|v| v.parse().ok())
+                    .ok_or_else(|| fail("ATTEDIT needs an insert number"))?;
+                let tag = parts.get(2).ok_or_else(|| fail("ATTEDIT needs a tag"))?;
+                let value = parts.get(3..).map(|v| v.join(" ")).unwrap_or_default();
+                lib.edit_attribute(index, tag, &value)
+                    .map_err(|e| fail(&e.to_string()))?;
+            }
+            Some("ATTSYNC") => {
+                let block = parts
+                    .get(1)
+                    .ok_or_else(|| fail("ATTSYNC needs a block name"))?;
+                lib.attsync(block);
+            }
             _ => return Err(fail("unknown command")),
         }
     }
@@ -488,5 +735,216 @@ mod tests {
         assert!(r.expect_err("error").contains("MISSING"));
         let (_, _, _, r) = run("LINE 0 0 1 0\n");
         assert!(r.is_err());
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+mod attrib_tests {
+    use super::*;
+
+    fn texts(ents: &[Entity]) -> Vec<String> {
+        ents.iter()
+            .filter_map(|e| match e {
+                Entity::Text { value, .. } => Some(value.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn door() -> BlockLibrary {
+        let mut lib = BlockLibrary::default();
+        lib.define("DOOR", vec![line_item()]).expect("define");
+        lib.attdef("DOOR", "mark", "D?", Point2::new(0.0, 1.0))
+            .expect("attdef");
+        lib
+    }
+
+    fn line_item() -> BlockItem {
+        BlockItem::Entity(Entity::Line(LineSeg {
+            a: Point2::new(0.0, 0.0),
+            b: Point2::new(1.0, 0.0),
+        }))
+    }
+
+    #[test]
+    fn attribute_tags_are_checked_and_unique() {
+        let mut lib = door();
+        assert_eq!(lib.attdef_tags("door"), vec!["MARK".to_string()]);
+        assert_eq!(
+            lib.attdef("DOOR", "mark", "x", Point2::new(0.0, 0.0)),
+            Err(BlockCmdError::DuplicateTag("MARK".into()))
+        );
+        assert!(matches!(
+            lib.attdef("DOOR", "bad tag", "", Point2::new(0.0, 0.0)),
+            Err(BlockCmdError::BadTag(_))
+        ));
+        assert!(matches!(
+            lib.attdef("NOPE", "T", "", Point2::new(0.0, 0.0)),
+            Err(BlockCmdError::Undefined(_))
+        ));
+    }
+
+    #[test]
+    fn a_placed_insert_shows_its_value_or_the_default() {
+        let mut lib = door();
+        let a = lib
+            .place("DOOR", Point2::new(0.0, 0.0), 1.0, 1.0, 0.0, &[])
+            .expect("place");
+        let b = lib
+            .place(
+                "DOOR",
+                Point2::new(5.0, 0.0),
+                1.0,
+                1.0,
+                0.0,
+                &[("mark", "D1")],
+            )
+            .expect("place");
+        assert_eq!(
+            texts(&lib.redraw(a).expect("redraw")),
+            vec!["D?".to_string()]
+        );
+        assert_eq!(
+            texts(&lib.redraw(b).expect("redraw")),
+            vec!["D1".to_string()]
+        );
+        assert_eq!(lib.insert_count(), 2);
+    }
+
+    #[test]
+    fn unknown_tags_are_refused_at_placement_and_in_edits() {
+        let mut lib = door();
+        assert!(matches!(
+            lib.place(
+                "DOOR",
+                Point2::new(0.0, 0.0),
+                1.0,
+                1.0,
+                0.0,
+                &[("nope", "x")]
+            ),
+            Err(BlockCmdError::UnknownTag(_))
+        ));
+        let i = lib
+            .place("DOOR", Point2::new(0.0, 0.0), 1.0, 1.0, 0.0, &[])
+            .expect("place");
+        assert!(matches!(
+            lib.edit_attribute(i, "nope", "x"),
+            Err(BlockCmdError::UnknownTag(_))
+        ));
+        assert!(matches!(
+            lib.edit_attribute(9, "mark", "x"),
+            Err(BlockCmdError::NoInsert(9))
+        ));
+    }
+
+    #[test]
+    fn attedit_changes_the_drawn_text_of_one_insert_only() {
+        let mut lib = door();
+        let a = lib
+            .place("DOOR", Point2::new(0.0, 0.0), 1.0, 1.0, 0.0, &[])
+            .expect("place");
+        let b = lib
+            .place("DOOR", Point2::new(5.0, 0.0), 1.0, 1.0, 0.0, &[])
+            .expect("place");
+        lib.edit_attribute(a, "mark", "W7").expect("edit");
+        assert_eq!(
+            texts(&lib.redraw(a).expect("redraw")),
+            vec!["W7".to_string()]
+        );
+        assert_eq!(
+            texts(&lib.redraw(b).expect("redraw")),
+            vec!["D?".to_string()]
+        );
+        assert_eq!(
+            lib.attributes(a).expect("view"),
+            vec![("MARK".to_string(), "W7".to_string())]
+        );
+    }
+
+    #[test]
+    fn attsync_adds_new_tags_with_defaults_and_keeps_values() {
+        let mut lib = door();
+        let a = lib
+            .place(
+                "DOOR",
+                Point2::new(0.0, 0.0),
+                1.0,
+                1.0,
+                0.0,
+                &[("mark", "K1")],
+            )
+            .expect("place");
+        lib.attdef("DOOR", "room", "R?", Point2::new(0.0, 2.0))
+            .expect("attdef");
+        assert_eq!(
+            lib.attsync("DOOR"),
+            1,
+            "the new tag is stored with its default"
+        );
+        assert_eq!(
+            lib.attributes(a).expect("view"),
+            vec![
+                ("MARK".to_string(), "K1".to_string()),
+                ("ROOM".to_string(), "R?".to_string())
+            ]
+        );
+        lib.edit_attribute(a, "room", "101").expect("edit");
+        assert_eq!(
+            lib.attsync("door"),
+            0,
+            "nothing is missing, so nothing changes"
+        );
+        assert_eq!(lib.attributes(a).expect("view")[1].1, "101");
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+mod attrib_script_tests {
+    use super::*;
+
+    #[test]
+    fn a_script_defines_places_edits_and_syncs_attributes() {
+        let mut lib = BlockLibrary::default();
+        let mut copy = BlockLibrary::default();
+        let mut out = Vec::new();
+        let script = "\
+BLOCK DOOR
+LINE 0 0 1 0
+ENDBLOCK
+ATTDEF DOOR MARK D? 0 1
+PLACE DOOR 0 0 1 1 0 MARK=D1
+PLACE DOOR 5 0 1 1 0
+ATTEDIT 1 MARK kitchen door
+ATTDEF DOOR ROOM R? 0 2
+ATTSYNC DOOR
+";
+        run_script(&mut lib, &mut copy, &mut out, script).expect("script");
+        assert_eq!(lib.insert_count(), 2);
+        assert_eq!(
+            lib.attributes(0).expect("view"),
+            vec![
+                ("MARK".to_string(), "D1".to_string()),
+                ("ROOM".to_string(), "R?".to_string())
+            ]
+        );
+        assert_eq!(
+            lib.attributes(1).expect("view")[0],
+            ("MARK".to_string(), "kitchen door".to_string())
+        );
+        // Placement errors name the line.
+        let err = run_script(
+            &mut lib,
+            &mut copy,
+            &mut out,
+            "PLACE DOOR 0 0 1 1 0 NOPE=x\n",
+        )
+        .expect_err("error");
+        assert!(err.contains("NOPE"));
+        let err =
+            run_script(&mut lib, &mut copy, &mut out, "ATTEDIT 9 MARK x\n").expect_err("error");
+        assert!(err.contains("9"));
     }
 }
