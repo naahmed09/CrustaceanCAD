@@ -872,6 +872,7 @@ dependencies = [
  "mcad-db",
  "mcad-geom",
  "mcad-index",
+ "mcad-lisp",
  "proptest",
 ]
 

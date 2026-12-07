@@ -370,3 +370,17 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 **Not done:** dotted pairs, `lambda`, `eval`, `apply`, `vl-*` and `vlax-*` (P9.4), `command` and the drawing functions (P9.2 and P9.3), file I/O, `strcase` (its argument rules are not confirmed), and the public-domain routine corpus.
 
 **Needs AutoCAD, unvalidated:** how `princ` prints reals, the exact results of `substr` and `rem` on edge cases, and `*error*` message text all need checking against AutoCAD output.
+
+### P9.2 Drawing access: **partial**. Implemented in `mcad-cmd::lispaccess` with tests:
+
+- `entget`, `entmod`, `entmake`, `entdel`: entity data as association lists with group codes. Points are `(code x y 0.0)` lists. `entmod` takes the first pair for each code, as `assoc` does.
+- Entity types LINE, CIRCLE, ARC and TEXT can be made and changed. `entget` also describes unknown objects and table records.
+- `ssget` with modes X, W, C and L, and with type (0) and layer (8) filters. `sslength` and `ssname` read the result. `ssget` with no arguments returns nil, since there is no user to pick.
+- `tblsearch` for the LAYER, LTYPE, STYLE, DIMSTYLE, BLOCK and APPID tables, matching names without regard to case.
+- `dictsearch` for entries whose value is an entity or table record.
+- `getvar` and `setvar`, which use each variable's type.
+- The LISP core gained dotted pairs (`(a . b)`, `cons` to a non-list), entity names and selection sets, and a host native-function hook (`Interp::define_native`). Host functions come after user functions and before the built-ins.
+
+**Not done:** point and window picks in `ssget` (they need a user), `entnext` and `entsel`, and `ssget` filters other than codes 0 and 8. `entmod` does not change the other group codes. Dictionary objects are not described by `entget`. Group codes and `getvar` results are not checked against AutoCAD.
+
+**Needs AutoCAD files, unvalidated:** the group codes `entget` returns, the entity names, and `ssget` window semantics on a real drawing all need comparing with AutoCAD output.

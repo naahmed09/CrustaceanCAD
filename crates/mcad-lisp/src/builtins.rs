@@ -49,15 +49,15 @@ pub(crate) fn apply(name: &str, args: &[Value], out: &mut String) -> Option<R> {
         "<=" => compare(name, args, |o| o != Ordering::Greater),
         ">=" => compare(name, args, |o| o != Ordering::Less),
         "NOT" | "NULL" => one(name, args).map(|x| Value::from_bool(!x.is_true())),
-        "ATOM" => one(name, args).map(|x| Value::from_bool(!matches!(x, Value::List(_)))),
-        "LISTP" => {
-            one(name, args).map(|x| Value::from_bool(matches!(x, Value::List(_) | Value::Nil)))
-        }
+        "ATOM" => one(name, args)
+            .map(|x| Value::from_bool(!matches!(x, Value::List(_) | Value::Pair(..)))),
+        "LISTP" => one(name, args)
+            .map(|x| Value::from_bool(matches!(x, Value::List(_) | Value::Pair(..) | Value::Nil))),
         "CAR" => one(name, args).and_then(|x| car_of(name, x)),
         "CDR" => one(name, args).and_then(|x| cdr_of(name, x)),
         "CADR" => one(name, args).and_then(|x| car_of(name, &cdr_of(name, x)?)),
         "CADDR" => one(name, args).and_then(|x| car_of(name, &cdr_of(name, &cdr_of(name, x)?)?)),
-        "CONS" => two(name, args).and_then(|(x, l)| cons(name, x, l)),
+        "CONS" => two(name, args).map(|(x, l)| Value::cons(x.clone(), l.clone())),
         "LIST" => Ok(Value::list(args.to_vec())),
         "APPEND" => append(name, args),
         "LENGTH" => one(name, args)
@@ -320,6 +320,9 @@ pub(crate) fn values_equal(a: &Value, b: &Value) -> bool {
         (Value::List(x), Value::List(y)) => {
             x.len() == y.len() && x.iter().zip(y).all(|(p, q)| values_equal(p, q))
         }
+        (Value::Pair(a1, d1), Value::Pair(a2, d2)) => values_equal(a1, a2) && values_equal(d1, d2),
+        (Value::EName(x), Value::EName(y)) => x == y,
+        (Value::SelSet(x), Value::SelSet(y)) => x == y,
         _ => false,
     }
 }
@@ -333,20 +336,28 @@ fn list_items<'a>(name: &str, v: &'a Value) -> Result<&'a [Value], LispError> {
 }
 
 fn car_of(name: &str, v: &Value) -> R {
-    Ok(list_items(name, v)?.first().cloned().unwrap_or(Value::Nil))
+    match v {
+        Value::Pair(car, _) => Ok((**car).clone()),
+        _ => Ok(list_items(name, v)?.first().cloned().unwrap_or(Value::Nil)),
+    }
+}
+
+/// The car of a list or pair, if it has one.
+fn head(v: &Value) -> Option<&Value> {
+    match v {
+        Value::Pair(car, _) => Some(car),
+        Value::List(items) => items.first(),
+        _ => None,
+    }
 }
 
 fn cdr_of(name: &str, v: &Value) -> R {
-    Ok(Value::list(
-        list_items(name, v)?.get(1..).unwrap_or(&[]).to_vec(),
-    ))
-}
-
-/// Lists have no dotted pairs yet, so `cons` needs a list as its second argument.
-fn cons(name: &str, x: &Value, l: &Value) -> R {
-    let mut items = vec![x.clone()];
-    items.extend_from_slice(list_items(name, l)?);
-    Ok(Value::list(items))
+    match v {
+        Value::Pair(_, cdr) => Ok((**cdr).clone()),
+        _ => Ok(Value::list(
+            list_items(name, v)?.get(1..).unwrap_or(&[]).to_vec(),
+        )),
+    }
 }
 
 fn append(name: &str, args: &[Value]) -> R {
@@ -379,9 +390,7 @@ fn assoc(name: &str, key: &Value, l: &Value) -> R {
     let items = list_items(name, l)?;
     Ok(items
         .iter()
-        .find(|item| {
-            matches!(item, Value::List(pair) if pair.first().is_some_and(|k| values_equal(key, k)))
-        })
+        .find(|item| head(item).is_some_and(|k| values_equal(key, k)))
         .cloned()
         .unwrap_or(Value::Nil))
 }

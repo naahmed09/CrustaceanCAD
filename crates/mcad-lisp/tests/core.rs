@@ -263,3 +263,49 @@ fn depth_limit_stops_endless_recursion() {
         Err(LispError::DepthLimit)
     );
 }
+
+#[test]
+fn dotted_pairs_read_print_and_take_apart() {
+    assert_eq!(
+        read_all("(a . b)"),
+        Ok(vec![Value::Pair(Box::new(sym("A")), Box::new(sym("B")))])
+    );
+    assert_eq!(run("(cdr '(0 . \"LINE\"))"), Ok(s("LINE")));
+    assert_eq!(run("(car '(0 . \"LINE\"))"), Ok(Value::Int(0)));
+    assert_eq!(
+        run("(cons 1 2)"),
+        Ok(Value::Pair(
+            Box::new(Value::Int(1)),
+            Box::new(Value::Int(2))
+        ))
+    );
+    assert_eq!(
+        run("(cons 1 '(2))"),
+        Ok(Value::List(vec![Value::Int(1), Value::Int(2)]))
+    );
+    assert_eq!(
+        run("(cdr (assoc 8 '((0 . \"LINE\") (8 . \"WALLS\"))))"),
+        Ok(s("WALLS"))
+    );
+    assert_eq!(run("(listp '(1 . 2))"), Ok(sym("T")));
+    assert_eq!(run("(atom '(1 . 2))"), Ok(Value::Nil));
+    assert!(run("(a . b c)").is_err());
+    assert!(run("(. a)").is_err());
+    let mut it = Interp::new();
+    it.run("(setq p '(1 2 . 3))").ok();
+    assert_eq!(
+        it.global("p").map(|v| v.to_string()),
+        Some("(1 2 . 3)".to_string())
+    );
+}
+
+#[test]
+fn host_natives_are_callable_and_shadowed_by_defuns_only() {
+    let mut it = Interp::new();
+    it.define_native("twice", |args| match args {
+        [Value::Int(i)] => Ok(Value::Int(i * 2)),
+        _ => Err(LispError::Custom("twice: needs an integer".into())),
+    });
+    assert_eq!(it.run("(twice 21)"), Ok(Value::Int(42)));
+    assert!(it.run("(twice 'x)").is_err());
+}

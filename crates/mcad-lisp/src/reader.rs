@@ -144,6 +144,26 @@ impl Parser<'_> {
                 loop {
                     match self.toks.get(self.pos) {
                         None => return Err(LispError::Syntax("missing )".into())),
+                        Some(Tok::Atom(dot)) if dot == "." => {
+                            if items.is_empty() {
+                                return Err(LispError::Syntax("dot without a car".into()));
+                            }
+                            self.pos += 1;
+                            let tail = self.expr(depth + 1)?;
+                            match self.toks.get(self.pos) {
+                                Some(Tok::Close) => self.pos += 1,
+                                _ => {
+                                    return Err(LispError::Syntax(
+                                        "expected ) after dotted tail".into(),
+                                    ));
+                                }
+                            }
+                            let mut acc = tail;
+                            for item in items.into_iter().rev() {
+                                acc = Value::cons(item, acc);
+                            }
+                            return Ok(acc);
+                        }
                         Some(Tok::Close) => {
                             self.pos += 1;
                             return Ok(Value::list(items));

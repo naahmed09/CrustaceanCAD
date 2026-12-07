@@ -161,6 +161,15 @@ impl Registry {
         out
     }
 
+    /// The type of a variable, or `None` if there is no such variable. The name is matched
+    /// without regard to case.
+    #[must_use]
+    pub fn kind(&self, name: &str) -> Option<VarType> {
+        self.defs
+            .get(name.trim().to_ascii_uppercase().as_str())
+            .map(|d| d.kind)
+    }
+
     /// Sets a variable. The name is matched without regard to case, and the value is checked against its type and range.
     ///
     /// # Errors

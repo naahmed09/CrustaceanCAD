@@ -19,9 +19,13 @@ struct Defun {
     body: Vec<Value>,
 }
 
-/// An interpreter: globals, dynamic locals, user functions and the `princ` output.
-#[derive(Debug)]
+/// A function implemented by the host, such as the drawing access functions.
+pub type Native = Box<dyn FnMut(&[Value]) -> Result<Value, LispError>>;
+
+/// An interpreter: globals, dynamic locals, user functions, host natives and the `princ`
+/// output.
 pub struct Interp {
+    natives: HashMap<String, Native>,
     globals: HashMap<String, Value>,
     locals: Vec<(String, Value)>,
     defuns: HashMap<String, Rc<Defun>>,
@@ -53,6 +57,7 @@ impl Interp {
         let mut globals = HashMap::new();
         globals.insert("T".to_string(), Value::Sym("T".to_string()));
         Self {
+            natives: HashMap::new(),
             globals,
             locals: Vec::new(),
             defuns: HashMap::new(),
@@ -63,6 +68,17 @@ impl Interp {
             max_depth,
             in_error_handler: false,
         }
+    }
+
+    /// Adds a host function. The name is upper case, as the reader gives symbols. A host
+    /// function is found after user functions and before the built-ins, so it can add a name
+    /// but not replace a built-in such as `car`.
+    pub fn define_native(
+        &mut self,
+        name: &str,
+        f: impl FnMut(&[Value]) -> Result<Value, LispError> + 'static,
+    ) {
+        self.natives.insert(name.to_uppercase(), Box::new(f));
     }
 
     /// Text written by `princ` so far.
@@ -165,6 +181,8 @@ impl Interp {
                 let argv = self.eval_args(args)?;
                 if self.defuns.contains_key(name) {
                     self.call_defun(name, argv)
+                } else if let Some(native) = self.natives.get_mut(name) {
+                    native(&argv)
                 } else {
                     match builtins::apply(name, &argv, &mut self.output) {
                         Some(result) => result,

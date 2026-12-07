@@ -10,6 +10,7 @@ publish = false
 mcad-geom = { path = "../mcad-geom" }
 mcad-index = { path = "../mcad-index" }
 mcad-db = { path = "../mcad-db" }
+mcad-lisp = { path = "../mcad-lisp" }
 
 [dev-dependencies]
 proptest = "1"
