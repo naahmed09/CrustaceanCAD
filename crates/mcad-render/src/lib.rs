@@ -1,6 +1,8 @@
 //! mcad-render: GPU rendering. Phase 0 provides a surface that clears to a colour.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+pub mod camera;
+
 /// Crate identifier, used by smoke tests and diagnostics.
 pub const CRATE_NAME: &str = "mcad-render";
 

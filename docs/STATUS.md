@@ -77,3 +77,12 @@ Phase 2 has not started.
 - The fetch tool returned only a model-written summary, cut off at section 5.12.2. It does not cover the object map (section 23), the R2000 header and handle fields, or the R2010–R2018 headers. The summary is not verbatim spec text, so it is not a reliable basis for decoder code.
 - Grounded in that summary (not yet verified): R13–R2000 section locators (image seeker at 0x0D, record count at 0x15, 9-byte records); R2004 encrypted header (0x6C bytes at 0x80); R2004 page masks; R2004 and R2007 LZ77 variants; R2007 RS(255,239).
 - **P2.2 to P2.10: not implemented.** To unblock: place the spec PDF in `/mnt/project-files/` (or give its text), so it can be read locally with `pdftotext`.
+
+## Phase 2 status: INCOMPLETE (awaiting AutoCAD .dwg/.dxf files)
+- P2.1 bit stream primitives: implemented, unvalidated against real files.
+- P2.2 to P2.10: not implemented. The ODA spec is not in the repo, and the public copy is not reachable through our sandbox. Real-file gates are deferred to File compatibility validation (ADR-0012).
+
+## Phase 3 status: IN PROGRESS
+- [x] P3.1 Render core, partial: `mcad-render::camera::Camera2` with f64 world coordinates, camera-relative f32 rebasing, pan and anchor zoom, and a survey-coordinate precision test. Implemented, unvalidated against golden images. No headless offscreen render yet.
+- [x] P3.2 Spatial index, partial: `mcad-index` wraps `rstar`, with bulk load, incremental insert and overlap queries. Property tests check it against a brute-force scan. Implemented, unvalidated on large data. View-dependent tessellation and parallel regen are not done.
+- [ ] P3.3 to P3.9: not started. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
