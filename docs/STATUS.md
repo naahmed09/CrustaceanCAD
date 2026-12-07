@@ -132,4 +132,9 @@ Phase 2 has not started.
   - Prompt parsing: `[Keyword]` options matched in full or by capitals, `<default>`, and Enter taking the default.
   - Enter repeats the last command, Esc cancels the running command, and a headless `.scr` runner that skips comments and records a transcript.
   - **Not done:** transparent `'` commands, Space as Enter, AutoComplete UI, reading `.pgp` files, and the exact prompt wording of AutoCAD commands (learned from black-box use, which needs a reference application).
-- [ ] P5.2 to P5.9: not started. P5.9's floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.
+- [~] P5.2 System variables: **partial**. Implemented in `mcad-cmd::sysvar`:
+  - Typed registry (Int, Real, Text) with ranges, case-insensitive names, and failed sets keeping the old value.
+  - Drawing scope (saved) and profile scope (not saved). Drawing values round-trip through `save_drawing` and `load_drawing`, and the save output is deterministic.
+  - `setvar` and `getvar` functions. They are not yet registered as commands on the session.
+  - Built-in set: LTSCALE, ORTHOMODE, SNAPANG, CLAYER, PICKFIRST. **Defaults and ranges are our own and unchecked against a reference application.** Each needs confirming before the set grows, and the full AutoCAD list is not included.
+- [ ] P5.3 to P5.9: not started. P5.9's floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.
