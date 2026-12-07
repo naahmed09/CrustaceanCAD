@@ -125,3 +125,11 @@ Phase 2 has not started.
 ## Phase 4 – DWG write: INCOMPLETE (blocked on Phase 2 decoders and the ODA spec)
 - [~] P4.1 Object encoders: **partial, blocked**. The main encoders mirror the P2.6–P2.8 decoders, and those decoders are not implemented (Phase 2 is incomplete, awaiting the spec and AutoCAD files). Done: `mcad-dwg::raw::RawBits`, which stores an object's exact bits and writes them back unchanged at any bit offset. It is property-tested, and it supports the "unknown objects byte-for-byte" rule. Not done: decode-to-encode bit-equality over corpus objects, which needs real files.
 - [ ] P4.2 to P4.7: not started. They depend on P4.1 and on reference applications (ADR-0012 defers reference-app validation).
+
+## Phase 5 – 2D drafting: INCOMPLETE
+- [~] P5.1 Command framework and command line: **partial**. Implemented in `mcad-cmd` (unvalidated against reference command behaviour, which needs a reference application):
+  - Command registry with case-insensitive lookup, aliases (`.pgp`-style), and unique-prefix completion. Ambiguous prefixes list their candidates.
+  - Prompt parsing: `[Keyword]` options matched in full or by capitals, `<default>`, and Enter taking the default.
+  - Enter repeats the last command, Esc cancels the running command, and a headless `.scr` runner that skips comments and records a transcript.
+  - **Not done:** transparent `'` commands, Space as Enter, AutoComplete UI, reading `.pgp` files, and the exact prompt wording of AutoCAD commands (learned from black-box use, which needs a reference application).
+- [ ] P5.2 to P5.9: not started. P5.9's floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.

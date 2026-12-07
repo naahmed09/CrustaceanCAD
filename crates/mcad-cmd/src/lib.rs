@@ -1,12 +1,275 @@
-//! mcad-cmd: placeholder crate. See docs/ARCHITECTURE.md for its single responsibility.
+//! mcad-cmd: command registry, aliases, prompts and the headless `.scr` runner (P5.1, partial).
+//!
+//! The registry maps command names and aliases to handlers. Lookup ignores
+//! case, and an unambiguous prefix completes to the full name. A handler is
+//! given the sequence of answers it asks for. The `.scr` runner feeds a script
+//! line by line to the session and records what happened. Drawing commands
+//! are not implemented yet (P5.5 onward).
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+pub mod prompt;
+
+use std::collections::BTreeMap;
+
+pub use prompt::{Answer, Prompt, PromptError};
 
 /// Crate identifier, used by smoke tests and diagnostics.
 pub const CRATE_NAME: &str = "mcad-cmd";
 
+/// What a command handler reports after one input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// The command finished.
+    Done,
+    /// The command needs another answer, shown with this prompt text.
+    Ask(String),
+    /// The command was cancelled with Esc.
+    Cancelled,
+    /// The command failed, with a message for the transcript.
+    Error(String),
+}
+
+/// A command handler. It receives each typed answer in turn, and returns what happens next.
+pub type Handler = fn(&mut Session, &str) -> Outcome;
+
+/// The state a running command needs: the last command for repeat, and the transcript.
+#[derive(Debug, Default)]
+pub struct Session {
+    commands: BTreeMap<String, Handler>,
+    aliases: BTreeMap<String, String>,
+    active: Option<(String, String)>,
+    last: Option<String>,
+    transcript: Vec<String>,
+}
+
+/// Why a name could not be resolved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LookupError {
+    /// No command or alias matches.
+    Unknown(String),
+    /// More than one command starts with the typed text. The candidates are sorted.
+    Ambiguous(Vec<String>),
+}
+
+impl std::fmt::Display for LookupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unknown(n) => write!(f, "unknown command {n}"),
+            Self::Ambiguous(c) => write!(f, "ambiguous command, could be {}", c.join(", ")),
+        }
+    }
+}
+
+impl std::error::Error for LookupError {}
+
+impl Session {
+    /// An empty session with no commands.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers a command under its full name, upper-cased.
+    pub fn register(&mut self, name: &str, handler: Handler) {
+        self.commands.insert(name.to_ascii_uppercase(), handler);
+    }
+
+    /// Adds an alias, such as `L` for `LINE`, like a `.pgp` entry.
+    pub fn alias(&mut self, alias: &str, target: &str) {
+        self.aliases
+            .insert(alias.to_ascii_uppercase(), target.to_ascii_uppercase());
+    }
+
+    /// Resolves a typed name to a command name: exact name, then alias, then unique prefix.
+    ///
+    /// # Errors
+    /// [`LookupError`] when nothing matches or the prefix is ambiguous.
+    pub fn resolve(&self, typed: &str) -> Result<String, LookupError> {
+        let key = typed.trim().to_ascii_uppercase();
+        if self.commands.contains_key(&key) {
+            return Ok(key);
+        }
+        if let Some(target) = self.aliases.get(&key) {
+            return Ok(target.clone());
+        }
+        let candidates: Vec<String> = self
+            .commands
+            .keys()
+            .filter(|name| name.starts_with(&key) && !key.is_empty())
+            .cloned()
+            .collect();
+        match candidates.len() {
+            0 => Err(LookupError::Unknown(typed.trim().to_string())),
+            1 => Ok(candidates.into_iter().next().unwrap_or_default()),
+            _ => Err(LookupError::Ambiguous(candidates)),
+        }
+    }
+
+    /// Types one line of input. An empty line repeats the last command when none is running.
+    /// Esc (the text `^C` or `ESC`) cancels the running command.
+    pub fn input(&mut self, line: &str) -> Outcome {
+        let text = line.trim();
+        if text.eq_ignore_ascii_case("ESC") || text == "^C" {
+            self.active = None;
+            self.transcript.push("*Cancel*".to_string());
+            return Outcome::Cancelled;
+        }
+        if self.active.is_none() {
+            if text.is_empty() {
+                let Some(last) = self.last.clone() else {
+                    return Outcome::Done;
+                };
+                return self.start(&last, "");
+            }
+            let name = match self.resolve(text) {
+                Ok(n) => n,
+                Err(e) => {
+                    self.transcript.push(e.to_string());
+                    return Outcome::Error(e.to_string());
+                }
+            };
+            return self.start(&name, "");
+        }
+        let Some((name, _)) = self.active.clone() else {
+            return Outcome::Done;
+        };
+        let Some(handler) = self.commands.get(&name).copied() else {
+            self.active = None;
+            return Outcome::Error(format!("no handler for {name}"));
+        };
+        let outcome = handler(self, text);
+        self.finish_or_continue(&name, outcome)
+    }
+
+    fn start(&mut self, name: &str, args: &str) -> Outcome {
+        self.last = Some(name.to_string());
+        self.transcript.push(format!("Command: {name}"));
+        let Some(handler) = self.commands.get(name).copied() else {
+            return Outcome::Error(format!("no handler for {name}"));
+        };
+        self.active = Some((name.to_string(), args.to_string()));
+        let outcome = handler(self, args);
+        self.finish_or_continue(name, outcome)
+    }
+
+    fn finish_or_continue(&mut self, name: &str, outcome: Outcome) -> Outcome {
+        match &outcome {
+            Outcome::Ask(prompt) => {
+                self.transcript.push(prompt.clone());
+            }
+            Outcome::Done | Outcome::Cancelled | Outcome::Error(_) => {
+                if matches!(outcome, Outcome::Error(_)) {
+                    self.transcript.push(format!("{name} failed"));
+                }
+                self.active = None;
+            }
+        }
+        outcome
+    }
+
+    /// Lines of the transcript so far.
+    #[must_use]
+    pub fn transcript(&self) -> &[String] {
+        &self.transcript
+    }
+}
+
+/// Runs a script: one command or answer per line. Blank lines and lines starting with `;` are skipped.
+/// Returns the transcript, which records each step and any errors.
+pub fn run_scr(session: &mut Session, script: &str) -> Vec<String> {
+    for line in script.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with(';') {
+            continue;
+        }
+        let _ = session.input(trimmed);
+    }
+    session.transcript().to_vec()
+}
+
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod tests {
+    use super::*;
+
+    fn line(_: &mut Session, args: &str) -> Outcome {
+        if args.is_empty() {
+            Outcome::Ask("Specify first point:".to_string())
+        } else {
+            Outcome::Done
+        }
+    }
+
+    fn circle(_: &mut Session, _: &str) -> Outcome {
+        Outcome::Done
+    }
+
+    fn session() -> Session {
+        let mut s = Session::new();
+        s.register("LINE", line);
+        s.register("CIRCLE", circle);
+        s.alias("L", "LINE");
+        s
+    }
+
     #[test]
-    fn crate_name_is_set() {
-        assert!(!super::CRATE_NAME.is_empty());
+    fn names_aliases_and_prefixes_resolve() {
+        let s = session();
+        assert_eq!(s.resolve("line").as_deref(), Ok("LINE"));
+        assert_eq!(s.resolve("L").as_deref(), Ok("LINE"));
+        assert_eq!(s.resolve("CIR").as_deref(), Ok("CIRCLE"));
+        assert!(matches!(s.resolve("XYZ"), Err(LookupError::Unknown(_))));
+    }
+
+    #[test]
+    fn ambiguous_prefixes_list_candidates() {
+        let mut s = Session::new();
+        s.register("ARC", circle);
+        s.register("ARRAY", circle);
+        assert_eq!(
+            s.resolve("AR"),
+            Err(LookupError::Ambiguous(vec![
+                "ARC".to_string(),
+                "ARRAY".to_string()
+            ]))
+        );
+    }
+
+    #[test]
+    fn enter_repeats_the_last_command() {
+        let mut s = session();
+        assert_eq!(
+            s.input("L"),
+            Outcome::Ask("Specify first point:".to_string())
+        );
+        assert_eq!(s.input("1,1"), Outcome::Done);
+        assert_eq!(
+            s.input(""),
+            Outcome::Ask("Specify first point:".to_string())
+        );
+    }
+
+    #[test]
+    fn escape_cancels_a_running_command() {
+        let mut s = session();
+        let _ = s.input("LINE");
+        assert_eq!(s.input("ESC"), Outcome::Cancelled);
+        assert_eq!(
+            s.input(""),
+            Outcome::Ask("Specify first point:".to_string())
+        );
+    }
+
+    #[test]
+    fn scr_runner_skips_comments_and_records_the_transcript() {
+        let mut s = session();
+        let log = run_scr(&mut s, "; draw\nL\n1,1\n\nNOPE\n");
+        assert!(log.iter().any(|l| l.contains("Command: LINE")));
+        assert!(log.iter().any(|l| l.contains("unknown command NOPE")));
     }
 }
