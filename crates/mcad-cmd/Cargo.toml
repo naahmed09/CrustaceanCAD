@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 mcad-geom = { path = "../mcad-geom" }
 mcad-index = { path = "../mcad-index" }
+mcad-db = { path = "../mcad-db" }
 
 [dev-dependencies]
 proptest = "1"

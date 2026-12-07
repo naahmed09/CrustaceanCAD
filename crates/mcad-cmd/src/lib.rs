@@ -12,6 +12,7 @@
     clippy::indexing_slicing
 )]
 
+pub mod draw;
 pub mod prompt;
 pub mod selection;
 pub mod snap;

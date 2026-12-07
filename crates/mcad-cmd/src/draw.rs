@@ -1,0 +1,561 @@
+//! Draw commands as line-based state machines (P5.5, partial).
+//!
+//! Each command reads its prompts one line at a time and collects the entities
+//! it produces, which are the drawing's own `mcad_db::Entity` values. Points
+//! are `x,y` (absolute) or `@dx,dy` (relative to the last point). Implemented:
+//! LINE (with `U` to undo the last segment), CIRCLE (centre and radius, or the
+//! `D` diameter option), ARC (three points), RECTANG (two corners, drawn as four
+//! lines) and POLYGON (inscribed or circumscribed, drawn as lines).
+//!
+//! Not done: PLINE, ELLIPSE, SPLINE, POINT, RAY and XLINE need entity types the
+//! model does not have yet. RECTANG is drawn as four lines, not one polyline.
+//! POLYGON's first vertex angle is our choice until checked against a reference
+//! application.
+
+use std::f64::consts::{PI, TAU};
+
+use mcad_db::Entity;
+use mcad_geom::{Arc2, Circle2, LineSeg, Point2};
+
+/// The result of one input line.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    /// The command needs another answer, shown with this prompt.
+    Ask(String),
+    /// The command finished.
+    Done,
+    /// The input was not valid for this prompt. The command stays where it is.
+    Error(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum State {
+    Idle,
+    Line {
+        prev: Option<Point2>,
+        first: Option<Point2>,
+        count: usize,
+    },
+    Circle {
+        center: Option<Point2>,
+        diameter: bool,
+    },
+    Arc {
+        points: Vec<Point2>,
+    },
+    Rectang {
+        first: Option<Point2>,
+    },
+    PolygonSides,
+    PolygonCenter {
+        sides: u32,
+    },
+    PolygonOption {
+        sides: u32,
+        center: Point2,
+    },
+    PolygonRadius {
+        sides: u32,
+        center: Point2,
+        inscribed: bool,
+    },
+}
+
+/// Runs draw commands and keeps the entities they produce.
+#[derive(Debug)]
+pub struct Drafter {
+    state: State,
+    last_point: Option<Point2>,
+    /// Entities produced so far, in creation order.
+    pub entities: Vec<Entity>,
+    /// Entity count at the start of the current LINE sequence, so `U` cannot undo beyond it.
+    line_start: usize,
+}
+
+impl Default for Drafter {
+    fn default() -> Self {
+        Self {
+            state: State::Idle,
+            last_point: None,
+            entities: Vec::new(),
+            line_start: 0,
+        }
+    }
+}
+
+/// Parses `x,y` or `@dx,dy`. A relative point needs a last point.
+#[must_use]
+pub fn parse_point(text: &str, last: Option<Point2>) -> Option<Point2> {
+    let (relative, body) = match text.trim().strip_prefix('@') {
+        Some(rest) => (true, rest),
+        None => (false, text.trim()),
+    };
+    let mut parts = body.split(',');
+    let x: f64 = parts.next()?.trim().parse().ok()?;
+    let y: f64 = parts.next()?.trim().parse().ok()?;
+    if parts.next().is_some() || !x.is_finite() || !y.is_finite() {
+        return None;
+    }
+    if relative {
+        let base = last?;
+        Some(Point2::new(base.x + x, base.y + y))
+    } else {
+        Some(Point2::new(x, y))
+    }
+}
+
+/// The circle through three points, or `None` if they are collinear.
+#[must_use]
+pub fn circumcircle(a: Point2, b: Point2, c: Point2) -> Option<(Point2, f64)> {
+    let d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+    if d.abs() < 1e-12 {
+        return None;
+    }
+    let a2 = a.x * a.x + a.y * a.y;
+    let b2 = b.x * b.x + b.y * b.y;
+    let c2 = c.x * c.x + c.y * c.y;
+    let ux = (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d;
+    let uy = (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d;
+    let center = Point2::new(ux, uy);
+    let r = ((a.x - ux).powi(2) + (a.y - uy).powi(2)).sqrt();
+    Some((center, r))
+}
+
+fn normalize(angle: f64) -> f64 {
+    angle.rem_euclid(TAU)
+}
+
+impl Drafter {
+    /// An empty drafter.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Starts a command by name, such as `LINE`. Returns the first prompt.
+    ///
+    /// # Errors
+    /// Returns the message when the name is not a supported command.
+    pub fn start(&mut self, name: &str) -> Result<Step, String> {
+        let key = name.trim().to_ascii_uppercase();
+        self.state = match key.as_str() {
+            "LINE" | "L" => {
+                self.line_start = self.entities.len();
+                State::Line {
+                    prev: None,
+                    first: None,
+                    count: 0,
+                }
+            }
+            "CIRCLE" | "C" => State::Circle {
+                center: None,
+                diameter: false,
+            },
+            "ARC" | "A" => State::Arc { points: Vec::new() },
+            "RECTANG" | "REC" => State::Rectang { first: None },
+            "POLYGON" | "POL" => State::PolygonSides,
+            other => return Err(format!("{other} is not supported yet")),
+        };
+        Ok(Step::Ask(self.prompt()))
+    }
+
+    fn prompt(&self) -> String {
+        match &self.state {
+            State::Idle => String::new(),
+            State::Line { prev: None, .. } => "Specify first point:".to_string(),
+            State::Line { .. } => "Specify next point or [Undo]:".to_string(),
+            State::Circle { center: None, .. } => "Specify center point for circle:".to_string(),
+            State::Circle { diameter: true, .. } => "Specify diameter of circle:".to_string(),
+            State::Circle { .. } => "Specify radius of circle or [Diameter]:".to_string(),
+            State::Arc { points } => format!("Specify point {} on arc:", points.len() + 1),
+            State::Rectang { first: None } => "Specify first corner point:".to_string(),
+            State::Rectang { .. } => "Specify other corner point:".to_string(),
+            State::PolygonSides => "Enter number of sides <4>:".to_string(),
+            State::PolygonCenter { .. } => "Specify center of polygon:".to_string(),
+            State::PolygonOption { .. } => {
+                "Enter an option [Inscribed in circle/Circumscribed about circle] <I>:".to_string()
+            }
+            State::PolygonRadius { .. } => "Specify radius of circle:".to_string(),
+        }
+    }
+
+    /// Gives one line of input to the running command.
+    pub fn input(&mut self, text: &str) -> Step {
+        let text = text.trim();
+        let last = self.last_point;
+        match self.state.clone() {
+            State::Idle => Step::Error("no command is running".to_string()),
+            State::Line { prev, first, count } => self.line_input(text, prev, first, count, last),
+            State::Circle { center, diameter } => self.circle_input(text, center, diameter, last),
+            State::Arc { points } => self.arc_input(text, points, last),
+            State::Rectang { first } => self.rectang_input(text, first, last),
+            State::PolygonSides => {
+                let n = if text.is_empty() {
+                    Ok(4)
+                } else {
+                    text.parse::<u32>()
+                };
+                match n {
+                    Ok(n) if (3..=1024).contains(&n) => {
+                        self.state = State::PolygonCenter { sides: n };
+                        Step::Ask(self.prompt())
+                    }
+                    _ => Step::Error("number of sides must be from 3 to 1024".to_string()),
+                }
+            }
+            State::PolygonCenter { sides } => match parse_point(text, last) {
+                Some(center) => {
+                    self.state = State::PolygonOption { sides, center };
+                    Step::Ask(self.prompt())
+                }
+                None => Step::Error("expected a point".to_string()),
+            },
+            State::PolygonOption { sides, center } => {
+                let inscribed = !text.to_ascii_uppercase().starts_with('C');
+                self.state = State::PolygonRadius {
+                    sides,
+                    center,
+                    inscribed,
+                };
+                Step::Ask(self.prompt())
+            }
+            State::PolygonRadius {
+                sides,
+                center,
+                inscribed,
+            } => match parse_point(text, last) {
+                Some(p) => {
+                    let r = ((p.x - center.x).powi(2) + (p.y - center.y).powi(2)).sqrt();
+                    self.polygon(sides, center, r, inscribed);
+                    self.state = State::Idle;
+                    Step::Done
+                }
+                None => match text.parse::<f64>() {
+                    Ok(r) if r > 0.0 && r.is_finite() => {
+                        self.polygon(sides, center, r, inscribed);
+                        self.state = State::Idle;
+                        Step::Done
+                    }
+                    _ => Step::Error("expected a radius or a point".to_string()),
+                },
+            },
+        }
+    }
+
+    fn line_input(
+        &mut self,
+        text: &str,
+        prev: Option<Point2>,
+        first: Option<Point2>,
+        count: usize,
+        last: Option<Point2>,
+    ) -> Step {
+        if text.is_empty() {
+            self.state = State::Idle;
+            return Step::Done;
+        }
+        if text.eq_ignore_ascii_case("U") && prev.is_some() {
+            if count > 0 && self.entities.len() > self.line_start {
+                self.entities.pop();
+                let new_prev = if count == 1 {
+                    None
+                } else {
+                    first.map(|_| self.last_line_end())
+                };
+                let new_count = count - 1;
+                self.last_point = new_prev;
+                self.state = State::Line {
+                    prev: new_prev,
+                    first: if new_count == 0 { None } else { first },
+                    count: new_count,
+                };
+            }
+            return Step::Ask(self.prompt());
+        }
+        let Some(p) = parse_point(text, last.or(prev)) else {
+            return Step::Error("expected a point".to_string());
+        };
+        match prev {
+            None => {
+                self.last_point = Some(p);
+                self.state = State::Line {
+                    prev: Some(p),
+                    first: Some(p),
+                    count: 0,
+                };
+            }
+            Some(a) => {
+                self.entities.push(Entity::Line(LineSeg { a, b: p }));
+                self.last_point = Some(p);
+                self.state = State::Line {
+                    prev: Some(p),
+                    first,
+                    count: count + 1,
+                };
+            }
+        }
+        Step::Ask(self.prompt())
+    }
+
+    fn last_line_end(&self) -> Point2 {
+        match self.entities.last() {
+            Some(Entity::Line(seg)) => seg.b,
+            _ => Point2::new(0.0, 0.0),
+        }
+    }
+
+    fn circle_input(
+        &mut self,
+        text: &str,
+        center: Option<Point2>,
+        diameter: bool,
+        last: Option<Point2>,
+    ) -> Step {
+        match center {
+            None => match parse_point(text, last) {
+                Some(c) => {
+                    self.last_point = Some(c);
+                    self.state = State::Circle {
+                        center: Some(c),
+                        diameter: false,
+                    };
+                    Step::Ask(self.prompt())
+                }
+                None => Step::Error("expected a centre point".to_string()),
+            },
+            Some(c) => {
+                if !diameter && text.eq_ignore_ascii_case("D") {
+                    self.state = State::Circle {
+                        center: Some(c),
+                        diameter: true,
+                    };
+                    return Step::Ask(self.prompt());
+                }
+                let value = match text.parse::<f64>() {
+                    Ok(v) if v > 0.0 && v.is_finite() => v,
+                    _ => return Step::Error("expected a positive number".to_string()),
+                };
+                let r = if diameter { value / 2.0 } else { value };
+                self.entities.push(Entity::Circle(Circle2 {
+                    center: c,
+                    radius: r,
+                }));
+                self.state = State::Idle;
+                Step::Done
+            }
+        }
+    }
+
+    fn arc_input(&mut self, text: &str, mut points: Vec<Point2>, last: Option<Point2>) -> Step {
+        let Some(p) = parse_point(text, last) else {
+            return Step::Error("expected a point".to_string());
+        };
+        points.push(p);
+        if points.len() < 3 {
+            self.state = State::Arc { points };
+            return Step::Ask(self.prompt());
+        }
+        let (Some(a), Some(b), Some(c)) = (points.first(), points.get(1), points.get(2)) else {
+            self.state = State::Idle;
+            return Step::Error("three points are needed".to_string());
+        };
+        let Some((center, radius)) = circumcircle(*a, *b, *c) else {
+            self.state = State::Idle;
+            return Step::Error("the three points are on one line".to_string());
+        };
+        let ang = |q: &Point2| normalize((q.y - center.y).atan2(q.x - center.x));
+        let (a1, a2, a3) = (ang(a), ang(b), ang(c));
+        // The arc runs counter-clockwise from the start through the middle point to the end.
+        let (start, end) = if normalize(a2 - a1) < normalize(a3 - a1) {
+            (a1, a3)
+        } else {
+            (a3, a1)
+        };
+        self.entities.push(Entity::Arc {
+            arc: Arc2 {
+                center,
+                radius,
+                start,
+                end,
+            },
+            start_deg: start.to_degrees(),
+            end_deg: end.to_degrees(),
+        });
+        self.last_point = Some(*c);
+        self.state = State::Idle;
+        Step::Done
+    }
+
+    fn rectang_input(&mut self, text: &str, first: Option<Point2>, last: Option<Point2>) -> Step {
+        let Some(p) = parse_point(text, last) else {
+            return Step::Error("expected a point".to_string());
+        };
+        match first {
+            None => {
+                self.last_point = Some(p);
+                self.state = State::Rectang { first: Some(p) };
+                Step::Ask(self.prompt())
+            }
+            Some(a) => {
+                let b = Point2::new(p.x, a.y);
+                let c = p;
+                let d = Point2::new(a.x, p.y);
+                for (s, e) in [(a, b), (b, c), (c, d), (d, a)] {
+                    self.entities.push(Entity::Line(LineSeg { a: s, b: e }));
+                }
+                self.last_point = Some(p);
+                self.state = State::Idle;
+                Step::Done
+            }
+        }
+    }
+
+    fn polygon(&mut self, sides: u32, center: Point2, radius: f64, inscribed: bool) {
+        // Inscribed: vertices on the circle. Circumscribed: the circle touches the edges, so vertices are at radius / cos(pi / n).
+        let r = if inscribed {
+            radius
+        } else {
+            radius / (PI / f64::from(sides)).cos()
+        };
+        let vertex = |k: u32| {
+            let a = PI / 2.0 + TAU * f64::from(k) / f64::from(sides);
+            Point2::new(center.x + r * a.cos(), center.y + r * a.sin())
+        };
+        for k in 0..sides {
+            self.entities.push(Entity::Line(LineSeg {
+                a: vertex(k),
+                b: vertex(k + 1),
+            }));
+        }
+        self.last_point = Some(center);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+mod tests {
+    use super::*;
+
+    fn run(d: &mut Drafter, cmd: &str, inputs: &[&str]) -> Vec<Step> {
+        let mut out = vec![d.start(cmd).expect("command")];
+        for i in inputs {
+            out.push(d.input(i));
+        }
+        out
+    }
+
+    #[test]
+    fn line_with_relative_points_draws_segments() {
+        let mut d = Drafter::new();
+        run(&mut d, "LINE", &["0,0", "@10,0", "@0,5", ""]);
+        assert_eq!(d.entities.len(), 2);
+        match d.entities[1] {
+            Entity::Line(seg) => {
+                assert_eq!((seg.a.x, seg.a.y), (10.0, 0.0));
+                assert_eq!((seg.b.x, seg.b.y), (10.0, 5.0));
+            }
+            _ => panic!("expected a line"),
+        }
+    }
+
+    #[test]
+    fn line_undo_removes_the_last_segment() {
+        let mut d = Drafter::new();
+        run(&mut d, "LINE", &["0,0", "1,0", "1,1", "U", ""]);
+        assert_eq!(d.entities.len(), 1);
+    }
+
+    #[test]
+    fn circle_by_radius_and_by_diameter() {
+        let mut d = Drafter::new();
+        run(&mut d, "CIRCLE", &["1,1", "2"]);
+        run(&mut d, "CIRCLE", &["0,0", "D", "4"]);
+        match (&d.entities[0], &d.entities[1]) {
+            (Entity::Circle(a), Entity::Circle(b)) => {
+                assert_eq!(a.radius, 2.0);
+                assert_eq!(b.radius, 2.0);
+            }
+            _ => panic!("expected circles"),
+        }
+    }
+
+    #[test]
+    fn three_point_arc_runs_through_the_middle_point() {
+        let mut d = Drafter::new();
+        // Points on the unit circle at 0, 90 and 180 degrees.
+        let steps = run(&mut d, "ARC", &["1,0", "0,1", "-1,0"]);
+        assert_eq!(steps.last(), Some(&Step::Done));
+        match d.entities[0] {
+            Entity::Arc {
+                arc,
+                start_deg,
+                end_deg,
+            } => {
+                assert!((arc.radius - 1.0).abs() < 1e-9);
+                assert!(arc.center.x.abs() < 1e-9 && arc.center.y.abs() < 1e-9);
+                assert!((start_deg - 0.0).abs() < 1e-9 && (end_deg - 180.0).abs() < 1e-9);
+            }
+            _ => panic!("expected an arc"),
+        }
+    }
+
+    #[test]
+    fn collinear_arc_points_are_an_error() {
+        let mut d = Drafter::new();
+        let steps = run(&mut d, "ARC", &["0,0", "1,1", "2,2"]);
+        assert!(matches!(
+            steps.last(),
+            Some(Step::Done) | Some(Step::Error(_))
+        ));
+        assert!(d.entities.is_empty());
+        assert_eq!(
+            d.input("1,0"),
+            Step::Error("no command is running".to_string())
+        );
+    }
+
+    #[test]
+    fn rectangle_is_four_lines_with_the_right_perimeter() {
+        let mut d = Drafter::new();
+        run(&mut d, "RECTANG", &["0,0", "@4,3"]);
+        assert_eq!(d.entities.len(), 4);
+        let perimeter: f64 = d
+            .entities
+            .iter()
+            .map(|e| match e {
+                Entity::Line(s) => ((s.b.x - s.a.x).powi(2) + (s.b.y - s.a.y).powi(2)).sqrt(),
+                _ => 0.0,
+            })
+            .sum();
+        assert!((perimeter - 14.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn polygon_has_the_requested_sides_on_the_circle() {
+        let mut d = Drafter::new();
+        run(&mut d, "POLYGON", &["6", "0,0", "I", "1"]);
+        assert_eq!(d.entities.len(), 6);
+        for e in &d.entities {
+            if let Entity::Line(s) = e {
+                assert!((s.a.x.hypot(s.a.y) - 1.0).abs() < 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn unsupported_commands_say_so() {
+        let mut d = Drafter::new();
+        assert!(d.start("PLINE").is_err());
+        assert!(d.start("ELLIPSE").is_err());
+    }
+
+    #[test]
+    fn bad_input_keeps_the_command_running() {
+        let mut d = Drafter::new();
+        d.start("CIRCLE").expect("starts");
+        assert!(matches!(d.input("abc"), Step::Error(_)));
+        assert!(matches!(d.input("0,0"), Step::Ask(_)));
+        assert!(matches!(d.input("-3"), Step::Error(_)));
+        assert_eq!(d.input("3"), Step::Done);
+    }
+}

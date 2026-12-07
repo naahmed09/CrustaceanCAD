@@ -149,4 +149,8 @@ Phase 2 has not started.
   - Ortho (dominant axis from a base point), polar tracking (angle increments within a tolerance), and object snap tracking (alignment with up to two acquired points).
   - **Latency:** one osnap query over 100 000 lines took about 31 µs on this sandbox (an ignored test, run with `--ignored`). The 8 ms budget is only judged on reference hardware, so this is not a gate.
   - **Not done:** tangent, extension, parallel, apparent intersection, insertion and node snaps; the extension tracking; dynamic input (a UI feature); and checking the snap priority order and tolerances against a reference application.
-- [ ] P5.5 to P5.9: not started. P5.9's floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.
+- [~] P5.5 Draw commands: **partial**. Implemented in `mcad-cmd::draw` as line-based state machines that produce `mcad_db::Entity` values, with script-style tests:
+  - LINE (absolute and `@relative` points, Enter to finish, `U` to undo the last segment), CIRCLE (centre and radius, or the `D` diameter option), ARC (three points, with the arc running counter-clockwise through the middle point), RECTANG (drawn as four lines, not a polyline), and POLYGON (inscribed or circumscribed, drawn as lines).
+  - Bad input keeps the command running. Collinear arc points are rejected.
+  - **Not done:** PLINE, ELLIPSE, SPLINE, POINT, RAY and XLINE, which need entity types the model does not have. Jigs (live preview while placing) and dynamic input. The rectangle as one polyline. POLYGON's first-vertex angle is our choice, and the prompt wording and behaviour of all commands need checking against a reference application.
+- [ ] P5.6 to P5.9: not started. P5.9's floor-plan test needs a reference DWG (open question 3), so Phase 5 stays incomplete until those files arrive.
