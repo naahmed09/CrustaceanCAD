@@ -71,3 +71,9 @@ Phase 2 has not started.
 - naahmed09 has no AutoCAD access right now and will supply `.dwg` and `.dxf` files later.
 - Every real-file, corpus and reference-app exit criterion is now in the **File compatibility validation** section of `docs/PLAN.md`. Milestones built before that phase are marked *implemented, unvalidated against real files*.
 - P2.2 to P2.10: not implemented in this update. The public ODA spec text is not in the repository, and I won't write container or decoder code from memory without it, since it can't be checked. Needs a decision from naahmed09 on whether to fetch the public spec for this work.
+
+## Public ODA spec fetch (2026-12-07)
+- The ODA Open Design Specification for .dwg files is free to download from opendesign.com. Our sandbox proxy refuses that host, so the file could not be downloaded directly.
+- The fetch tool returned only a model-written summary, cut off at section 5.12.2. It does not cover the object map (section 23), the R2000 header and handle fields, or the R2010–R2018 headers. The summary is not verbatim spec text, so it is not a reliable basis for decoder code.
+- Grounded in that summary (not yet verified): R13–R2000 section locators (image seeker at 0x0D, record count at 0x15, 9-byte records); R2004 encrypted header (0x6C bytes at 0x80); R2004 page masks; R2004 and R2007 LZ77 variants; R2007 RS(255,239).
+- **P2.2 to P2.10: not implemented.** To unblock: place the spec PDF in `/mnt/project-files/` (or give its text), so it can be read locally with `pdftotext`.
