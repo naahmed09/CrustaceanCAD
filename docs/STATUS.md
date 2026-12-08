@@ -869,3 +869,26 @@ Requested after the Phase 11 audit: "do everything you can without my files". Th
 - Conflict resolution is last-writer-wins with the discarded change kept for review. It is not a merge of the two edits.
 
 Item 6 (mcad-ui on wasm32) has not started. `winit` is not wasm-ready in the current `mcad-ui` dependency set, so it needs a plan before any code changes.
+
+## Engineering item 5 follow-up: egui shell (P11.5, partial, 2026-12-08)
+
+- **Egui is added** to `mcad-ui` (egui 0.32.3, MIT OR Apache-2.0), as ADR-0007 chose. Default features are off, because egui's default fonts pull in OFL-1.1 and Ubuntu-font-1.0, which are not on the allowlist. No font is bundled, so text is not drawn until a font is chosen. No licence was added to the allowlist. `cargo deny check` passes: advisories, bans, licences and sources all ok.
+- `crates/mcad-ui/src/shell.rs`: `draw(ctx, &mut ShellState)` lays out the ribbon tabs and buttons, the palettes (left), the sheet set list (right) and the conflicts panel (bottom) with egui. It records ribbon commands, an armed palette tool, and conflict actions (Keep or Dismiss on the selected row) for the host to take. The shell does not run commands, so `mcad-ui` still does not depend on `mcad-cmd`.
+- Headless tests drive egui with pointer events and no window: a frame draws shapes, a click on `LINE` queues the command, a click on a palette tool arms it, and a click on Keep on the second row queues `Keep(1)`.
+- `crates/mcad-ui/src/layout.rs` is a model of the same geometry, tested on its own. The shell uses egui's own layout, so `layout.rs` is not called by the shell yet.
+
+**Not done (the shell is not yet in an app):**
+- No host connects `ShellState` to `mcad_cmd::collab::Collab` or to the drawing. The host would take commands and actions and call the command layer and `Collab::keep_lost`/`dismiss`. That host needs the native window, which uses winit and wgpu, and is not written.
+- No screenshot. Rendering is **unviewed**. The headless tests check that the widgets exist and respond to clicks, not how they look.
+- The sheet set panel shows text lines only. No sheet set editing UI.
+
+## Engineering item 6: mcad-ui on wasm32 (partial, 2026-12-08)
+
+- **Plan and finding.** `cargo check --target wasm32-unknown-unknown -p mcad-ui` failed in our own code, not in winit. winit 0.30 compiles for the web. The only error was `Renderer::new`, which mcad-render gates to native targets, because it blocks on `pollster`. mcad-render already has an async `Renderer::create` for the web.
+- **Done.** `crates/mcad-ui/src/lib.rs` now keeps the renderer in a shared slot. On native it is filled synchronously, as before. On wasm32 it is filled from a future started with `wasm_bindgen_futures::spawn_local` (MIT OR Apache-2.0, a target-only dependency). An error from that future is reported on the next redraw. The wasm32 check passes for `mcad-ui`.
+- **CI.** The `wasm32 build` job now also checks `mcad-ui`.
+
+**Not done (item 6 exit not met):**
+- Nothing has run on a web page. There is no browser test for the empty window, so the wasm path is checked for compiling only. The `Web canvas browser test` job tests `mcad-web`, not mcad-ui.
+- `run_empty_window` on the web returns before the window is up. A caller cannot see the outcome of the asynchronous renderer setup except through the next redraw.
+- The egui shell is not on wasm32 yet. It compiles as part of the crate, but no web host draws it.

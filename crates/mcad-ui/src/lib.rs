@@ -2,6 +2,8 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use mcad_render::{Color, Renderer};
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -15,6 +17,7 @@ pub mod layout;
 pub mod palette;
 pub mod panels;
 pub mod ribbon;
+pub mod shell;
 pub mod theme;
 pub mod workspace;
 
@@ -38,10 +41,16 @@ pub struct WindowOptions {
     pub smoke: bool,
 }
 
+/// Where the renderer lands once it exists. On native it is set during `resumed`. On the web,
+/// creating a renderer is asynchronous, so it is set later, from a future.
+type RendererSlot = Rc<RefCell<Option<Renderer<'static>>>>;
+
 struct App {
     options: WindowOptions,
     window: Option<Arc<Window>>,
-    renderer: Option<Renderer<'static>>,
+    renderer: RendererSlot,
+    /// An error from the asynchronous renderer setup, reported on the next redraw.
+    failure: Rc<RefCell<Option<String>>>,
     result: Result<(), String>,
 }
 
@@ -62,13 +71,26 @@ impl ApplicationHandler for App {
             }
         };
         let size = window.inner_size();
+        #[cfg(not(target_arch = "wasm32"))]
         match Renderer::new(window.clone(), size.width, size.height) {
-            Ok(r) => self.renderer = Some(r),
+            Ok(r) => *self.renderer.borrow_mut() = Some(r),
             Err(e) => {
                 self.result = Err(e.to_string());
                 event_loop.exit();
                 return;
             }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let slot = self.renderer.clone();
+            let failure = self.failure.clone();
+            let target = window.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                match Renderer::create(target, size.width, size.height).await {
+                    Ok(r) => *slot.borrow_mut() = Some(r),
+                    Err(e) => *failure.borrow_mut() = Some(e.to_string()),
+                }
+            });
         }
         self.window = Some(window);
         if let Some(w) = &self.window {
@@ -80,12 +102,17 @@ impl ApplicationHandler for App {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
-                if let Some(r) = self.renderer.as_mut() {
+                if let Some(r) = self.renderer.borrow_mut().as_mut() {
                     r.resize(size.width, size.height);
                 }
             }
             WindowEvent::RedrawRequested => {
-                if let Some(r) = self.renderer.as_mut() {
+                if let Some(e) = self.failure.borrow_mut().take() {
+                    self.result = Err(e);
+                    event_loop.exit();
+                    return;
+                }
+                if let Some(r) = self.renderer.borrow_mut().as_mut() {
                     if let Err(e) = r.clear(BACKGROUND) {
                         self.result = Err(e.to_string());
                         event_loop.exit();
@@ -110,7 +137,8 @@ pub fn run_empty_window(options: WindowOptions) -> Result<(), String> {
     let mut app = App {
         options,
         window: None,
-        renderer: None,
+        renderer: Rc::new(RefCell::new(None)),
+        failure: Rc::new(RefCell::new(None)),
         result: Ok(()),
     };
     event_loop

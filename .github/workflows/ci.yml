@@ -45,7 +45,7 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --target wasm32-unknown-unknown -p mcad-web -p mcad-geom -p mcad-db -p mcad-dxf
+      - run: cargo check --target wasm32-unknown-unknown -p mcad-web -p mcad-geom -p mcad-db -p mcad-dxf -p mcad-ui
 
   smoke:
     name: Empty window smoke (${{ matrix.os }})
