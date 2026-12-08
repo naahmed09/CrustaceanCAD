@@ -246,31 +246,35 @@ fn hatch_entities(
     if !diag.is_finite() || diag <= 0.0 {
         return Err("the hatch boundary has no size".to_string());
     }
-    let families: Vec<Family> = if pattern.eq_ignore_ascii_case("SOLID") {
-        // No fill primitive exists, so a solid is drawn as lines close enough to touch.
-        vec![(
-            45.0 + angle_deg,
-            (0.0, 0.0),
-            (0.0, diag / 200.0),
-            Vec::new(),
-            1.0,
-        )]
-    } else {
-        let def = mcad_hatch::builtin::builtin(pattern)
-            .ok_or_else(|| format!("unknown hatch pattern {pattern}"))?;
-        def.lines
-            .iter()
-            .map(|l| {
-                (
-                    l.angle_deg + angle_deg,
-                    rotate(l.base, angle_deg),
-                    rotate(l.offset, angle_deg),
-                    l.dashes.clone(),
-                    scale,
-                )
-            })
-            .collect()
-    };
+    if pattern.eq_ignore_ascii_case("SOLID") {
+        // The viewport fills the area itself. The entities are the outline, which can be picked
+        // and keeps the hatch alive.
+        let mut edges = Vec::new();
+        for l in loops {
+            for (i, a) in l.iter().enumerate() {
+                if let Some(b) = l.get((i + 1) % l.len()) {
+                    edges.push(Entity::Line(LineSeg { a: *a, b: *b }));
+                }
+            }
+        }
+        return Ok(edges);
+    }
+    let def = mcad_hatch::builtin::builtin(pattern)
+        .ok_or_else(|| format!("unknown hatch pattern {pattern}"))?;
+    let families: Vec<Family> = def
+        .lines
+        .iter()
+        .map(|l| {
+            (
+                l.angle_deg + angle_deg,
+                rotate(l.base, angle_deg),
+                rotate(l.offset, angle_deg),
+                l.dashes.clone(),
+                scale,
+            )
+        })
+        .collect();
+
     let mut out = Vec::new();
     for (angle, base, offset, dashes, sc) in families {
         let row = offset.1.abs() * sc;

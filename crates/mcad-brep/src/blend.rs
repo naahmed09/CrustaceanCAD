@@ -10,7 +10,7 @@
 //! Not done: concave edges (refused, because a concave blend adds material), corner blends where
 //! three or more edges meet (the result has flat ends there, not a blended corner), curved faces,
 //! and variable-radius or setback blends. The round is a polygon with `segments` sides, so it is
-//! exact only in the limit of many sides. Nothing here is compared with AutoCAD.
+//! exact only in the limit of many sides. Nothing here is compared with a reference application.
 
 use std::fmt;
 

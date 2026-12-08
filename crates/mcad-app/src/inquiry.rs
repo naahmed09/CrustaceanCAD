@@ -238,7 +238,7 @@ impl App {
                 .push("Select objects first, then run LIST.".to_string());
             return;
         }
-        let layer = self.shell.acad.current_layer.clone();
+        let layer = self.shell.cad.current_layer.clone();
         for h in handles {
             if let Some(e) = self.entity_of(h) {
                 for line in describe(&e, &layer) {

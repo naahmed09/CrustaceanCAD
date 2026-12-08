@@ -1,8 +1,8 @@
 # DWG AC1032 container and objects
 
 Fixture: `tests/corpus/dwg/drawing-sample-ac1032.dwg` (manifest entry `dwg/drawing-sample-ac1032.dwg`), with `drawing-sample-ac1032-export.dxf` as the reference.
-Producer: AutoCAD-family application, header AC1032.
-Sources: the public ODA Open Design Specification for .dwg files, and the experiments below. No Autodesk binaries and no GPL source were used.
+Producer: the reference application-family application, header AC1032.
+Sources: the public ODA Open Design Specification for .dwg files, and the experiments below. No proprietary binaries and no GPL source were used.
 
 ## Observations that the specification text leaves unclear
 - The data page header has no decompressed-size field in the place a reader expects. Field 3 is the compressed size and field 4 the on-disk page size. The decompressed length of a page is the section's maximum page size (0x7400), or what remains of the section.

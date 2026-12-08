@@ -7,7 +7,7 @@ This plan breaks the fixed roadmap (brief §4) into milestones. Phases 0–2 are
 Rules that hold in every milestone (not repeated below):
 
 - **All three editions stay green.** Every milestone ends with `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, the `wasm32-unknown-unknown` build, and the macOS/Windows app builds all passing in CI.
-- **Clean room.** Format knowledge only from the public DXF Reference, the ODA "Open Design Specification for .dwg files", and black-box experiments recorded in `docs/format-notes/`. No Autodesk binaries or SDKs inspected, no GPL source read or copied. Every new dependency is added to `docs/LICENSES.md` and checked by `cargo-deny`.
+- **Clean room.** Format knowledge only from the public DXF Reference, the ODA "Open Design Specification for .dwg files", and black-box experiments recorded in `docs/format-notes/`. No proprietary binaries or SDKs inspected, no GPL source read or copied. Every new dependency is added to `docs/LICENSES.md` and checked by `cargo-deny`.
 - **No silent stubs.** Unfinished work returns a typed `Unsupported` error (or `todo!()` behind a feature flag) and gets a row in `docs/COMPATIBILITY.md`.
 - **Parsers never panic.** Every parser gets a `cargo-fuzz` target the day it lands.
 - **Determinism.** Saving the same document twice gives byte-identical output.
@@ -363,7 +363,7 @@ Milestone IDs are `P<phase>.<n>`, so `P2.3` is Phase 2, milestone 3.
   - Text: TEXT, MTEXT (raw contents and properties; parsing is Phase 3), ATTRIB, ATTDEF.
   - Blocks: INSERT, MINSERT, BLOCK, ENDBLK.
   - Annotation: all DIMENSION subtypes, LEADER, MULTILEADER (with its context data), TOLERANCE, HATCH (all boundary path types, pattern and gradient data).
-  - Other: VIEWPORT, IMAGE, WIPEOUT, PDF/DWF/DGN underlays, MESH, OLE2FRAME (opaque), TABLE.
+  - Other: VIEWPORT, IMAGE, WIPEOUT, PDF/DGN underlays, MESH, OLE2FRAME (opaque), TABLE.
   - 3D solids: REGION, 3DSOLID, BODY, SURFACE types keep their ACIS SAT/SAB data **as opaque bytes** (brief §1.6).
 - **Tests:** For each type, corpus pairs compare equal against the DXF export; per-type unit tests on small fixtures.
 - **Depends on:** P2.6.
@@ -424,7 +424,7 @@ Milestone IDs are `P<phase>.<n>`, so `P2.3` is Phase 2, milestone 3.
 
 ## File compatibility validation (deferred, ADR-0012)
 
-**Why it exists:** every exit criterion that needs real DWG/DXF files, reference applications or a corpus is collected here, so feature milestones can be built without them. naahmed09 has no AutoCAD access right now and will supply `.dwg` and `.dxf` files later.
+**Why it exists:** every exit criterion that needs real DWG/DXF files, reference applications or a corpus is collected here, so feature milestones can be built without them. naahmed09 has no the reference application access right now and will supply `.dwg` and `.dxf` files later.
 
 **Status:** not started. Waiting for naahmed09 to provide files, and for access to reference applications where needed.
 
@@ -559,14 +559,14 @@ Milestone IDs are `P<phase>.<n>`, so `P2.3` is Phase 2, milestone 3.
 
 ## Phase 9 – Automation
 
-**Exit (from brief, made concrete):** (1) a corpus of public-domain AutoLISP routines (each with a recorded license and an expected-result script) runs at 100% of routines marked supported, at least 90% of the whole corpus; (2) DCL dialogs in that corpus render and return values correctly (golden images plus scripted input); (3) the LISP reader and DCL parser fuzz clean for one CPU-hour; (4) a sample Rust plugin and a sample sandboxed WASM plugin add a command each, on desktop and web (WASM plugin only on web).
+**Exit (from brief, made concrete):** (1) a corpus of public-domain classic CAD LISP routines (each with a recorded license and an expected-result script) runs at 100% of routines marked supported, at least 90% of the whole corpus; (2) DCL dialogs in that corpus render and return values correctly (golden images plus scripted input); (3) the LISP reader and DCL parser fuzz clean for one CPU-hour; (4) a sample Rust plugin and a sample sandboxed WASM plugin add a command each, on desktop and web (WASM plugin only on web).
 
 | ID | Milestone | Key tasks | Tests | Size |
 |---|---|---|---|---|
 | P9.1 | LISP core | Reader, evaluator, core functions, strings, math, lists, `*error*` | Unit + fuzz + property tests | L |
 | P9.2 | Drawing access | `entget`, `entmod`, `entmake`, `entdel`, `ssget` (filters), `tblsearch`, `dictsearch`, `getvar`/`setvar` | Script tests | L |
 | P9.3 | Command integration | `command`, `vl-cmdf`, `getpoint`/`getstring` etc. through the command pipeline | Script tests | M |
-| P9.4 | Visual LISP extensions | `vl-*` functions, `vlax-*` subset without COM | Corpus tests | M |
+| P9.4 | extended LISP extensions | `vl-*` functions, `vlax-*` subset without COM | Corpus tests | M |
 | P9.5 | DCL | DCL parser, dialog renderer in `mcad-ui`, callbacks | Fuzz; golden; scripted input | L |
 | P9.6 | Rust plugin API | Stable API surface, loading on desktop | Sample plugin test | M |
 | P9.7 | WASM plugin API | Sandboxed runtime (desktop: `wasmtime`, Apache-2.0; web: browser engine), capability model | Sample plugin test per edition | L |
@@ -739,7 +739,7 @@ Suggestions only. Nothing here is acted on until you approve it.
 - [~] P9.1 LISP core: partial (see docs/STATUS.md)
 - [~] P9.2 Drawing access: partial (see docs/STATUS.md)
 - [~] P9.3 Command integration: partial (see docs/STATUS.md)
-- [~] P9.4 Visual LISP extensions: partial (see docs/STATUS.md)
+- [~] P9.4 extended LISP extensions: partial (see docs/STATUS.md)
 - [~] P9.5 DCL: partial (see docs/STATUS.md)
 - [~] P9.6 Rust plugin API: partial (see docs/STATUS.md)
 - [~] P9.7 WASM plugin API: partial (see docs/STATUS.md)
@@ -748,10 +748,10 @@ Suggestions only. Nothing here is acted on until you approve it.
 ### Phase 10 – 3D
 - [~] P10.0 Kernel spike and decision: partial (see docs/STATUS.md and ADR-0013)
 - [~] P10.1 B-rep data structure: partial (see docs/STATUS.md)
-- [x] P10.2 Primitives and sweeps: done, with limits, unvalidated against AutoCAD (see docs/STATUS.md)
+- [x] P10.2 Primitives and sweeps: done, with limits, unvalidated against a reference application (see docs/STATUS.md)
 - [~] P10.3 Booleans: partial, planar bodies only (see docs/STATUS.md)
 - [~] P10.4 Edge blends: partial, convex edges only, no corner blends (see docs/STATUS.md)
-- [ ] P10.5 SAT read/write: INCOMPLETE, awaiting the SAT spec and AutoCAD files (see docs/STATUS.md)
+- [ ] P10.5 SAT read/write: INCOMPLETE, awaiting the SAT spec and reference files (see docs/STATUS.md)
 - [~] P10.6 3D views and visual styles: partial, CPU renderer only, no near-plane clipping (see docs/STATUS.md)
 - [~] P10.7 Sections, flatten, meshes: partial, no hidden-line flatten or face editing (see docs/STATUS.md)
 

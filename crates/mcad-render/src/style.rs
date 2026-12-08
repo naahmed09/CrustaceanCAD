@@ -22,7 +22,7 @@ pub enum ColorSpec {
     ByLayer,
     /// Take the colour of the enclosing block reference, or the default if none.
     ByBlock,
-    /// An AutoCAD colour index, 1 to 255.
+    /// An DXF colour index (ACI), 1 to 255.
     Aci(u8),
     /// A 24-bit true colour.
     TrueColor(Rgb),

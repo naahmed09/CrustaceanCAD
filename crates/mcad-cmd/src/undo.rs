@@ -4,11 +4,11 @@
 //! - `UNDO` marks and `BACK` step back to a mark. [`mark`] records the current
 //!   depth and [`back`] undoes until that depth is reached again.
 //! - [`group`] runs several commands and joins their steps into one, so one `U`
-//!   removes the whole group (AutoCAD's `UNDO Begin`/`End`).
+//!   removes the whole group (the reference application's `UNDO Begin`/`End`).
 //!
 //! The floor-plan test drives the drafter and transactions directly, not the typed
 //! command line. The command line handlers have no database access yet.
-//! Comparing the result with a reference DWG needs AutoCAD files and is not done.
+//! Comparing the result with a reference DWG needs reference files and is not done.
 
 use mcad_db::txn::{History, Transaction};
 use mcad_db::{Database, Entity, Handle, ObjectKind};

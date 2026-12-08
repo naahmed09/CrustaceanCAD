@@ -109,6 +109,7 @@ pub fn install(session: &mut Session) {
     crate::blockedit::install(session);
     crate::textcmd::install(session);
     crate::annotcmd::install(session);
+    crate::annotedit::install(session);
     session.register("REDO", redo_command);
 }
 

@@ -208,7 +208,7 @@ impl App {
 
     /// Makes sure every layout tab has a sheet.
     fn ensure_layouts(&mut self) {
-        let names = self.shell.acad.layouts.clone();
+        let names = self.shell.cad.layouts.clone();
         while self.paper.layouts.len() < names.len() {
             let n = self.paper.layouts.len();
             self.paper.layouts.push(PaperLayout::new(&names[n]));
@@ -217,7 +217,7 @@ impl App {
 
     /// The sheet of the current layout tab.
     fn paper_layout(&mut self) -> Option<&mut PaperLayout> {
-        let li = self.shell.acad.layout.checked_sub(1)?;
+        let li = self.shell.cad.layout.checked_sub(1)?;
         self.ensure_layouts();
         self.paper.layouts.get_mut(li)
     }
@@ -235,7 +235,7 @@ impl App {
 
     /// MVIEW: draw a viewport by two corners, or type an option.
     pub(crate) fn start_mview(&mut self) {
-        if self.shell.acad.layout == 0 {
+        if self.shell.cad.layout == 0 {
             self.log
                 .push("MVIEW works on a layout tab. Click a layout tab first.".to_string());
             return;
@@ -343,7 +343,7 @@ impl App {
 
     /// PSPACE: back to paper space.
     pub(crate) fn pspace(&mut self) {
-        if self.shell.acad.layout == 0 {
+        if self.shell.cad.layout == 0 {
             self.log.push("PSPACE works on a layout tab.".to_string());
         } else {
             self.paper.active = None;
@@ -389,7 +389,7 @@ impl App {
         rect: Rect,
     ) -> Option<[f64; 2]> {
         self.viewport_rect = Some(rect);
-        let tab = self.shell.acad.layout;
+        let tab = self.shell.cad.layout;
         // Leaving a layout, or changing to another, resets the modes.
         if self.paper.seen_tab != tab {
             self.reset_modes();
@@ -519,14 +519,14 @@ impl App {
                 } else if shown != saved {
                     // A locked viewport keeps its view.
                     self.shell
-                        .acad
+                        .cad
                         .notes
                         .push("The viewport is locked.".to_string());
                 }
                 if shown.px_per_unit != v.scale * ppu {
                     let label = scale_label(shown.px_per_unit / ppu);
                     self.paper.seen_scale.clone_from(&label);
-                    self.shell.acad.anno_scale = label;
+                    self.shell.cad.anno_scale = label;
                 }
             }
         }
@@ -793,7 +793,7 @@ impl App {
                     .and_then(|id| self.paper.layouts[li].vp(id).map(|v| scale_label(v.scale)))
                 {
                     self.paper.seen_scale.clone_from(&label);
-                    self.shell.acad.anno_scale = label;
+                    self.shell.cad.anno_scale = label;
                 }
             }
         }
@@ -801,7 +801,7 @@ impl App {
 
     /// A scale chosen on the status bar goes to the selected viewport of a layout.
     fn apply_status_scale(&mut self, li: usize) {
-        let label = self.shell.acad.anno_scale.clone();
+        let label = self.shell.cad.anno_scale.clone();
         if label == self.paper.seen_scale {
             return;
         }
@@ -838,7 +838,7 @@ mod tests {
     fn app_on_layout() -> (App, egui::Context) {
         let mut app = App::new();
         app.load_sample_drawing();
-        app.shell.acad.layout = 1;
+        app.shell.cad.layout = 1;
         let ctx = egui::Context::default();
         frame(&ctx, &mut app, Vec::new());
         frame(&ctx, &mut app, Vec::new());
@@ -891,7 +891,7 @@ mod tests {
         frame(&ctx, &mut app, Vec::new());
         assert_eq!(app.viewports(1).len(), 5);
         // On the Model tab it says where it works.
-        app.shell.acad.layout = 0;
+        app.shell.cad.layout = 0;
         app.submit("MVIEW");
         assert!(app.log.last().is_some_and(|l| l.contains("layout tab")));
     }
@@ -967,7 +967,7 @@ mod tests {
     fn a_selected_viewport_can_be_erased_and_scaled() {
         let (mut app, ctx) = app_on_layout();
         app.paper.selected = app.viewports(1).first().map(|v| v.id);
-        app.shell.acad.anno_scale = "1:100".to_string();
+        app.shell.cad.anno_scale = "1:100".to_string();
         frame(&ctx, &mut app, Vec::new());
         assert!((app.viewports(1)[0].scale - 0.01).abs() < 1e-9);
         app.delete_selection();

@@ -9,8 +9,8 @@
 //!   it has no list of scales (it shows at every scale).
 //!
 //! Golden images of annotative objects at every scale in the corpus need reference images,
-//! which need AutoCAD files. Here the size and visibility rules are checked with numbers.
-//! The rules follow the public conventions and are **unvalidated against AutoCAD**.
+//! which need reference files. Here the size and visibility rules are checked with numbers.
+//! The rules follow the public conventions and are **unvalidated against a reference application**.
 //!
 //! Not done: annotative blocks and dimensions (their scale rules are in P6.2 and P7),
 //! reading the scale list from a drawing's header, and the viewport UI.

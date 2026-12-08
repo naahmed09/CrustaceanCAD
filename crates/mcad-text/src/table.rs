@@ -4,7 +4,7 @@
 //!   MTEXT source (see `mtext`), so cell text can carry formatting codes.
 //! - [`Table::merge`] joins a rectangle of cells into one. The top-left cell keeps its
 //!   text. The text of the other cells is dropped. This is our rule and must be checked
-//!   against a reference application (needs AutoCAD files).
+//!   against a reference application (needs reference files).
 //! - [`Table::to_text`] and [`Table::from_text`] write and read a line-based form. A
 //!   round trip gives back the same table.
 //! - [`Table::run_script`] applies `CELL`, `MERGE` and `UNMERGE` lines, so a test can
@@ -12,7 +12,7 @@
 //!
 //! Not done: TABLE and TABLESTYLE commands and the in-place cell editor (see the editor
 //! in `editor`), storing tables as ACAD_TABLE entities in a drawing, cell formats such as
-//! borders and fills, and DWG round trips (need AutoCAD files).
+//! borders and fills, and DWG round trips (need reference files).
 
 use std::fmt;
 

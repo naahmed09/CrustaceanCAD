@@ -15,8 +15,8 @@
 //! changes.
 //!
 //! The field syntax and the `%lu` format are our reading of the public conventions and are
-//! **unvalidated against AutoCAD**. Field results must be checked against a reference
-//! application, which needs AutoCAD files.
+//! **unvalidated against a reference application**. Field results must be checked against a reference
+//! application, which needs reference files.
 //!
 //! Not done: other field kinds (object properties, sheet and block fields), `%pr` and other
 //! format codes, and updating fields when drawing geometry changes (the drawing does not

@@ -2,7 +2,7 @@
 //!
 //! A viewport maps a region of model space onto a rectangle on the paper.
 //! Model points map by `paper = paper_center + (model - view_center) * scale`,
-//! where `scale` is paper units per model unit, as AutoCAD's viewport scale
+//! where `scale` is paper units per model unit, as the reference application's viewport scale
 //! works. Model content is clipped to the viewport's paper rectangle, or to a
 //! polygon when the viewport has a polygonal clip. Layer visibility can be
 //! overridden per viewport.
