@@ -27,6 +27,7 @@ use mcad_ui::ribbon::drafting_ribbon;
 use mcad_ui::shell::{self, ConflictAction, ShellState};
 
 mod edit;
+pub mod file;
 mod modify;
 pub mod pick;
 mod vp;
@@ -90,6 +91,7 @@ pub struct App {
     /// Radius FILLET uses.
     fillet_radius: f64,
     fillet_radius_pending: bool,
+    file: file::FileState,
 }
 
 /// Commands the application runs itself, because the command session does not have them.
@@ -100,6 +102,10 @@ enum Pending {
     Modify(modify::Op),
     Edit(edit::Op),
     Mode(&'static str),
+    SaveAs,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    OpenName,
+    ConfirmSave(file::Then),
 }
 
 impl Default for App {
@@ -164,6 +170,7 @@ impl App {
             styled: false,
             fillet_radius: 0.0,
             fillet_radius_pending: false,
+            file: file::FileState::default(),
         }
     }
 
@@ -260,6 +267,7 @@ impl App {
             }
         }
         self.after_change();
+        self.sync_tab();
     }
 
     /// Words for an error from the command session. A command that exists in the ribbon but is
@@ -313,6 +321,9 @@ impl App {
                     } else {
                         self.pending = Some(Pending::Erase);
                     }
+                }
+                Pending::SaveAs | Pending::OpenName | Pending::ConfirmSave(_) => {
+                    self.file_input(p, text);
                 }
                 Pending::Modify(op) => self.modify_input(op, text),
                 Pending::Edit(op) => self.edit_input(op, text),
@@ -396,8 +407,10 @@ impl App {
             "HELP" => self
                 .log
                 .push("Help is not available in this edition yet.".to_string()),
-            "NEW" | "OPEN" | "QSAVE" | "SAVEAS" | "SAVE" | "EXPORT" | "PLOT" | "PUBLISH"
-            | "CLOSE" | "QUIT" | "OPTIONS" | "DWGPROPS" => {
+            "NEW" | "OPEN" | "QSAVE" | "SAVEAS" | "SAVE" => {
+                self.run_file_command(&resolved);
+            }
+            "EXPORT" | "PLOT" | "PUBLISH" | "CLOSE" | "QUIT" | "OPTIONS" | "DWGPROPS" => {
                 self.log.push(format!(
                     "{resolved} needs file access, which this edition does not have yet."
                 ));
@@ -888,6 +901,23 @@ impl mcad_ui::shell::ShellApp for App {
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y)) {
             self.submit("REDO");
+        }
+        for (key, command) in [
+            (egui::Key::N, "NEW"),
+            (egui::Key::O, "OPEN"),
+            (egui::Key::S, "QSAVE"),
+        ] {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key)) {
+                self.submit(command);
+            }
+        }
+        if ctx.input_mut(|i| {
+            i.consume_key(
+                egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+                egui::Key::S,
+            )
+        }) {
+            self.submit("SAVEAS");
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
             self.select_all();

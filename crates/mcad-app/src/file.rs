@@ -1,0 +1,427 @@
+//! File commands: NEW, OPEN, QSAVE, SAVE, SAVEAS. Drawings are read and written as DXF.
+//!
+//! The application owns the prompts, as AutoCAD does with FILEDIA set to 0: the file name is typed
+//! on the command line. Moving bytes is the host's job. On native targets the application reads and
+//! writes the file itself. In the browser it asks the host, through [`FileRequest`], to show a file
+//! picker (OPEN) or to download the bytes (SAVE). Native dialogs need a dependency and a licence
+//! check, so they are not built yet (docs/STATUS.md).
+
+use mcad_db::Database;
+
+use super::{App, Pending};
+
+/// What a browser host does for the application, taken with [`App::take_file_request`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileRequest {
+    /// Show a file picker, then give the chosen file to [`App::open_bytes`].
+    Open,
+    /// Offer these bytes to the user as a download named `name`.
+    Download {
+        /// File name, with extension.
+        name: String,
+        /// File contents.
+        bytes: Vec<u8>,
+    },
+}
+
+/// What to do after the "save changes?" question is answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Then {
+    New,
+    Open,
+}
+
+/// State of the drawing's file.
+#[derive(Debug, Default)]
+pub(crate) struct FileState {
+    /// Name the drawing was last opened from or saved to.
+    pub name: Option<String>,
+    /// The drawing as last opened or saved, to tell whether it changed.
+    pub saved: Option<Database>,
+    /// A request for the browser host.
+    pub request: Option<FileRequest>,
+}
+
+/// Parses DXF bytes, ASCII or binary, into a database. The second value is a note for the log when
+/// parts of the file were kept as opaque data.
+///
+/// # Errors
+///
+/// Returns a message when the file is not valid DXF.
+pub fn read_dxf(bytes: &[u8]) -> Result<(Database, String), String> {
+    let pairs = if bytes.starts_with(mcad_dxf::binary::SENTINEL) {
+        mcad_dxf::binary::parse(bytes).map_err(|e| e.to_string())?
+    } else {
+        let text = String::from_utf8_lossy(bytes);
+        mcad_dxf::ascii::parse(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?
+    };
+    let doc = mcad_dxf::reader::read_pairs(&pairs).map_err(|e| e.to_string())?;
+    let r = &doc.report;
+    let mut note = String::new();
+    if r.unknown_objects > 0 {
+        note.push_str(&format!(
+            "{} objects of types not supported yet were kept unchanged. ",
+            r.unknown_objects
+        ));
+    }
+    if !r.warnings.is_empty() {
+        note.push_str(&format!("{} warnings while reading.", r.warnings.len()));
+    }
+    Ok((doc.db, note.trim().to_string()))
+}
+
+/// The name with `.dxf` added when it has no extension, and with no folder part for display.
+fn with_extension(name: &str) -> String {
+    let name = name.trim().trim_matches('"');
+    let last = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    if last.contains('.') {
+        name.to_string()
+    } else {
+        format!("{name}.dxf")
+    }
+}
+
+fn display_name(name: &str) -> &str {
+    name.rsplit(['/', '\\']).next().unwrap_or(name)
+}
+
+impl App {
+    /// True when the drawing differs from the last opened or saved state.
+    #[must_use]
+    pub fn is_modified(&self) -> bool {
+        match (self.document(), &self.file.saved) {
+            (Some(doc), Some(saved)) => doc.db != *saved,
+            (Some(doc), None) => !doc.db.is_empty(),
+            _ => false,
+        }
+    }
+
+    /// The file name of the drawing, if it has one.
+    #[must_use]
+    pub fn file_name(&self) -> Option<&str> {
+        self.file.name.as_deref()
+    }
+
+    /// Takes the request for the browser host, if one is waiting.
+    pub fn take_file_request(&mut self) -> Option<FileRequest> {
+        self.file.request.take()
+    }
+
+    /// The drawing as DXF text bytes, or `None` when no drawing is open.
+    #[must_use]
+    pub fn save_bytes(&self) -> Option<Vec<u8>> {
+        self.document()
+            .map(|d| mcad_dxf::writer::write_ascii(&d.db).into_bytes())
+    }
+
+    /// Replaces the drawing with an empty one.
+    pub fn new_drawing(&mut self) {
+        self.install(Database::new(), None);
+        self.log.push("New drawing.".to_string());
+    }
+
+    /// Opens a drawing from DXF bytes, as the OPEN command does once it has the file's contents.
+    pub fn open_bytes(&mut self, name: &str, bytes: &[u8]) {
+        match read_dxf(bytes) {
+            Ok((db, note)) => {
+                let n = db.objects().count();
+                self.install(db, Some(display_name(name).to_string()));
+                self.log
+                    .push(format!("Opened {} ({n} objects).", display_name(name)));
+                if !note.is_empty() {
+                    self.log.push(note);
+                }
+                self.zoom_extents();
+            }
+            Err(e) => self
+                .log
+                .push(format!("Cannot open {}: {e}", display_name(name))),
+        }
+    }
+
+    fn install(&mut self, db: Database, name: Option<String>) {
+        self.session.attach_document(db);
+        self.collab = mcad_cmd::collab::Collab::new(2);
+        self.selection = None;
+        self.selected.clear();
+        self.grip_drag = None;
+        self.window_start = None;
+        self.last_point = None;
+        self.prompt.clear();
+        self.pending = None;
+        self.file.saved = self.document().map(|d| d.db.clone());
+        self.file.name = name;
+        self.view = super::View::default();
+        self.refresh_conflicts();
+        self.sync_tab();
+    }
+
+    /// Shows the file name in the document tab, with `*` while there are unsaved changes.
+    pub(crate) fn sync_tab(&mut self) {
+        let base = self
+            .file
+            .name
+            .as_deref()
+            .map_or("Drawing1".to_string(), |n| {
+                n.rsplit_once('.').map_or(n, |(stem, _)| stem).to_string()
+            });
+        let title = if self.is_modified() {
+            format!("{base}*")
+        } else {
+            base
+        };
+        let idx = self.shell.acad.active_doc;
+        if idx > 0 {
+            if let Some(tab) = self.shell.acad.docs.get_mut(idx) {
+                *tab = title;
+            }
+        }
+    }
+
+    /// Writes the drawing to `name`.
+    fn write_named(&mut self, name: &str) {
+        let Some(bytes) = self.save_bytes() else {
+            self.log.push("No drawing is open.".to_string());
+            return;
+        };
+        let name = with_extension(name);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(e) = std::fs::write(&name, &bytes) {
+            self.log.push(format!("Cannot save {name}: {e}"));
+            return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.file.request = Some(FileRequest::Download {
+                name: display_name(&name).to_string(),
+                bytes,
+            });
+        }
+        self.file.saved = self.document().map(|d| d.db.clone());
+        self.file.name = Some(display_name(&name).to_string());
+        self.log.push(format!("Saved {}.", display_name(&name)));
+        self.sync_tab();
+    }
+
+    /// Starts SAVEAS: asks for a name.
+    pub(crate) fn start_save_as(&mut self) {
+        let default = self
+            .file
+            .name
+            .clone()
+            .unwrap_or_else(|| "Drawing1.dxf".to_string());
+        self.prompt = format!("Save drawing as <{default}>:");
+        self.pending = Some(Pending::SaveAs);
+    }
+
+    /// QSAVE: saves under the current name, or asks for one.
+    pub(crate) fn quick_save(&mut self) {
+        match self.file.name.clone() {
+            Some(name) => self.write_named(&name),
+            None => self.start_save_as(),
+        }
+    }
+
+    /// Starts OPEN. In the browser a file picker is shown; on a desktop the path is typed.
+    fn start_open(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.file.request = Some(FileRequest::Open);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.prompt = "Enter file name to open:".to_string();
+            self.pending = Some(Pending::OpenName);
+        }
+    }
+
+    /// Starts NEW or OPEN, first asking about unsaved changes.
+    pub(crate) fn begin_replace(&mut self, then: Then) {
+        if self.is_modified() {
+            let name = self
+                .file
+                .name
+                .clone()
+                .unwrap_or_else(|| "Drawing1".to_string());
+            self.prompt = format!("Save changes to {name}? [Yes/No/Cancel] <Yes>:");
+            self.pending = Some(Pending::ConfirmSave(then));
+        } else {
+            self.finish_replace(then);
+        }
+    }
+
+    fn finish_replace(&mut self, then: Then) {
+        match then {
+            Then::New => self.new_drawing(),
+            Then::Open => self.start_open(),
+        }
+    }
+
+    /// The file commands. Returns true when `name` was one.
+    pub(crate) fn run_file_command(&mut self, name: &str) -> bool {
+        match name {
+            "NEW" => self.begin_replace(Then::New),
+            "OPEN" => self.begin_replace(Then::Open),
+            "QSAVE" | "SAVE" => self.quick_save(),
+            "SAVEAS" => self.start_save_as(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Handles a line typed for a file prompt.
+    pub(crate) fn file_input(&mut self, p: Pending, text: &str) {
+        self.prompt.clear();
+        let text = text.trim();
+        match p {
+            Pending::SaveAs => {
+                let name = if text.is_empty() {
+                    self.file
+                        .name
+                        .clone()
+                        .unwrap_or_else(|| "Drawing1.dxf".to_string())
+                } else {
+                    text.to_string()
+                };
+                self.write_named(&name);
+            }
+            Pending::OpenName => {
+                if text.is_empty() {
+                    return;
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                match std::fs::read(text.trim_matches('"')) {
+                    Ok(bytes) => self.open_bytes(text.trim_matches('"'), &bytes),
+                    Err(e) => self.log.push(format!("Cannot open {text}: {e}")),
+                }
+            }
+            Pending::ConfirmSave(then) => match text.to_ascii_uppercase().as_str() {
+                "" | "Y" | "YES" => {
+                    if self.file.name.is_some() {
+                        self.quick_save();
+                        self.finish_replace(then);
+                    } else {
+                        self.log
+                            .push("Name the drawing, then run the command again.".to_string());
+                        self.start_save_as();
+                    }
+                }
+                "N" | "NO" => self.finish_replace(then),
+                _ => self.log.push("Cancelled.".to_string()),
+            },
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir() -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("mcad-file-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        d
+    }
+
+    fn count(app: &App) -> usize {
+        app.document().map_or(0, |d| d.db.objects().count())
+    }
+
+    #[test]
+    fn save_then_open_round_trips_the_drawing() {
+        let path = dir().join("room.dxf");
+        let path = path.to_string_lossy().to_string();
+        let mut app = App::new();
+        app.load_sample_drawing();
+        let before = count(&app);
+        assert!(app.is_modified());
+        app.submit("SAVEAS");
+        app.submit(&path);
+        assert!(!app.is_modified());
+        assert_eq!(app.file_name(), Some("room.dxf"));
+
+        let mut other = App::new();
+        other.submit("OPEN");
+        other.submit(&path);
+        assert_eq!(count(&other), before);
+        assert!(!other.is_modified());
+        assert_eq!(other.shell.acad.docs[1], "room");
+    }
+
+    #[test]
+    fn layers_survive_a_round_trip() {
+        let mut app = App::new();
+        app.submit("LAYER");
+        let layers = |a: &App| {
+            a.document()
+                .map(|d| {
+                    d.db.objects()
+                        .filter(|o| matches!(o.kind, mcad_db::ObjectKind::TableRecord { .. }))
+                        .count()
+                })
+                .unwrap_or(0)
+        };
+        app.submit("");
+        app.load_sample_drawing();
+        let bytes = app.save_bytes().expect("bytes");
+        let mut other = App::new();
+        other.open_bytes("x.dxf", &bytes);
+        assert_eq!(layers(&other), layers(&app));
+        assert_eq!(count(&other), count(&app));
+    }
+
+    #[test]
+    fn new_asks_about_unsaved_changes() {
+        let mut app = App::new();
+        app.load_sample_drawing();
+        app.submit("NEW");
+        assert!(app.prompt.contains("Save changes"));
+        app.submit("N");
+        assert_eq!(count(&app), 0);
+        assert!(!app.is_modified());
+    }
+
+    #[test]
+    fn cancel_keeps_the_drawing() {
+        let mut app = App::new();
+        app.load_sample_drawing();
+        let n = count(&app);
+        app.submit("NEW");
+        app.submit("C");
+        assert_eq!(count(&app), n);
+    }
+
+    #[test]
+    fn unsaved_tab_shows_a_star() {
+        let mut app = App::new();
+        app.load_sample_drawing();
+        app.submit("NEW");
+        app.submit("N");
+        app.submit("LINE");
+        app.submit("0,0");
+        app.submit("5,0");
+        app.submit("");
+        assert!(app.shell.acad.docs[1].ends_with('*'));
+    }
+
+    #[test]
+    fn garbage_is_reported_not_opened() {
+        let mut app = App::new();
+        app.load_sample_drawing();
+        let n = count(&app);
+        app.open_bytes("bad.dxf", b"this is not dxf");
+        assert_eq!(count(&app), n);
+        assert!(app.log.last().is_some_and(|l| l.contains("Cannot open")));
+    }
+
+    #[test]
+    fn binary_dxf_opens() {
+        let mut app = App::new();
+        app.load_sample_drawing();
+        let bin = mcad_dxf::writer::write_binary(&app.document().expect("doc").db);
+        let mut other = App::new();
+        other.open_bytes("b.dxf", &bin);
+        assert_eq!(count(&other), count(&app));
+    }
+}

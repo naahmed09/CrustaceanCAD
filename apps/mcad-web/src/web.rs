@@ -10,11 +10,15 @@ use std::rc::Rc;
 
 use egui::{Event, Key, Modifiers, Pos2, RawInput, Rect, Vec2, ViewportId};
 use mcad_app::App;
+use mcad_app::file::FileRequest;
 use mcad_render::Renderer;
 use mcad_ui::shell::{ShellApp, install_fonts};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
-use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent, WheelEvent, Window};
+use web_sys::{
+    HtmlAnchorElement, HtmlCanvasElement, HtmlInputElement, KeyboardEvent, MouseEvent, WheelEvent,
+    Window,
+};
 
 /// The clear colour under the egui frame. Matches the shell background.
 const CLEAR: wgpu::Color = wgpu::Color {
@@ -398,12 +402,65 @@ fn start_loop(host: Rc<RefCell<Host>>, window: Window) -> Result<(), JsValue> {
     let frame_window = window.clone();
     let closure = Closure::<dyn FnMut()>::new(move || {
         host.borrow_mut().frame();
+        let request = host.borrow_mut().app.take_file_request();
+        if let Some(request) = request {
+            if let Err(e) = handle_file_request(&host, request) {
+                web_sys::console::warn_1(&e);
+            }
+        }
         if let Some(cb) = next.borrow().as_ref() {
             let _ = frame_window.request_animation_frame(cb.as_ref().unchecked_ref());
         }
     });
     window.request_animation_frame(closure.as_ref().unchecked_ref())?;
     *slot.borrow_mut() = Some(closure);
+    Ok(())
+}
+
+/// Carries out what the application asked of the browser: a file picker, or a download.
+fn handle_file_request(host: &Rc<RefCell<Host>>, request: FileRequest) -> Result<(), JsValue> {
+    let document = web_sys::window()
+        .and_then(|w| w.document())
+        .ok_or_else(|| JsValue::from_str("no document"))?;
+    match request {
+        FileRequest::Open => {
+            let input: HtmlInputElement = document.create_element("input")?.dyn_into()?;
+            input.set_type("file");
+            input.set_accept(".dxf,text/plain");
+            let host = host.clone();
+            let picked = input.clone();
+            let on_change = Closure::once_into_js(move || {
+                let Some(file) = picked.files().and_then(|f| f.get(0)) else {
+                    return;
+                };
+                wasm_bindgen_futures::spawn_local(async move {
+                    let name = file.name();
+                    match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
+                        Ok(buf) => {
+                            let bytes = js_sys::Uint8Array::new(&buf).to_vec();
+                            host.borrow_mut().app.open_bytes(&name, &bytes);
+                        }
+                        Err(e) => web_sys::console::warn_1(&e),
+                    }
+                });
+            });
+            input.set_onchange(Some(on_change.unchecked_ref()));
+            input.click();
+        }
+        FileRequest::Download { name, bytes } => {
+            let array = js_sys::Uint8Array::from(bytes.as_slice());
+            let parts = js_sys::Array::of1(&array);
+            let options = web_sys::BlobPropertyBag::new();
+            options.set_type("application/dxf");
+            let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options)?;
+            let url = web_sys::Url::create_object_url_with_blob(&blob)?;
+            let link: HtmlAnchorElement = document.create_element("a")?.dyn_into()?;
+            link.set_href(&url);
+            link.set_download(&name);
+            link.click();
+            web_sys::Url::revoke_object_url(&url)?;
+        }
+    }
     Ok(())
 }
 
