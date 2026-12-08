@@ -2,14 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RustCad</title>
-  <style>html,body{margin:0;height:100%;background:#17191f}canvas{width:100vw;height:100vh;display:block}</style>
+  <style>
+    html,body{margin:0;height:100%;overflow:hidden;background:#17191f}
+    canvas{width:100vw;height:100vh;display:block;touch-action:none;outline:none}
+    #mcad-error{color:#f88;font:14px monospace;white-space:pre-wrap;padding:12px}
+  </style>
 </head>
 <body>
-  <canvas id="mcad-canvas"></canvas>
+  <canvas id="mcad-canvas" tabindex="0"></canvas>
   <script type="module">
     import init from "./pkg/mcad_web.js";
-    init();
+    // A start-up failure is shown on the page, not only in the console.
+    init().catch((e) => {
+      const p = document.createElement("pre");
+      p.id = "mcad-error";
+      p.textContent = "RustCad could not start: " + String(e);
+      document.body.appendChild(p);
+    });
   </script>
 </body>
 </html>

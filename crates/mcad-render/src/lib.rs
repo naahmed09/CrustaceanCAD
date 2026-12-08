@@ -171,6 +171,31 @@ impl<'w> Renderer<'w> {
         })
     }
 
+    /// The device, for a layer drawn on top of the frame (the shell UI on the web).
+    pub fn device(&self) -> &wgpu::Device {
+        &self.device
+    }
+
+    /// The queue that goes with [`Renderer::device`].
+    pub fn queue(&self) -> &wgpu::Queue {
+        &self.queue
+    }
+
+    /// The colour format of the surface, so a layer drawn on top can match it.
+    pub fn surface_format(&self) -> wgpu::TextureFormat {
+        self.config.format
+    }
+
+    /// Acquires the next surface frame. The caller draws into it, then calls `present` on it.
+    ///
+    /// # Errors
+    /// [`RenderError::Frame`] when the surface is outdated or lost. Resizing reconfigures it.
+    pub fn acquire_frame(&self) -> Result<wgpu::SurfaceTexture, RenderError> {
+        self.surface
+            .get_current_texture()
+            .map_err(|e| RenderError::Frame(e.to_string()))
+    }
+
     /// Resizes the surface. Zero sizes (minimised windows) are ignored.
     pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
