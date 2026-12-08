@@ -18,3 +18,7 @@ ADR-0019 gives a solver that works on a `Sketch`. Constraints must live in the d
 ## Commands
 
 GCCOINCIDENT (two points, or a point and an object to lie on), GCCOLLINEAR, GCPARALLEL, GCPERPENDICULAR, GCHORIZONTAL, GCVERTICAL, GCTANGENT, GCEQUAL, GCFIXED, GCCONCENTRIC, GCSYMMETRIC, GCSMOOTH, DCLINEAR, DCHORIZONTAL, DCVERTICAL, DCALIGNED, DCRADIUS, DCDIAMETER, DCANGULAR, AUTOCONSTRAIN, DELCONSTRAINT (alias DELCON) and PARAMETERS.
+
+## On the canvas
+
+`constraints::overlay` turns the records into bars (the geometric constraints on one object or point, drawn as short tags next to it) and dimension labels (`d1 = 25`, or `d2 = w * 2 = 40`). The viewport draws them over the geometry unless SHOWCONSTRAINTS is off. The PARAMETERS command opens the Parameters Manager window, where each expression is edited in place; `-PARAMETERS` keeps the command-line form. Before each frame the viewport tells the constraint commands how far a click may be from an object and still pick it, so picking works at any zoom.

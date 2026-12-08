@@ -800,6 +800,12 @@ impl App {
             }
         }
 
+        // Constraint bars and dimension labels.
+        if emb.is_none() {
+            self.sync_pick_aperture();
+            self.draw_constraints(&painter, center, hover);
+        }
+
         // Ghost of the objects as the running edit would leave them.
         if let Some(xf) = self.modify_preview(self.shell.cad.cursor) {
             let ghost = Stroke::new(1.2_f32, Color32::from_rgb(130, 200, 255));

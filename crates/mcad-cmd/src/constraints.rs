@@ -665,3 +665,167 @@ pub fn refresh(doc: &mut Document) -> bool {
     }
     commit(doc, &m).unwrap_or(false)
 }
+
+// ---- what to show on the canvas ----------------------------------------------------------------
+
+/// One small tag of a constraint bar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Badge {
+    /// Short text drawn in the tag.
+    pub text: String,
+    /// A longer description, for a hover.
+    pub tip: String,
+}
+
+/// A constraint bar: the geometric constraints on one object or point, shown together.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bar {
+    /// Where the bar is anchored, in drawing units.
+    pub at: Point2,
+    /// The tags, in the order the constraints were made.
+    pub badges: Vec<Badge>,
+}
+
+/// A dimensional constraint, drawn as a label between the things it measures.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DimLabel {
+    /// Start of the measured span.
+    pub from: Point2,
+    /// End of the measured span.
+    pub to: Point2,
+    /// The label, such as `d1 = 25` or `d2 = w * 2 = 40`.
+    pub text: String,
+}
+
+/// What the canvas shows for the constraints of a drawing.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Overlay {
+    /// Constraint bars.
+    pub bars: Vec<Bar>,
+    /// Dimension labels.
+    pub dims: Vec<DimLabel>,
+}
+
+fn badge_of(c: &Constraint) -> (&'static str, &'static str) {
+    use Constraint as C;
+    match c {
+        C::Coincident(..) => ("C", "Coincident"),
+        C::PointOnCurve(..) => ("C", "Coincident (point on object)"),
+        C::Collinear(..) => ("Co", "Collinear"),
+        C::Parallel(..) => ("//", "Parallel"),
+        C::Perpendicular(..) => ("|_", "Perpendicular"),
+        C::Horizontal(_) | C::HorizontalPoints(..) => ("H", "Horizontal"),
+        C::Vertical(_) | C::VerticalPoints(..) => ("V", "Vertical"),
+        C::Equal(..) => ("=", "Equal"),
+        C::Fixed { .. } | C::FixedRadius { .. } => ("Fx", "Fixed"),
+        C::Concentric(..) => ("Cn", "Concentric"),
+        C::Tangent { .. } => ("T", "Tangent"),
+        C::Symmetric(..) => ("Sy", "Symmetric"),
+        C::Smooth { .. } => ("Sm", "Smooth"),
+        _ => ("", ""),
+    }
+}
+
+fn anchor_of(m: &Model, it: Item) -> Option<Point2> {
+    use mcad_constraint::Geom;
+    let at = |x: (f64, f64)| Point2::new(x.0, x.1);
+    match it {
+        Item::Point(p) => m.sketch.point(p).map(at),
+        Item::Geom(g) => match m.sketch.geom(g)? {
+            Geom::Point(p) => m.sketch.point(p).map(at),
+            Geom::Line { a, b } => {
+                let (p, q) = (m.sketch.point(a)?, m.sketch.point(b)?);
+                Some(Point2::new((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0))
+            }
+            Geom::Circle { center, .. } => {
+                let (c, r) = (m.sketch.point(center)?, m.sketch.radius(g)?);
+                let k = std::f64::consts::FRAC_1_SQRT_2;
+                Some(Point2::new(c.0 + r * k, c.1 + r * k))
+            }
+            Geom::Arc { center, start, end } => {
+                let c = m.sketch.point(center)?;
+                let (s, e) = (m.sketch.point(start)?, m.sketch.point(end)?);
+                let r = m.sketch.radius(g)?;
+                let a0 = (s.1 - c.1).atan2(s.0 - c.0);
+                let mut a1 = (e.1 - c.1).atan2(e.0 - c.0);
+                while a1 <= a0 {
+                    a1 += std::f64::consts::TAU;
+                }
+                let mid = (a0 + a1) / 2.0;
+                Some(Point2::new(c.0 + r * mid.cos(), c.1 + r * mid.sin()))
+            }
+        },
+    }
+}
+
+/// The constraint bars and dimension labels for a drawing.
+#[must_use]
+pub fn overlay(db: &Database) -> Overlay {
+    let mut out = Overlay::default();
+    if !has_records(db) {
+        return out;
+    }
+    let m = load(db, &[]);
+    let values = m.sketch.parameter_values().unwrap_or_default();
+    let value_of = |n: &str| {
+        values
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(n))
+            .map(|(_, v)| *v)
+    };
+    // Bars are grouped by where they anchor, so several constraints on one line share a bar.
+    let mut groups: Vec<(Point2, Vec<Badge>)> = Vec::new();
+    for c in m.sketch.constraints() {
+        if let Some(d) = c.dim() {
+            let items = c.items();
+            let pts: Vec<Point2> = items.iter().filter_map(|it| anchor_of(&m, *it)).collect();
+            let (from, to) = match (c, pts.as_slice()) {
+                (Constraint::Radius(g, _) | Constraint::Diameter(g, _), _) => {
+                    let ctr = m.sketch.center(*g).map(|x| Point2::new(x.0, x.1));
+                    (ctr, pts.first().copied())
+                }
+                (_, [a, b, ..]) => (Some(*a), Some(*b)),
+                (_, [a]) => (Some(*a), Some(*a)),
+                _ => (None, None),
+            };
+            let (Some(from), Some(to)) = (from, to) else {
+                continue;
+            };
+            let v = value_of(&d.name).unwrap_or(d.value);
+            let prefix = match c {
+                Constraint::Radius(..) => "R",
+                Constraint::Diameter(..) => "D",
+                _ => "",
+            };
+            let text = match &d.expr {
+                Some(e) => format!("{} = {e} = {prefix}{v:.4}", d.name),
+                None => format!("{} = {prefix}{v:.4}", d.name),
+            };
+            out.dims.push(DimLabel { from, to, text });
+            continue;
+        }
+        let (text, tip) = badge_of(c);
+        let Some(first) = c.items().first().copied() else {
+            continue;
+        };
+        let Some(at) = anchor_of(&m, first) else {
+            continue;
+        };
+        let badge = Badge {
+            text: text.to_string(),
+            tip: tip.to_string(),
+        };
+        match groups
+            .iter_mut()
+            .find(|(p, _)| (p.x - at.x).abs() < 1e-9 && (p.y - at.y).abs() < 1e-9)
+        {
+            Some((_, list)) => list.push(badge),
+            None => groups.push((at, vec![badge])),
+        }
+    }
+    out.bars = groups
+        .into_iter()
+        .map(|(at, badges)| Bar { at, badges })
+        .collect();
+    out
+}

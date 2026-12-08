@@ -1101,4 +1101,5 @@ PEDIT works on polylines, and turns a line or arc into one when asked: Close or 
 ## Parametric constraints (2026-12-08)
 - [x] `mcad-constraint`: sketch model, 17 constraint kinds (coincident, point on curve, collinear, parallel, perpendicular, horizontal, vertical, equal, fixed, concentric, tangent, symmetric, smooth, and distance, radius, diameter, angle dimensions), expression parameters, Levenberg-Marquardt solver, degrees of freedom, AUTOCONSTRAIN search. ADR-0019. 22 tests.
 - [x] Constraints stored in the drawing as XRECORDs and solved after every edit (ADR-0020). Commands GC*, DC*, AUTOCONSTRAIN, DELCONSTRAINT, PARAMETERS on the command line; ribbon buttons wired.
-- [ ] Constraint bars on the canvas and the Parameters Manager palette.
+- [x] Constraint bars (tags such as H, //, T next to the constrained objects, with hover text) and dimension labels on the canvas; SHOWCONSTRAINTS, HIDECONSTRAINTS, CONSTRAINTBAR. The Parameters Manager window (PARAMETERS) edits parameters and dimension expressions. `-PARAMETERS` is the command-line form. **Not yet seen on a real display**: covered by headless frame tests only.
+- [ ] Constraint icons for the ribbon buttons (they show a letter tile or a stand-in icon for now). Dragging a constrained object with live solving. Polylines, ellipses and splines.

@@ -27,6 +27,7 @@ use mcad_ui::ribbon::drafting_ribbon;
 use mcad_ui::shell::{self, ConflictAction, ShellState};
 
 mod clip;
+mod cons_ui;
 mod edit;
 mod edit2;
 pub mod file;
@@ -107,6 +108,8 @@ pub struct App {
     /// QUIT was confirmed: the window closes on the next frame.
     quit: bool,
     styled: bool,
+    /// Constraint bars and the Parameters Manager.
+    cons: cons_ui::ConsUi,
     /// Radius FILLET uses.
     fillet_radius: f64,
     fillet_radius_pending: bool,
@@ -211,6 +214,7 @@ impl App {
             right_click_enter: false,
             quit: false,
             styled: false,
+            cons: cons_ui::ConsUi::default(),
             fillet_radius: 0.0,
             fillet_radius_pending: false,
             chamfer_d: (0.0, 0.0),
@@ -420,7 +424,7 @@ impl App {
             .iter()
             .find(|(a, _)| *a == up)
             .map_or(up.clone(), |(_, t)| (*t).to_string());
-        if self.run_layer_command(&resolved) {
+        if self.run_layer_command(&resolved) || self.run_constraint_ui_command(&resolved) {
             return true;
         }
         match resolved.as_str() {
@@ -1142,6 +1146,7 @@ impl mcad_ui::shell::ShellApp for App {
             shell::draw_palettes(ctx, &mut self.shell);
         }
         mcad_ui::layers_ui::draw(ctx, &mut self.shell);
+        self.parameters_window(ctx);
         self.apply_ui_edits();
 
         let mut clicked: Option<[f64; 2]> = None;
