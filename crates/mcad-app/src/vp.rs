@@ -796,7 +796,11 @@ impl App {
         }
         if let Some(cur) = cursor {
             let w = to_world(&view, center, cur);
-            for g in self.edit_preview(w) {
+            for g in self
+                .edit_preview(w)
+                .into_iter()
+                .chain(self.edit2_preview(w))
+            {
                 draw_entity(&painter, &view, center, &g, preview, false);
             }
         }
