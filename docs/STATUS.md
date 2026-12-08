@@ -1065,3 +1065,11 @@ Limits, stated plainly:
 - The wasm-bindgen browser test (`apps/mcad-web/tests/web.rs`, `draws_the_shell_in_the_browser`) was not run here: the local ChromeDriver (147) does not match Chrome 158, so `wasm-pack test` could not start a session. CI's browser job runs it on its own Chrome.
 - The GPU path could not be checked on real hardware. WebGPU is absent in this sandbox, so the shell ran on WebGL2.
 - Not verified: Safari and Firefox, and the 60 fps target.
+
+## Drafting workspace (shell rebuild)
+
+The shell now follows the layout and behaviour of long-standing 2D drafting programs, so people used to them find things where they expect them. Logos, icons and wording are our own.
+
+Done: title bar with application menu and quick access toolbar, optional classic menu bar, eleven ribbon tabs with the standard panel names (Home is complete; the others have their panels and buttons), panels collapse to one button in a narrow window, drawing tabs with a Start tab, Model and layout tabs, status bar toggles (grid, snap, dynamic input, ortho, polar, isometric, osnap tracking, osnap, lineweight, transparency, selection cycling), docked command line with type-anywhere focus, Space as Enter, function keys F3 and F7 to F12, standard short command names, cross-hair with pick box, window and crossing selection, grips (cold, hover, hot), object snap markers (endpoint, midpoint, center, quadrant), ortho and polar, rubber band, dynamic input prompt, UCS icon, view cube, navigation bar, right-click as Enter or shortcut menu, wheel zoom about the cursor, middle-drag pan, ZOOM, PAN, ERASE.
+
+Not done, and said so in the command line when used: most Modify and Annotate commands (MOVE, COPY, TRIM, and others) have buttons and short names but no command behind them; open, save and plot need file access; 3D navigation; real layouts with viewports (the layout tab shows the drawing on a sheet); multiple open drawings. The live browser build could not be exercised in the build sandbox (no GPU adapter), so the screenshots in `docs/screenshots` come from the software rasteriser.

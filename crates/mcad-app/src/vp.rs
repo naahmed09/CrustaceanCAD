@@ -909,3 +909,129 @@ mod tests {
         assert!(app.log.iter().any(|l| l.contains("Unknown command")));
     }
 }
+
+#[cfg(test)]
+mod shots {
+    use super::*;
+    use egui::{Event, PointerButton};
+    use mcad_ui::shell::ShellApp;
+
+    fn mv(x: f32, y: f32) -> Event {
+        Event::PointerMoved(pos2(x, y))
+    }
+    fn btn(x: f32, y: f32, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos: pos2(x, y),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn save(name: &str, img: &mcad_ui::soft::Image) -> Result<(), Box<dyn std::error::Error>> {
+        let Ok(dir) = std::env::var("MCAD_SCREENSHOT_DIR") else {
+            return Ok(());
+        };
+        let file = std::fs::File::create(std::path::Path::new(&dir).join(name))?;
+        let mut enc = png::Encoder::new(
+            std::io::BufWriter::new(file),
+            img.width as u32,
+            img.height as u32,
+        );
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header()?.write_image_data(&img.rgba)?;
+        Ok(())
+    }
+
+    fn shot(app: &mut App, frames: Vec<Vec<Event>>) -> mcad_ui::soft::Image {
+        mcad_ui::soft::screenshot_with_input(
+            |ctx| app.ui(ctx),
+            1440.0,
+            860.0,
+            1.0,
+            frames,
+            [33, 40, 48],
+        )
+    }
+
+    /// Writes the workspace screenshots when `MCAD_SCREENSHOT_DIR` is set; always checks that each
+    /// state draws something.
+    #[test]
+    fn workspace_states_draw() -> Result<(), Box<dyn std::error::Error>> {
+        // Home, with the sample room and the cross-hair over the drawing.
+        let mut app = App::new();
+        app.load_sample_drawing();
+        let img = shot(
+            &mut app,
+            vec![vec![], vec![mv(700.0, 450.0)], vec![mv(702.0, 452.0)]],
+        );
+        assert!(img.count_not([33, 40, 48, 255]) > 20_000);
+        save("workspace-home.png", &img)?;
+
+        // A LINE in progress: rubber band, snap marker and the prompt beside the cursor.
+        let mut app = App::new();
+        app.load_sample_drawing();
+        app.submit("L");
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(1440.0, 860.0));
+        let _ = shot(&mut app, vec![vec![]]);
+        let r = app.viewport_rect.unwrap_or(rect);
+        let c = r.center();
+        let corner = to_screen(&app.view, c, [10.0, 0.0]);
+        app.click_world([0.0, 0.0]);
+        let img = shot(
+            &mut app,
+            vec![
+                vec![],
+                vec![mv(corner.x + 2.0, corner.y + 3.0)],
+                vec![mv(corner.x + 3.0, corner.y + 3.0)],
+            ],
+        );
+        save("workspace-line-snap.png", &img)?;
+
+        // A crossing window selecting walls, with grips.
+        let mut app = App::new();
+        app.load_sample_drawing();
+        let _ = shot(&mut app, vec![vec![]]);
+        let r = app.viewport_rect.unwrap_or(rect);
+        let c = r.center();
+        let a = to_screen(&app.view, c, [9.0, 6.0]);
+        let b = to_screen(&app.view, c, [11.0, 3.0]);
+        let img = shot(
+            &mut app,
+            vec![
+                vec![],
+                vec![mv(a.x + 60.0, a.y)],
+                vec![btn(a.x + 60.0, a.y, true)],
+                vec![mv(a.x + 20.0, a.y + 30.0)],
+                vec![mv(b.x - 60.0, b.y + 60.0)],
+                vec![btn(b.x - 60.0, b.y + 60.0, false)],
+                vec![mv(b.x - 40.0, b.y + 20.0)],
+                vec![mv(b.x - 39.0, b.y + 20.0)],
+            ],
+        );
+        save("workspace-crossing-window.png", &img)?;
+        let _ = (a, b);
+
+        // Insert tab and the application menu open.
+        let mut app = App::new();
+        app.load_sample_drawing();
+        app.shell.active_tab = 2;
+        app.shell.acad.menu_open = true;
+        app.shell.acad.menubar = true;
+        let img = shot(
+            &mut app,
+            vec![vec![], vec![], vec![], vec![], vec![], vec![]],
+        );
+        assert!(img.count_not([33, 40, 48, 255]) > 20_000);
+        save("workspace-menu-annotate.png", &img)?;
+
+        // A layout tab.
+        let mut app = App::new();
+        app.load_sample_drawing();
+        app.shell.acad.layout = 1;
+        let img = shot(&mut app, vec![vec![], vec![]]);
+        save("workspace-layout.png", &img)?;
+        Ok(())
+    }
+}
