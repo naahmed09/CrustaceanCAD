@@ -15,6 +15,7 @@ members = [
     "crates/mcad-lisp",
     "crates/mcad-plot",
     "crates/mcad-ui",
+    "crates/mcad-app",
     "crates/mcad-platform",
     "crates/mcad-plugin",
     "crates/mcad-brep",

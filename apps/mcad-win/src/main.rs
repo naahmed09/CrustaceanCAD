@@ -1,12 +1,8 @@
-//! mcad-win: native app shell. Phase 0 opens an empty window; `--smoke` draws one frame and exits.
+//! mcad-win: native app shell. Opens the RustCad desktop shell; `--smoke` draws one frame and exits.
 
 fn main() -> std::process::ExitCode {
     let smoke = std::env::args().any(|a| a == "--smoke");
-    let options = mcad_ui::WindowOptions {
-        title: "RustCad".into(),
-        smoke,
-    };
-    match mcad_ui::run_empty_window(options) {
+    match mcad_app::run(smoke) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("mcad-win: {e}");

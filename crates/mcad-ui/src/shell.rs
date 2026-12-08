@@ -22,6 +22,13 @@ pub enum ConflictAction {
     Dismiss(usize),
 }
 
+/// What an application provides to a host: one function that draws a frame. Hosts (the native
+/// window, or a browser test) call it once per frame with an egui context.
+pub trait ShellApp {
+    /// Draws one frame into `ctx`. Clicks and typing are handled here, through egui's responses.
+    fn ui(&mut self, ctx: &egui::Context);
+}
+
 /// Everything the shell shows, and what the user has asked for since the host last took it.
 #[derive(Debug, Default)]
 pub struct ShellState {

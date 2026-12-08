@@ -10,4 +10,5 @@ publish = false
 workspace = true
 
 [dependencies]
+mcad-app = { path = "../../crates/mcad-app" }
 mcad-ui = { path = "../../crates/mcad-ui" }

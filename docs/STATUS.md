@@ -892,3 +892,20 @@ Item 6 (mcad-ui on wasm32) has not started. `winit` is not wasm-ready in the cur
 - Nothing has run on a web page. There is no browser test for the empty window, so the wasm path is checked for compiling only. The `Web canvas browser test` job tests `mcad-web`, not mcad-ui.
 - `run_empty_window` on the web returns before the window is up. A caller cannot see the outcome of the asynchronous renderer setup except through the next redraw.
 - The egui shell is not on wasm32 yet. It compiles as part of the crate, but no web host draws it.
+
+## Engineering item 5 native host, and item 6 browser test (P11.5, P11.6, partial, 2026-12-08)
+
+- **Native host.** `crates/mcad-ui/src/host.rs` opens a winit window, creates a wgpu surface, and paints egui with egui-wgpu 0.33 (MIT OR Apache-2.0). Input goes through egui-winit 0.33. `crates/mcad-app` holds the application: a command session with the drawing, `Collab` for sync, the shell state, the command line, and a 2D viewport drawn with egui's painter. The desktop shells `apps/mcad-mac` and `apps/mcad-win` open it. `--smoke` draws one frame and exits.
+- **Dependency bump.** wgpu moved from 26 to 27 in `mcad-render` and `mcad-web`, and egui moved from 0.32 to 0.33. No egui-wgpu release matches wgpu 26. The bump changed one surface call in `mcad-render`, and the renderer tests still pass.
+- **Wiring tests (headless, pass).** Typed commands reach the drawing. A clicked point goes to a waiting command. An armed palette tool runs its command at the click. `SYNCDEMO` simulates a second replica editing the same line, which produces one conflict; Keep and Dismiss act on it. Each change is published once.
+- **Software rasteriser** (`crates/mcad-ui/src/soft.rs`). Paints egui's tessellated meshes on the CPU. It is our own code with no new dependency. The shell screenshot test uses it and writes a PNG when `MCAD_SCREENSHOT_DIR` is set.
+- **Visual check, labelled.** The software render and a live capture of the GPU window under Xvfb (software GL, not a real display) both show the shell layout: ribbon, palettes, viewport with a line and a circle, sheet panel, command line and conflicts bar. Images: `/mnt/project-files/screenshots/shell-software-raster.png` and `shell-xvfb-live-window.png`. **The layout has been looked at by one reader, not by a person on a real display.**
+- **Browser test (item 6).** `apps/mcad-web/tests/shell.rs` runs the shell model, the drawing and the sync layer in headless Chrome and checks that a frame paints. It compiles for wasm32. **It has not been run here.** The local chromedriver is version 147 and Chrome is 158, so the session cannot start. Fetching a matching driver was blocked. CI's `Web canvas browser test` job will run it.
+
+**Not done or limited:**
+- **No font is bundled, so every label is blank.** egui's default fonts are OFL-1.1 and Ubuntu-font-1.0, which the allowlist does not include. Text will appear once a font is allowed or chosen. This is a licence decision for the user.
+- Only Line, Circle, Arc, Polyline and Point are drawn. Ellipses, splines, text and the rest are not. Zoom is by the wheel only. There is no pan, no selection and no grips.
+- The ribbon and palette layout module (`layout.rs`) is tested but not used by the shell, because egui does its own layout.
+- The native host has not run on macOS or Windows here. CI's empty-window smoke job on each platform will be the first check of the native host there.
+- The browser shell has no GPU canvas host, so the browser test uses the software rasteriser only.
+- Remote changes are undoable locally, as in item 5.
