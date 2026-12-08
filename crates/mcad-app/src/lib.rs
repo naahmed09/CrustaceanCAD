@@ -35,6 +35,7 @@ mod layers;
 mod modify;
 mod nav;
 mod paper;
+mod pedit;
 pub mod pick;
 mod plot;
 mod track;
@@ -440,7 +441,7 @@ impl App {
                     self.start_edit(kind);
                 }
             }
-            "CHAMFER" | "BREAK" | "JOIN" | "STRETCH" | "ARRAY" => {
+            "CHAMFER" | "BREAK" | "JOIN" | "STRETCH" | "ARRAY" | "PEDIT" => {
                 if let Some(kind) = edit2::Kind::from_name(&resolved) {
                     self.start_edit2(kind);
                 }
