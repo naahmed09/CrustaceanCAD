@@ -16,6 +16,7 @@
 
 use std::collections::BTreeMap;
 
+pub mod boolean;
 pub mod curved;
 pub mod primitives;
 pub mod topo;

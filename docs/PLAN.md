@@ -749,7 +749,7 @@ Suggestions only. Nothing here is acted on until you approve it.
 - [~] P10.0 Kernel spike and decision: partial (see docs/STATUS.md and ADR-0013)
 - [~] P10.1 B-rep data structure: partial (see docs/STATUS.md)
 - [x] P10.2 Primitives and sweeps: done, with limits, unvalidated against AutoCAD (see docs/STATUS.md)
-- [ ] P10.3 Booleans
+- [~] P10.3 Booleans: partial, planar bodies only (see docs/STATUS.md)
 - [ ] P10.4 Edge blends
 - [ ] P10.5 SAT read/write
 - [ ] P10.6 3D views and visual styles

@@ -484,7 +484,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - Exit 3 (one CPU-hour fuzz of the reader and parser): property tests exist, and the one-hour fuzz run is not done.
 - Exit 4 (a sample Rust plugin and a sample WASM plugin on desktop and web): the Rust sample exists; the WASM sample runs only on the test runtime, and the real runtimes are open questions.
 
-## Phase 10 – 3D: INCOMPLETE (P10.0 partial)
+## Phase 10 – 3D: INCOMPLETE (P10.0 partial, P10.3 partial)
 
 ### P10.0 Kernel spike and decision: **partial**. Decision in ADR-0013; spike in `mcad-brep` with tests:
 
@@ -534,4 +534,21 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 **Not checked:** self-intersecting polygons are not detected; a non-convex polygon extrudes to a valid body only if it does not cross itself. A self-intersecting revolve or sweep profile is not detected either.
 
 **Needs AutoCAD, unvalidated:** the EXTRUDE, WEDGE, curved, SWEEP and LOFT results against AutoCAD's own output are not compared, since no AutoCAD files are available.
+
+### P10.3 Booleans: **partial**. Implemented in `mcad-brep::boolean` for planar bodies, with tests:
+
+- `boolean(a, b, op)` with `Op::{Union, Intersect, Subtract}` on two closed, oriented `Body` values with planar faces. The result is a `Mesh`: a closed set of outward triangles, with `volume()` and `is_closed(tol)`. It is not yet a `Solid`.
+- Method: each face is ear-clipped into triangles. Every triangle is split by the planes of the other body's faces, so each fragment lies wholly inside, wholly outside, or in a face plane of the other body. Fragments are then kept by the usual rules. Coplanar fragments are told apart by the side of the other body they sit on (same or opposite outward normal). T-junctions left by the splits are repaired by splitting edges at the vertices on them, until none remain.
+- Tolerance: a scale-relative epsilon (1e-9 of the bounding diagonal). Point-in-solid uses three generic ray directions and takes the majority.
+- Tests: 11 tests (`tests/boolean.rs`). Overlapping boxes, a box inside a box (a cavity, which gives two shells), disjoint boxes, boxes touching on opposite faces, overlapping boxes with coplanar faces on the same side and on opposite sides, identical boxes, a non-convex L prism against a box (exercises ear clipping), and an oblique wedge against a box (checked by the volume identities). A property test over 256 random integer boxes on a small grid, where faces are often coplanar, checks closure, the analytic overlap, and inclusion-exclusion.
+- Refused: an open input body (it fails `Body::validate`). Inverted orientation is not tested.
+
+**Not done (P10.3 exit not met):**
+- Curved faces (cylinder, cone, sphere, torus) in booleans. Their intersection curves are not computed, and the inputs are refused or unsupported.
+- Rebuilding a boolean result as a `Solid` with shared edges and faces. Only the closed triangle set and its volume are checked.
+- Tangent and near-degenerate contacts below the tolerance, such as nearly coplanar faces that differ by about 1e-9. These are not tested.
+- Fuzz-style tests at larger scale, and any performance target. The method is O(faces × planes) with a linear scan for welding, so it is not meant for large models yet.
+- Input orientation is taken from `Body::validate`, which checks closure and orientation of the faces; inverted input is not tested.
+
+**Needs AutoCAD, unvalidated:** nothing here has been compared against AutoCAD's boolean results, since no AutoCAD files are available.
 
