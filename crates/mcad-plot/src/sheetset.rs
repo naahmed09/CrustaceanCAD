@@ -81,6 +81,28 @@ impl fmt::Display for SheetSetError {
 
 impl std::error::Error for SheetSetError {}
 
+/// Whether a sheet's drawing can be found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SheetStatus {
+    /// The sheet's drawing is among the available drawings.
+    Ready,
+    /// The sheet names a drawing that is not available.
+    MissingDrawing,
+}
+
+/// One row of a sheet set panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SheetRow {
+    /// The sheet number.
+    pub number: String,
+    /// The sheet title.
+    pub title: String,
+    /// The drawing the sheet shows.
+    pub drawing: String,
+    /// Whether the drawing is available.
+    pub status: SheetStatus,
+}
+
 /// A sheet set: the sheets, in order.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SheetSet {
@@ -210,6 +232,28 @@ impl SheetSet {
         out
     }
 
+    /// One row per sheet for a sheet set panel: the sheet's own fields, and whether its drawing
+    /// is among `available`.
+    #[must_use]
+    pub fn status_rows(&self, available: &[&str]) -> Vec<SheetRow> {
+        self.sheets
+            .iter()
+            .map(|s| {
+                let found = available.iter().any(|a| a.eq_ignore_ascii_case(&s.drawing));
+                SheetRow {
+                    number: s.number.clone(),
+                    title: s.title.clone(),
+                    drawing: s.drawing.clone(),
+                    status: if found {
+                        SheetStatus::Ready
+                    } else {
+                        SheetStatus::MissingDrawing
+                    },
+                }
+            })
+            .collect()
+    }
+
     /// The sheets as a publish list, in sheet order. Each sheet's name is its number and title,
     /// and its page setup is the one for its layout in `setups`.
     ///
@@ -290,5 +334,25 @@ impl SheetSet {
         self.sheets
             .iter()
             .position(|s| s.number.eq_ignore_ascii_case(number.trim()))
+    }
+}
+
+#[cfg(test)]
+mod status_row_tests {
+    use super::*;
+
+    #[test]
+    fn status_rows_mark_sheets_whose_drawing_is_missing() {
+        let mut set = SheetSet::new();
+        set.add("A-101", "Plan", "level1.dwg", "A1").ok();
+        set.add("A-102", "Section", "missing.dwg", "A1").ok();
+        let rows = set.status_rows(&["LEVEL1.DWG"]);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.first().map(|r| r.status), Some(SheetStatus::Ready));
+        assert_eq!(
+            rows.get(1).map(|r| r.status),
+            Some(SheetStatus::MissingDrawing)
+        );
+        assert_eq!(rows.get(1).map(|r| r.number.as_str()), Some("A-102"));
     }
 }

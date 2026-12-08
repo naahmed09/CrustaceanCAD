@@ -850,3 +850,22 @@ Requested after the Phase 11 audit: "do everything you can without my files". Th
 - Hidden-line flatten is a sampled test against triangles, so it is O(edges × samples × triangles). It is fine for small models, but not for large ones. It is also orthographic, from +z only, with no view transform.
 - The approximations are our own, and nothing is checked against AutoCAD or another CAD application's output.
 
+
+## Engineering item 5: ribbon, palette, sheet-set and conflict models, and sync wiring (P11.5 and P11.6, partial, 2026-12-08)
+
+- **Egui is not in the tree.** ADR-0007 chose egui for the shared UI layer, but `crates/mcad-ui/Cargo.toml` depends only on winit and mcad-render. Nothing in this item draws with egui or any other toolkit. Adding egui is a dependency and licence decision for the user, so it was not added here.
+- Ribbon and palette layout, hit testing (`crates/mcad-ui/src/layout.rs`): rectangles for tabs, panels, buttons and palette cells, computed from the model with our own metrics. A pointer position resolves to a tab, a button and its command (`RibbonLayout::command_at`), or to a palette tool (`palette_hit`). Tests cover overlap, clicks, tab switching, empty ribbons and palette wrapping. The text widths are estimates (characters times a fixed width), because no font stack is chosen.
+- Conflicts panel model (`crates/mcad-ui/src/conflicts.rs`): rows, selection, next and previous with clamping, and a status summary. The panel does not draw and does not call the collaboration layer. Its rows are plain text, so `mcad-ui` does not depend on `mcad-cmd`.
+- Sheet set status rows (`mcad-plot`, `SheetSet::status_rows`): each sheet with `Ready` or `MissingDrawing`, from the list of available drawings. Test: `status_rows_mark_sheets_whose_drawing_is_missing`.
+- Sync wiring (`crates/mcad-cmd/src/collab.rs`): `Collab` maps database handles to sync entity ids. `publish` turns local creates, changes and erases into ops, and does not echo a change that came from a remote replica. `apply` writes the synced state into the drawing as one undo step (`Document::history`), so UNDO can reverse a remote change. `conflict_rows` describes the conflicts, `keep_lost` makes the discarded change win and returns ops to send, and `dismiss` removes a row. Six tests cover publish, no echo, a remote entity appearing and being undoable, erase propagation, concurrent edits that converge with a conflict recorded, and keeping the lost change.
+
+**Not done or limited (item 5 exit not met):**
+- No window draws the ribbon, palettes, sheet set or conflicts panel. Rendering is **unviewed**: nothing has been drawn on a screen, and no screenshot exists.
+- No ribbon or palette is wired to a running app. The ribbon's drafting buttons name commands that exist, but no app shell calls `ribbon_layout` or `drop_tool` yet.
+- No sheet set manager UI. Only the status model exists.
+- The collaboration layer has no network transport. Two replicas are tested in one process, with ops passed by hand.
+- Only entities are shared. Layers, blocks, dimension styles and the drawing's header variables are not.
+- Remote changes are undoable locally. In a real multi-user session that may undo someone else's work, so per-user undo is needed before this is used with more than one person.
+- Conflict resolution is last-writer-wins with the discarded change kept for review. It is not a merge of the two edits.
+
+Item 6 (mcad-ui on wasm32) has not started. `winit` is not wasm-ready in the current `mcad-ui` dependency set, so it needs a plan before any code changes.

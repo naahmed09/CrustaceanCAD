@@ -15,6 +15,7 @@
 pub mod blockcmd;
 pub mod blockedit;
 pub mod clipedit;
+pub mod collab;
 pub mod customize;
 pub mod dbcmd;
 pub mod dimcmd;
