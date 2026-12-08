@@ -1037,7 +1037,7 @@ This list replaces the older consolidated list above for current work. Items are
 
 
 ## First real DWG sample (2026-12-08)
-- Supplied by the project owner: `tests/corpus/dwg/drawing-sample-ac1032.dwg` (34,617 bytes, SHA-256 `0093683f…c09381`). Header magic is **AC1032** (AutoCAD 2018 family). Producer build and redistribution rights are not confirmed, so the manifest says so.
+- Supplied by the project owner: `tests/corpus/dwg/drawing-sample-ac1032.dwg` (34,617 bytes, SHA-256 `0093683f…c09381`). Header magic is **AC1032** (AutoCAD 2018 family). Producer build not yet identified. The owner confirmed in the project thread that the file may be stored in this repository.
 - **What parses:** `sniff` identifies it as `dwg AC1032`, and `dwg-inspect sniff` exits 0. A unit test covers this against the corpus file. `corpus-runner validate` accepts the new entry, and the manifest now supports the `sha256` key that the schema lists (format checked, not yet verified against file contents).
 - **What does not parse:** nothing beyond the version code. `dwg-inspect dump` still returns "unsupported". The R2004-family container (P2.3, which covers AC1032), the section map, the object map, classes, header variables and objects are all unimplemented. The reader has no decoding code yet, so there was no reader bug to fix from this file.
 - **Phase 2 gates this sample does not close:**

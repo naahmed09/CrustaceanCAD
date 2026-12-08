@@ -21,15 +21,14 @@ expected = "opens"
 tags = ["seed", "line"]
 
 # Owner-supplied sample from the project owner (naahmed). Header magic AC1032
-# (AutoCAD 2018+ family). Producer build and redistribution rights are not
-# confirmed; see the PR description.
+# (AutoCAD 2018+ family). Producer build not yet identified.
 [[file]]
 path = "dwg/drawing-sample-ac1032.dwg"
 format = "dwg"
 version = "AC1032"
 producer = "unknown AutoCAD-family application (header AC1032); not yet identified"
 source = "supplied by the project owner in the project thread (2026-12-08)"
-license = "owner-supplied sample; redistribution rights to be confirmed by the owner"
+license = "owner-supplied sample; owner confirmed in the project thread (2026-12-08) that it may be stored in this repository"
 expected = "opens"
 sha256 = "0093683f556f193de92fbce68a287d4fe8a0f852b6340408aee570d322c09381"
 tags = ["dwg", "ac1032", "owner-sample"]
