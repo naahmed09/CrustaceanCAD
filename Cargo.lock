@@ -877,6 +877,7 @@ name = "mcad-cmd"
 version = "0.0.0"
 dependencies = [
  "mcad-db",
+ "mcad-dim",
  "mcad-geom",
  "mcad-index",
  "mcad-lisp",

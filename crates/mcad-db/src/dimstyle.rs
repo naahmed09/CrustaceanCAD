@@ -152,6 +152,251 @@ pub const DIM_VARS: &[DimVar] = &[
         kind: DimKind::Text,
         default: "",
     },
+    DimVar {
+        name: "DIMADEC",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMALT",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMALTD",
+        kind: DimKind::Int,
+        default: "2",
+    },
+    DimVar {
+        name: "DIMALTF",
+        kind: DimKind::Real,
+        default: "25.4",
+    },
+    DimVar {
+        name: "DIMALTRND",
+        kind: DimKind::Real,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMALTTD",
+        kind: DimKind::Int,
+        default: "2",
+    },
+    DimVar {
+        name: "DIMALTTZ",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMALTU",
+        kind: DimKind::Int,
+        default: "2",
+    },
+    DimVar {
+        name: "DIMALTZ",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMAPOST",
+        kind: DimKind::Text,
+        default: "",
+    },
+    DimVar {
+        name: "DIMARCSYM",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMATFIT",
+        kind: DimKind::Int,
+        default: "3",
+    },
+    DimVar {
+        name: "DIMAUNIT",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMAZIN",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMBLK1",
+        kind: DimKind::Text,
+        default: "",
+    },
+    DimVar {
+        name: "DIMBLK2",
+        kind: DimKind::Text,
+        default: "",
+    },
+    DimVar {
+        name: "DIMDLE",
+        kind: DimKind::Real,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMDLI",
+        kind: DimKind::Real,
+        default: "3.75",
+    },
+    DimVar {
+        name: "DIMDSEP",
+        kind: DimKind::Text,
+        default: ".",
+    },
+    DimVar {
+        name: "DIMFRAC",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMFXL",
+        kind: DimKind::Real,
+        default: "1",
+    },
+    DimVar {
+        name: "DIMFXLON",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMJOGANG",
+        kind: DimKind::Real,
+        default: "45",
+    },
+    DimVar {
+        name: "DIMLDRBLK",
+        kind: DimKind::Text,
+        default: "",
+    },
+    DimVar {
+        name: "DIMLIM",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMLUNIT",
+        kind: DimKind::Int,
+        default: "2",
+    },
+    DimVar {
+        name: "DIMLWD",
+        kind: DimKind::Int,
+        default: "-2",
+    },
+    DimVar {
+        name: "DIMLWE",
+        kind: DimKind::Int,
+        default: "-2",
+    },
+    DimVar {
+        name: "DIMPOST",
+        kind: DimKind::Text,
+        default: "",
+    },
+    DimVar {
+        name: "DIMRND",
+        kind: DimKind::Real,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMSAH",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMSD1",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMSD2",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMSE1",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMSE2",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMSOXD",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTDEC",
+        kind: DimKind::Int,
+        default: "4",
+    },
+    DimVar {
+        name: "DIMTFAC",
+        kind: DimKind::Real,
+        default: "1",
+    },
+    DimVar {
+        name: "DIMTIX",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTM",
+        kind: DimKind::Real,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTMOVE",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTOL",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTP",
+        kind: DimKind::Real,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTVP",
+        kind: DimKind::Real,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTFILL",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTFILLCLR",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTXTDIRECTION",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMTZIN",
+        kind: DimKind::Int,
+        default: "0",
+    },
+    DimVar {
+        name: "DIMUNIT",
+        kind: DimKind::Int,
+        default: "2",
+    },
 ];
 
 /// Looks up a modelled variable by name, ignoring case.

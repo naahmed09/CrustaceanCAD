@@ -810,3 +810,16 @@ Requested after the Phase 11 audit: "do everything you can without my files". Th
 - Spline fitting is interpolating cubic only. Control-point editing and the AutoCAD spline fit options are not done.
 - Nothing is checked against AutoCAD. The DXF ellipse, spline and polyline encodings follow the public DXF conventions as we read them. They need comparison with real files.
 
+## Engineering item 2: dimensions, leaders and current layer (P11.9, partial, 2026-12-08)
+
+- DIM variables: the model now holds 69 variables (was 20). The 49 added names and their defaults are ours, from the public DXF conventions as we know them. They are not checked against AutoCAD. A test checks the names are unique and each default parses (`crates/mcad-db/tests/dimvars.rs`, 3 tests).
+- Commands on the typed command line: DIMLINEAR, DIMALIGNED (points, then the dimension line location), DIMRADIUS and DIMDIAMETER (centre, then a point on the circle), and LEADER (points until Enter). Short aliases DLI, DAL, DRA and DDI. Each command uses the drawing's STANDARD style for arrow size, extension offsets, text gap, text height and precision. Tests: `crates/mcad-cmd/src/dimcmd.rs` (6 tests).
+- The current layer: `Document::current_layer` is used for every entity a draw or dimension command stores. CLAYER sets it, creating the layer record if needed. Entities no longer all land on layer 0.
+
+**Not done or limited:**
+- Dimensions are not associative. Moving a measured point does not regenerate the dimension. Chains (baseline and continue) are not on the command line.
+- Dimensions are stored as lines and text. The filled arrowhead is stored as its outline, and text loses its rotation. Neither is a model entity.
+- DIMSTYLE editing is not on the command line. The style is always STANDARD.
+- The DIM variables are not read from or written to DXF DIMSTYLE records.
+- Nothing is checked against AutoCAD. Dimension geometry and label formats follow the public conventions as we read them.
+

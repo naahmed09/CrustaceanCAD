@@ -40,7 +40,6 @@ struct Shared {
     drafter: Drafter,
     /// How many of the drafter's entities have been stored (or passed over with no drawing).
     flushed: usize,
-    layer: String,
 }
 
 /// Registers the draw commands, their aliases, UNDO and REDO on `session`.
@@ -48,7 +47,6 @@ pub fn install(session: &mut Session) {
     let shared = Rc::new(RefCell::new(Shared {
         drafter: Drafter::new(),
         flushed: 0,
-        layer: "0".to_string(),
     }));
     for name in DRAW_COMMANDS {
         let shared = Rc::clone(&shared);
@@ -71,9 +69,9 @@ pub fn install(session: &mut Session) {
                 .map(<[Entity]>::to_vec)
                 .unwrap_or_default();
             st.flushed = len;
-            let layer = st.layer.clone();
             if let Some(doc) = s.document_mut() {
                 if !fresh.is_empty() {
+                    let layer = doc.current_layer.clone();
                     if let Err(e) = add_entities(&mut doc.db, &mut doc.history, &fresh, &layer) {
                         return Outcome::Error(format!("could not store the entities: {e}"));
                     }
@@ -86,6 +84,7 @@ pub fn install(session: &mut Session) {
         session.alias(alias, target);
     }
     session.register("UNDO", undo_command);
+    crate::dimcmd::install(session);
     session.register("REDO", redo_command);
 }
 

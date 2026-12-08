@@ -28,8 +28,8 @@ Every row that is not `none` must name its tests in the Tests column. `tools/cor
 | Rays, xlines, points | Drawing model | round-trip | `crates/mcad-dxf/tests/new_entities.rs`, `crates/mcad-cmd/src/dbcmd.rs` tests | POINT, RAY and XLINE entities. Rays and xlines are unbounded, so box selection and clipping treat them approximately |
 | TEXT | Drawing model | round-trip | `crates/mcad-dxf/tests/roundtrip.rs` | Entity holds position and string only. No font or height is modelled |
 | MTEXT | Drawing model | none | `crates/mcad-text` tests | Inline-code parser and editor model only (P3.4, P6.5). No MTEXT entity |
-| Dimensions and DIMSTYLE | Drawing model | edit | `crates/mcad-dim` tests, `crates/mcad-db/src/dimstyle.rs` tests | Generation and 20 DIM variables in code. Not stored in drawings. Blocks unvalidated against AutoCAD |
-| Leaders and multileaders | Drawing model | edit | `crates/mcad-dim/src/leader.rs` tests | Generation only. Default sizes are ours |
+| Dimensions and DIMSTYLE | Drawing model | edit | `crates/mcad-dim` tests, `crates/mcad-db/src/dimstyle.rs` tests, `crates/mcad-db/tests/dimvars.rs`, `crates/mcad-cmd/src/dimcmd.rs` tests | DIMLINEAR, DIMALIGNED, DIMRADIUS and DIMDIAMETER on the command line, stored as lines and text on the current layer. 69 DIM variables, names and defaults unverified. Not associative. Not read from DXF DIMSTYLE records |
+| Leaders and multileaders | Drawing model | edit | `crates/mcad-dim/src/leader.rs` tests, `crates/mcad-cmd/src/dimcmd.rs` tests | LEADER on the command line, stored as lines. No multileader entity. Default sizes are ours |
 | Hatches (display) | Drawing model | edit | `crates/mcad-hatch` tests | Pattern parser and clipped generation. Not drawn in the viewer. Gradient is a marker only |
 | Hatches (creation, islands) | Drawing model | edit | `crates/mcad-hatch` tests | Island pairing in generation only. No hatch entity and no creation command |
 | Blocks and attributes | Drawing model | edit | `crates/mcad-db/src/blocks.rs` tests, `crates/mcad-cmd` blockcmd tests | Transform and MINSERT model. INSERT and ATTRIB are not read from files |
@@ -65,3 +65,4 @@ Every row that is not `none` must name its tests in the Tests column. `tools/cor
 | Plot pipeline and page setups | Plotting | edit | `crates/mcad-plot` tests | Paper table and fit rules follow public conventions. Not wired to the drawing's layouts |
 | Batch publish | Plotting | edit | `crates/mcad-plot/src/publish.rs` tests | Virtual folder only. No real folder output, no PUBLISH dialog |
 | System printing | Plotting | none | `crates/mcad-platform` (VirtualPrinter) | No edition implements `Printer`. Manual checklist not run |
+| Current layer (CLAYER) | Drawing model | edit | `crates/mcad-cmd/src/dimcmd.rs` tests | New entities take the current layer. CLAYER creates the layer if needed. Layer colours and states are not set on the command line |

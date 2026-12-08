@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 mcad-geom = { path = "../mcad-geom" }
+mcad-dim = { path = "../mcad-dim" }
 mcad-index = { path = "../mcad-index" }
 mcad-db = { path = "../mcad-db" }
 mcad-lisp = { path = "../mcad-lisp" }

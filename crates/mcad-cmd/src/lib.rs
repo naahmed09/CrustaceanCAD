@@ -16,6 +16,7 @@ pub mod blockcmd;
 pub mod clipedit;
 pub mod customize;
 pub mod dbcmd;
+pub mod dimcmd;
 pub mod draw;
 pub mod dynblock;
 pub mod geomods;
@@ -92,6 +93,10 @@ pub struct Document {
     pub db: mcad_db::Database,
     /// Undo and redo steps for `db`.
     pub history: mcad_db::txn::History,
+    /// The layer new entities go on (CLAYER).
+    pub current_layer: String,
+    /// The dimension styles of the drawing.
+    pub dim_styles: mcad_db::dimstyle::DimStyles,
 }
 
 /// The state a running command needs: the last command for repeat, and the transcript.
@@ -286,9 +291,13 @@ impl Session {
 
     /// Opens a drawing for the session. Commands that change geometry store it here.
     pub fn attach_document(&mut self, db: mcad_db::Database) {
+        let mut dim_styles = mcad_db::dimstyle::DimStyles::default();
+        dim_styles.insert(mcad_db::dimstyle::DimStyle::new("STANDARD"));
         self.doc = Some(Document {
             db,
             history: mcad_db::txn::History::default(),
+            current_layer: "0".to_string(),
+            dim_styles,
         });
     }
 
