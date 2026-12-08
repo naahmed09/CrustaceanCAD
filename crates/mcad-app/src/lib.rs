@@ -27,6 +27,7 @@ use mcad_ui::ribbon::drafting_ribbon;
 use mcad_ui::shell::{self, ConflictAction, ShellState};
 
 mod edit;
+mod edit2;
 pub mod file;
 mod layers;
 mod modify;
@@ -92,6 +93,8 @@ pub struct App {
     /// Radius FILLET uses.
     fillet_radius: f64,
     fillet_radius_pending: bool,
+    /// Distances CHAMFER uses.
+    chamfer_d: (f64, f64),
     file: file::FileState,
     /// Layer settings, and which entities have been seen.
     lay: layers::LayerState,
@@ -104,6 +107,7 @@ enum Pending {
     Erase,
     Modify(modify::Op),
     Edit(edit::Op),
+    Edit2(edit2::Op),
     Mode(&'static str),
     SaveAs,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -175,6 +179,7 @@ impl App {
             styled: false,
             fillet_radius: 0.0,
             fillet_radius_pending: false,
+            chamfer_d: (0.0, 0.0),
             file: file::FileState::default(),
             lay: layers::LayerState::default(),
         }
@@ -333,6 +338,7 @@ impl App {
                 }
                 Pending::Modify(op) => self.modify_input(op, text),
                 Pending::Edit(op) => self.edit_input(op, text),
+                Pending::Edit2(op) => self.edit2_input(op, text),
                 Pending::Layer(op) => self.layer_input(op, text),
                 Pending::Match(stage) => self.match_input(&stage, text),
                 Pending::Mode(name) => {
@@ -392,6 +398,11 @@ impl App {
             "OFFSET" | "TRIM" | "EXTEND" | "FILLET" => {
                 if let Some(kind) = edit::Kind::from_name(&resolved) {
                     self.start_edit(kind);
+                }
+            }
+            "CHAMFER" | "BREAK" | "JOIN" | "STRETCH" | "ARRAY" => {
+                if let Some(kind) = edit2::Kind::from_name(&resolved) {
+                    self.start_edit2(kind);
                 }
             }
             "EXPLODE" => self.explode_selection(),
@@ -506,6 +517,19 @@ impl App {
         } else if self.session.active_command().is_some() {
             self.submit(&format!("{x:.4},{y:.4}"));
             self.last_point = self.session.active_command().is_some().then_some(point);
+        } else if matches!(&self.pending, Some(Pending::Edit2(op)) if op.stage != edit2::Stage::Select)
+        {
+            if let Some(Pending::Edit2(op)) = self.pending.take() {
+                if op.selecting() {
+                    self.edit2_pick(op, point);
+                } else {
+                    self.pending = Some(Pending::Edit2(op));
+                    self.submit(&format!("{x:.4},{y:.4}"));
+                    if self.pending.is_some() {
+                        self.last_point = self.last_point.or(Some(point));
+                    }
+                }
+            }
         } else if matches!(
             self.pending,
             Some(Pending::Match(_))

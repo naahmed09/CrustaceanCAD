@@ -488,6 +488,7 @@ impl App {
         let selecting = match &self.pending {
             None | Some(super::Pending::Erase | super::Pending::Edit(_)) => true,
             Some(super::Pending::Modify(op)) => op.stage == super::modify::Stage::Select,
+            Some(super::Pending::Edit2(op)) => op.selecting(),
             _ => false,
         };
         let idle =
@@ -497,6 +498,7 @@ impl App {
             && idle
             && !pan_tool
             && !matches!(self.pending, Some(Pending::Edit(_)))
+            && !matches!(&self.pending, Some(Pending::Edit2(op)) if op.stage != super::edit2::Stage::Select)
         {
             if let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
                 self.start_grip_drag(center, origin);
@@ -994,8 +996,8 @@ mod tests {
         app.submit("L");
         assert_eq!(app.session.active_command(), Some("LINE"));
         app.submit("ESC");
-        app.submit("BR");
-        assert!(app.log.iter().any(|l| l.contains("BREAK is not available")));
+        app.submit("ML");
+        assert!(app.log.iter().any(|l| l.contains("MLINE is not available")));
         app.submit("NOSUCHTHING");
         assert!(app.log.iter().any(|l| l.contains("Unknown command")));
     }
