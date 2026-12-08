@@ -636,3 +636,17 @@ Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with th
 - Saving and loading workspaces, which P11.2 (customization) covers.
 
 **Needs outside resources, labelled:** the artwork is ours and needs a design pass. No Autodesk artwork, names or layouts were used or inspected.
+
+### P11.2 Customization: **partial**. Aliases only, in `mcad-cmd::customize`, with tests (`tests/customize.rs`):
+
+- Our own text format, with a `# RustCad customization v1` header and one `ALIAS name command` line per alias, written in alias order. It round-trips exactly, and a property test checks that over random customizations.
+- The editor: `add_alias` and `remove_alias`, and `resolve`, which is case-insensitive. An alias must be 1 to 16 characters, start with a letter, and use only letters, digits and `_`. It must point at a known command, and it may not be the name of a command, because that would hide the command.
+- Import of an alias list of `ALIAS, COMMAND` lines, with `;` comments and an optional `*` before the command. Each bad line is reported with its number and the rest are still read.
+- Tests: 11 tests. Sample files are written for this project. No user's alias files were available to test with.
+
+**Not done (P11.2 exit not met):**
+- CUI-equivalent customization beyond aliases: ribbon layout, menus, key bindings and workspace definitions in the file format. The ribbon and workspace models exist (P11.1), but they are not saved or loaded yet.
+- An editor UI. The model is there, but no window draws or edits it.
+- Import of other products' customization files. The importer reads only the simple alias list above.
+
+**Needs outside resources, labelled:** the comma-separated alias list format is modelled on common alias files, and the importer has not been checked against real user files. That needs example files from users, which are not available here.

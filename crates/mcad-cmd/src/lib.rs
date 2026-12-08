@@ -14,6 +14,7 @@
 
 pub mod blockcmd;
 pub mod clipedit;
+pub mod customize;
 pub mod draw;
 pub mod dynblock;
 pub mod geomods;

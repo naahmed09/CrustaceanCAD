@@ -757,7 +757,7 @@ Suggestions only. Nothing here is acted on until you approve it.
 
 ### Phase 11 – Polish and parity
 - [~] P11.1 Ribbon and workspaces: partial, model only, no drawing or artwork (see docs/STATUS.md)
-- [ ] P11.2 Customization
+- [~] P11.2 Customization: partial, aliases only, no CUI format or editor UI (see docs/STATUS.md)
 - [ ] P11.3 Tool palettes
 - [ ] P11.4 Sheet sets
 - [ ] P11.5 Cloud storage
