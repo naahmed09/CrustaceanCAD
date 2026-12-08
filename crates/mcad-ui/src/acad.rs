@@ -60,6 +60,8 @@ pub const TAB_NAMES: [&str; 11] = [
 /// Short names for commands, in the order of the default alias file of long-standing drafting
 /// programs. Installed on the command session by the application.
 pub const ALIASES: &[(&str, &str)] = &[
+    ("ED", "DDEDIT"),
+    ("TE", "TABLEDIT"),
     ("A", "ARC"),
     ("AR", "ARRAY"),
     ("B", "BLOCK"),
@@ -193,7 +195,7 @@ const INSERT: &[PanelSpec] = &[
 const ANNOTATE: &[PanelSpec] = &[
     (
         "Text",
-        "L|Multiline Text|MTEXT|mtext|v;S|Single Line|TEXT|text;S|Find|FIND|search;S|Spell Check|SPELL|text",
+        "L|Multiline Text|MTEXT|mtext|v;S|Single Line|TEXT|text;S|Edit Text|DDEDIT|text;S|Find|FIND|search;S|Spell Check|SPELL|text",
     ),
     (
         "Dimensions",
@@ -203,7 +205,7 @@ const ANNOTATE: &[PanelSpec] = &[
         "Leaders",
         "L|Multileader|MLEADER|leader|v;S|Add Leader|MLEADEREDIT|leader;S|Align|MLEADERALIGN|leader",
     ),
-    ("Tables", "L|Table|TABLE|table"),
+    ("Tables", "L|Table|TABLE|table;S|Edit Cell|TABLEDIT|table"),
     (
         "Markup",
         "L|Revision Cloud|REVCLOUD|cloud|v;S|Wipeout|WIPEOUT|rect",
