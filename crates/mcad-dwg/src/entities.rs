@@ -7,7 +7,7 @@
 
 use crate::bits::BitReader;
 use crate::error::DwgError;
-use crate::objects::{RawObject, read_handle_ref, read_tu};
+use crate::objects::{RawObject, read_handle_ref};
 use mcad_db::Entity;
 use mcad_geom::{Circle2, LineSeg, Point2, Polyline2, Vertex2};
 
@@ -92,6 +92,7 @@ fn read_object_prefix(obj: &mut RawObject<'_>) -> Result<u64, DwgError> {
 /// Bit-level read errors.
 pub fn read_entity_header(obj: &mut RawObject<'_>) -> Result<EntityHeader, DwgError> {
     let handle = read_object_prefix(obj)?;
+    let version = obj.version;
     let r = &mut obj.main;
     if r.read_bit()? {
         // Proxy graphics: a length and that many bytes.
@@ -103,7 +104,12 @@ pub fn read_entity_header(obj: &mut RawObject<'_>) -> Result<EntityHeader, DwgEr
     let entmode = r.read_bb()?;
     let reactors = r.read_bl()?;
     let xdic_missing = r.read_bit()?;
-    let _has_ds = r.read_bit()?; // AC1027 and later
+    if version.has_ds_flag() {
+        r.read_bit()?; // binary data flag
+    }
+    if version < crate::version::Version::R2010 {
+        r.read_bit()?; // "no links" flag, 2004 only (unverified)
+    }
     let colour = r.read_bs()?;
     if colour & 0x8000 != 0 {
         r.read_bl()?;
@@ -114,10 +120,17 @@ pub fn read_entity_header(obj: &mut RawObject<'_>) -> Result<EntityHeader, DwgEr
     let _ltscale = r.read_bd()?;
     let lt_flags = r.read_bb()?;
     let plot_flags = r.read_bb()?;
-    let material_flags = r.read_bb()?;
-    let _shadow = r.read_rc()?;
-    for _ in 0..3 {
-        r.read_bit()?; // full, face and edge visual style flags
+    let material_flags = if version >= crate::version::Version::R2010 {
+        let m = r.read_bb()?;
+        r.read_rc()?; // shadow flags
+        m
+    } else {
+        0
+    };
+    if version >= crate::version::Version::R2010 {
+        for _ in 0..3 {
+            r.read_bit()?; // full, face and edge visual style flags
+        }
     }
     let _invisible = r.read_bs()?;
     let _lineweight = r.read_rc()?;
@@ -168,14 +181,17 @@ pub struct LayerRecord {
 /// Bit-level read errors.
 pub fn read_layer(obj: &mut RawObject<'_>) -> Result<(u64, LayerRecord), DwgError> {
     let handle = read_object_prefix(obj)?;
+    let version = obj.version;
+    obj.main.read_bl()?; // reactors
+    obj.main.read_bit()?; // extension dictionary missing
+    if version.has_ds_flag() {
+        obj.main.read_bit()?;
+    }
+    let name = obj.text()?;
     let r = &mut obj.main;
-    let _reactors = r.read_bl()?;
-    let _xdic_missing = r.read_bit()?;
-    let _has_ds = r.read_bit()?;
-    let name = match obj.strings.as_mut() {
-        Some(s) => read_tu(s)?,
-        None => String::new(),
-    };
+    if version < crate::version::Version::R2010 {
+        r.read_bit()?; // 64-flag, 2004 layout (unverified)
+    }
     let _xref_index = r.read_bs()?;
     let flags = r.read_bs()?;
     let index = r.read_bs()?;
@@ -198,11 +214,10 @@ pub fn read_block_header_name(obj: &mut RawObject<'_>) -> Result<(u64, String), 
     let handle = read_object_prefix(obj)?;
     let _reactors = obj.main.read_bl()?;
     let _xdic_missing = obj.main.read_bit()?;
-    let _has_ds = obj.main.read_bit()?;
-    let name = match obj.strings.as_mut() {
-        Some(s) => read_tu(s)?,
-        None => String::new(),
-    };
+    if obj.version.has_ds_flag() {
+        obj.main.read_bit()?;
+    }
+    let name = obj.text()?;
     Ok((handle, name))
 }
 
@@ -337,10 +352,7 @@ pub fn read_entity_body(obj: &mut RawObject<'_>, kind: u32) -> Result<Option<Dec
             }
             let rotation = if flags & 0x08 == 0 { r.read_rd()? } else { 0.0 };
             let height = r.read_rd()?;
-            let value = match obj.strings.as_mut() {
-                Some(s) => read_tu(s)?,
-                None => String::new(),
-            };
+            let value = obj.text()?;
             Entity::Text {
                 at,
                 value,
@@ -359,10 +371,7 @@ pub fn read_entity_body(obj: &mut RawObject<'_>, kind: u32) -> Result<Option<Dec
             let _direction = r.read_bs()?;
             let _ext_h = r.read_bd()?;
             let _ext_w = r.read_bd()?;
-            let text = match obj.strings.as_mut() {
-                Some(s) => read_tu(s)?,
-                None => String::new(),
-            };
+            let text = obj.text()?;
             return Ok(Some(Decoded::MText {
                 at: Point2::new(x, y),
                 width: width.max(0.0),

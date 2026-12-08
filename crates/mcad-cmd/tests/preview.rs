@@ -142,3 +142,41 @@ fn insert_shows_the_block_at_the_cursor_scaled_and_turned() {
     let g = s.preview(at(10.0, 14.0));
     assert!(matches!(g.as_slice(), [Entity::Line(l)] if (l.b.x - 18.0).abs() < 1e-9));
 }
+
+#[test]
+fn no_ghost_at_a_first_point_prompt_after_an_earlier_command() {
+    for cmd in [
+        "LINE",
+        "CIRCLE",
+        "ARC",
+        "RECTANG",
+        "POLYGON",
+        "PLINE",
+        "ELLIPSE",
+        "SPLINE",
+        "RAY",
+        "XLINE",
+        "MOVE",
+        "COPY",
+        "TEXT",
+        "MTEXT",
+        "HATCH",
+        "MLEADER",
+        "DIMLINEAR",
+        "DIMALIGNED",
+        "DIMANGULAR",
+        "DIMRADIUS",
+        "DIMDIAMETER",
+    ] {
+        for ending in ["ESC", ""] {
+            let mut s = session(&["LINE", "0,0", "5,5", ending, "ESC"]);
+            s.input(cmd);
+            let ghost = s.preview(at(9.0, 9.0));
+            assert!(
+                ghost.is_empty(),
+                "{cmd} after {ending:?} shows {} ghost(s)",
+                ghost.len()
+            );
+        }
+    }
+}

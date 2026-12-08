@@ -660,6 +660,87 @@ pub fn top(ctx: &Context, st: &mut ShellState, title: &str) {
     crate::drafting::settings_window(ctx, &mut st.cad);
 }
 
+/// The app mark: a mechanical crab claw drawn as white technical line art, centred on `c`.
+/// `r` is the half-size of the tile it sits on.
+fn logo_mark(p: &egui::Painter, c: Pos2, r: f32) {
+    let white = Color32::WHITE;
+    let stroke = egui::Stroke::new((r * 0.15).max(1.2), white);
+    // The artwork is drawn on a 1024-unit canvas, tilted 12 degrees, then scaled to the tile.
+    let k = r * 2.0 / 1060.0;
+    let (sn, cs) = (-12.0f32.to_radians()).sin_cos();
+    let tf = |x: f32, y: f32| {
+        let (dx, dy) = (x - 560.0, y - 470.0);
+        c + vec2((dx * cs - dy * sn) * k, (dx * sn + dy * cs) * k)
+    };
+    let bez = |pts: &mut Vec<Pos2>, q: [(f32, f32); 4]| {
+        for i in 0..=10 {
+            let t = i as f32 / 10.0;
+            let u = 1.0 - t;
+            let x = u * u * u * q[0].0
+                + 3.0 * u * u * t * q[1].0
+                + 3.0 * u * t * t * q[2].0
+                + t * t * t * q[3].0;
+            let y = u * u * u * q[0].1
+                + 3.0 * u * u * t * q[1].1
+                + 3.0 * u * t * t * q[2].1
+                + t * t * t * q[3].1;
+            pts.push(tf(x, y));
+        }
+    };
+    // Palm.
+    let palm: Vec<Pos2> = (0..32)
+        .map(|i| {
+            let a = std::f32::consts::TAU * i as f32 / 32.0;
+            tf(500.0 + 200.0 * a.cos(), 640.0 + 170.0 * a.sin())
+        })
+        .collect();
+    p.add(egui::Shape::closed_line(palm, stroke));
+    // Fixed finger.
+    let mut fix = Vec::new();
+    bez(
+        &mut fix,
+        [
+            (340.0, 560.0),
+            (300.0, 400.0),
+            (360.0, 250.0),
+            (500.0, 150.0),
+        ],
+    );
+    bez(
+        &mut fix,
+        [
+            (500.0, 150.0),
+            (490.0, 260.0),
+            (520.0, 350.0),
+            (600.0, 440.0),
+        ],
+    );
+    fix.push(tf(560.0, 640.0));
+    p.add(egui::Shape::closed_line(fix, stroke));
+    // Hinged jaw.
+    let mut dac = Vec::new();
+    bez(
+        &mut dac,
+        [
+            (610.0, 480.0),
+            (740.0, 440.0),
+            (830.0, 330.0),
+            (790.0, 140.0),
+        ],
+    );
+    bez(
+        &mut dac,
+        [
+            (790.0, 140.0),
+            (760.0, 280.0),
+            (690.0, 350.0),
+            (540.0, 400.0),
+        ],
+    );
+    p.add(egui::Shape::closed_line(dac, stroke));
+    p.circle_filled(tf(610.0, 470.0), r * 0.16, white);
+}
+
 fn title_bar(ctx: &Context, st: &mut ShellState, title: &str) {
     egui::TopBottomPanel::top("cad_title")
         .exact_height(TITLE_H)
@@ -679,13 +760,7 @@ fn title_bar(ctx: &Context, st: &mut ShellState, title: &str) {
                     ACCENT
                 },
             );
-            p.text(
-                app.center(),
-                Align2::CENTER_CENTER,
-                "R",
-                FontId::proportional(17.0),
-                Color32::WHITE,
-            );
+            logo_mark(&p, app.center(), 12.0);
             if r.clicked() {
                 st.cad.menu_open = !st.cad.menu_open;
             }

@@ -31,6 +31,7 @@ mod clip;
 mod edit;
 mod edit2;
 pub mod file;
+mod help;
 mod inquiry;
 mod layers;
 mod modify;
@@ -40,6 +41,7 @@ mod pedit;
 pub mod pick;
 mod plot;
 mod track;
+mod units;
 mod vp;
 
 /// The view of the drawing: the world point at the centre of the viewport and the scale.
@@ -79,6 +81,9 @@ pub struct App {
     pub command_line: String,
     /// Lines shown above the command line: what was typed and what the session said.
     pub log: Vec<String>,
+    /// Every failure the command session reported, in order, as it was worded in `log`. Scripts
+    /// and agents read this to tell a failed command from a finished one.
+    pub errors: Vec<String>,
     /// Ops made by local changes, for a transport to send. Drained with [`App::take_outbox`].
     outbox: Vec<Op<Shared>>,
     /// The selected entity, if any.
@@ -100,6 +105,8 @@ pub struct App {
     shift_held: bool,
     /// The right button was clicked in the viewport while a command ran: it means Enter.
     right_click_enter: bool,
+    /// QUIT was confirmed: the window closes on the next frame.
+    quit: bool,
     styled: bool,
     /// Radius FILLET uses.
     fillet_radius: f64,
@@ -137,6 +144,7 @@ enum Pending {
     Mode(&'static str),
     SaveAs,
     PlotName,
+    Units,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     OpenName,
     ConfirmSave(file::Then),
@@ -193,6 +201,7 @@ impl App {
                 "CrustaceanCAD. Type a command, or click a ribbon button.".to_string(),
                 "Press F1 for help.".to_string(),
             ],
+            errors: Vec::new(),
             outbox: Vec::new(),
             selection: None,
             grip_drag: None,
@@ -204,6 +213,7 @@ impl App {
             pending: None,
             shift_held: false,
             right_click_enter: false,
+            quit: false,
             styled: false,
             fillet_radius: 0.0,
             fillet_radius_pending: false,
@@ -305,6 +315,7 @@ impl App {
             Outcome::Ask(prompt) => self.prompt = prompt,
             Outcome::Error(message) => {
                 let line = self.explain_error(&message);
+                self.errors.push(line.clone());
                 self.log.push(line);
                 if self.session.active_command().is_none() {
                     self.prompt.clear();
@@ -369,6 +380,7 @@ impl App {
                     }
                 }
                 Pending::PlotName => self.plot_input(text),
+                Pending::Units => self.units_input(text),
                 Pending::Clip(kind) => {
                     if up.is_empty() {
                         self.finish_clip(kind);
@@ -490,14 +502,16 @@ impl App {
             "MENUBAR" => self.shell.cad.menubar = !self.shell.cad.menubar,
             "COMMANDLINE" => self.shell.cad.show_cmdline = true,
             "TOOLPALETTES" => self.shell.cad.show_palettes = !self.shell.cad.show_palettes,
-            "HELP" => self
-                .log
-                .push("Help is not available in this edition yet.".to_string()),
+            "HELP" => self.show_help(),
+            "ABOUT" => self.show_about(),
+            "UNITS" => self.start_units(),
+            "CLOSE" => self.begin_replace(file::Then::New),
+            "QUIT" => self.begin_replace(file::Then::Quit),
             "NEW" | "OPEN" | "QSAVE" | "SAVEAS" | "SAVE" => {
                 self.run_file_command(&resolved);
             }
             "PLOT" | "EXPORT" | "EXPORTPDF" => self.start_plot(),
-            "PUBLISH" | "CLOSE" | "QUIT" | "OPTIONS" | "DWGPROPS" => {
+            "PUBLISH" | "OPTIONS" | "DWGPROPS" => {
                 self.log.push(format!(
                     "{resolved} needs file access, which this edition does not have yet."
                 ));
@@ -1024,6 +1038,9 @@ impl mcad_ui::shell::ShellApp for App {
                 }
             }
         }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
+            self.submit("HELP");
+        }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)) {
             self.submit("UNDO");
         }
@@ -1083,6 +1100,7 @@ impl mcad_ui::shell::ShellApp for App {
                 self.submit("ESC");
             } else {
                 self.pending = None;
+                self.last_point = None;
                 self.prompt.clear();
                 self.selection = None;
                 self.selected.clear();
@@ -1104,6 +1122,9 @@ impl mcad_ui::shell::ShellApp for App {
             self.delete_selection();
         }
 
+        if std::mem::take(&mut self.quit) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         let note_lines: Vec<String> = std::mem::take(&mut self.shell.cad.notes);
         self.log.extend(note_lines);
         self.shell.cad.current_layer = self

@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/mcad-geom",
+    "crates/mcad-constraint",
     "crates/mcad-db",
     "crates/mcad-dxf",
     "crates/mcad-dwg",
@@ -24,6 +25,8 @@ members = [
     "apps/mcad-web",
     "tools/dwg-inspect",
     "tools/corpus-runner",
+    "tools/crustacean-cli",
+    "tools/crustacean-mcp",
 ]
 
 [workspace.package]

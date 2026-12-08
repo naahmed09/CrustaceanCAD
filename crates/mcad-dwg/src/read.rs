@@ -3,7 +3,8 @@
 use crate::container;
 use crate::entities::{self, Decoded, Space, kind};
 use crate::error::DwgError;
-use crate::objects::{open_object, parse_object_map};
+use crate::objects::{open_object_v, parse_object_map};
+use crate::version::Version;
 use mcad_db::{AnnotShape, Annotation, Database, ObjectKind, TableKind};
 use std::collections::BTreeMap;
 
@@ -29,6 +30,12 @@ impl DwgReport {
     #[must_use]
     pub fn note(&self) -> String {
         let mut parts = Vec::new();
+        if self.version != "AC1032" {
+            parts.push(format!(
+                "Reading {} files is unverified: no real file of this version has been checked yet.",
+                self.version
+            ));
+        }
         let n: usize = self.unsupported.values().sum();
         if n > 0 {
             let kinds: Vec<String> = self
@@ -68,15 +75,15 @@ pub fn read_dwg(bytes: &[u8]) -> Result<(Database, DwgReport), DwgError> {
         version: c.version.clone(),
         ..DwgReport::default()
     };
-    if !["AC1024", "AC1027", "AC1032"].contains(&c.version.as_str()) {
+    let Some(version) = Version::from_code(&c.version) else {
         return Err(DwgError::UnsupportedVersion(c.version));
-    }
+    };
 
     // First pass: tables the entities refer to.
     let mut layers: BTreeMap<u64, entities::LayerRecord> = BTreeMap::new();
     let mut model_space: Option<u64> = None;
     for (&handle, &offset) in &map {
-        let Ok(mut obj) = open_object(objects, offset) else {
+        let Ok(mut obj) = open_object_v(objects, offset, version) else {
             continue;
         };
         match obj.kind {
@@ -117,7 +124,7 @@ pub fn read_dwg(bytes: &[u8]) -> Result<(Database, DwgReport), DwgError> {
 
     // Second pass: entities, in file (handle) order.
     for &offset in map.values() {
-        let Ok(mut obj) = open_object(objects, offset) else {
+        let Ok(mut obj) = open_object_v(objects, offset, version) else {
             continue;
         };
         let k = obj.kind;

@@ -384,7 +384,7 @@ impl Drafter {
     /// last point to the cursor shows where things stand.
     #[must_use]
     pub fn preview(&self, cursor: Point2) -> Vec<Entity> {
-        if matches!(self.state, State::Idle | State::Point | State::PolygonSides) {
+        if !self.anchored() {
             return Vec::new();
         }
         // A polyline or spline is stored when it finishes, so its path so far is part of the ghost.
@@ -415,6 +415,22 @@ impl Drafter {
                 .collect();
         }
         copy.entities
+    }
+
+    /// True once the command has a point to rubber-band from. At a "first point" prompt the
+    /// remembered last point of an earlier command must not show as a ghost.
+    fn anchored(&self) -> bool {
+        match &self.state {
+            State::Idle | State::Point | State::PolygonSides | State::PolygonCenter { .. } => false,
+            State::Line { prev, .. } => prev.is_some(),
+            State::Ray { origin, .. } => origin.is_some(),
+            State::Ellipse { center, .. } => center.is_some(),
+            State::Circle { center, .. } => center.is_some(),
+            State::Rectang { first } => first.is_some(),
+            State::Arc { points } | State::Variant { points, .. } => !points.is_empty(),
+            State::Pline { points } | State::Spline { fit: points } => !points.is_empty(),
+            State::PolygonOption { .. } | State::PolygonRadius { .. } => true,
+        }
     }
 
     fn point_input(&mut self, text: &str, last: Option<Point2>) -> Step {

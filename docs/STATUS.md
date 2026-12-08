@@ -1100,3 +1100,6 @@ PEDIT works on polylines, and turns a line or arc into one when asked: Close or 
 
 ## Block editor and attributes (2026-12-08)
 BEDIT, BSAVE, BCLOSE, ATTDEF and EATTEDIT work. BEDIT draws the block's items as ordinary entities (attribute definitions as text showing the tag); BSAVE or BCLOSE turns everything added since back into the block and redraws every insert of it (one undo step). ATTDEF (tag, default value, position) works while a block is open. EATTEDIT picks an inserted block, or uses a selected one, and asks for each attribute value. Limits: the rest of the drawing stays visible and editable while a block is open; one block open at a time; ATTDEF needs an open block and has no mode flags or prompt text; BATTMAN, ATTSYNC and block-editor parameters, actions and palettes are not available; nested inserts are kept but not shown while editing.
+## Parametric constraints (2026-12-08)
+- [x] `mcad-constraint`: sketch model, 17 constraint kinds (coincident, point on curve, collinear, parallel, perpendicular, horizontal, vertical, equal, fixed, concentric, tangent, symmetric, smooth, and distance, radius, diameter, angle dimensions), expression parameters, Levenberg-Marquardt solver, degrees of freedom, AUTOCONSTRAIN search. ADR-0019. 22 tests.
+- [ ] Commands and database storage, constraint bars, Parameters Manager.
