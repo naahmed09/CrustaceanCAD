@@ -594,10 +594,17 @@ impl Drafter {
                     };
                     return Step::Ask(self.prompt());
                 }
-                let value = match text.parse::<f64>() {
-                    Ok(v) if v > 0.0 && v.is_finite() => v,
-                    _ => return Step::Error("expected a positive number".to_string()),
+                // A point (a click, or typed coordinates) gives the distance from the centre.
+                let value = match parse_point(text, last) {
+                    Some(p) => (p.x - c.x).hypot(p.y - c.y),
+                    None => match text.parse::<f64>() {
+                        Ok(v) => v,
+                        Err(_) => return Step::Error("expected a positive number".to_string()),
+                    },
                 };
+                if !(value > 0.0 && value.is_finite()) {
+                    return Step::Error("expected a positive number".to_string());
+                }
                 let r = if diameter { value / 2.0 } else { value };
                 self.entities.push(Entity::Circle(Circle2 {
                     center: c,
@@ -726,6 +733,22 @@ mod tests {
         let mut d = Drafter::new();
         run(&mut d, "LINE", &["0,0", "1,0", "1,1", "U", ""]);
         assert_eq!(d.entities.len(), 1);
+    }
+
+    #[test]
+    fn circle_radius_can_be_given_by_a_second_point() {
+        let mut d = Drafter::new();
+        let _ = d.start("CIRCLE");
+        let _ = d.input("2,3");
+        let step = d.input("5,7");
+        assert!(matches!(step, Step::Done));
+        match d.entities.first() {
+            Some(Entity::Circle(c)) => {
+                assert_eq!((c.center.x, c.center.y), (2.0, 3.0));
+                assert!((c.radius - 5.0).abs() < 1e-9);
+            }
+            other => panic!("expected a circle, got {other:?}"),
+        }
     }
 
     #[test]

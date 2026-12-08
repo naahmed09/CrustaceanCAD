@@ -1,7 +1,7 @@
 //! The drawing area: grid, entities, selection (window and crossing), grips, object snap,
 //! ortho, the cross-hair cursor with its pick box, the UCS icon and the widgets drawn over it.
 
-use super::{App, GRIP_RADIUS_PX, PICK_RADIUS_PX, draw_entity, pick, to_screen, to_world};
+use super::{App, GRIP_RADIUS_PX, PICK_RADIUS_PX, Pending, draw_entity, pick, to_screen, to_world};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, pos2, vec2};
 use mcad_db::{Entity, Handle, ObjectKind};
 use mcad_ui::acad::{self, NavAction};
@@ -117,7 +117,7 @@ fn segment_hits_rect(a: Pos2, b: Pos2, r: Rect) -> bool {
 }
 
 impl App {
-    fn entities(&self) -> Vec<(Handle, Entity)> {
+    pub(crate) fn entities(&self) -> Vec<(Handle, Entity)> {
         self.document()
             .map(|d| {
                 d.db.objects()
@@ -128,6 +128,13 @@ impl App {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    pub(crate) fn entity_of(&self, h: Handle) -> Option<Entity> {
+        match &self.document()?.db.get(h)?.kind {
+            ObjectKind::Entity { geometry, .. } => Some(geometry.clone()),
+            _ => None,
+        }
     }
 
     /// Every selected handle: the selection set plus the single selection, without repeats.
@@ -460,11 +467,19 @@ impl App {
             self.zoom_extents();
         }
 
-        let idle = self.session.active_command().is_none()
-            && self.shell.armed.is_none()
-            && self.pending.is_none();
+        let selecting = match &self.pending {
+            None | Some(super::Pending::Erase | super::Pending::Edit(_)) => true,
+            Some(super::Pending::Modify(op)) => op.stage == super::modify::Stage::Select,
+            _ => false,
+        };
+        let idle =
+            self.session.active_command().is_none() && self.shell.armed.is_none() && selecting;
         // A primary drag from a grip moves it; from empty space it draws a selection window.
-        if response.drag_started_by(egui::PointerButton::Primary) && idle && !pan_tool {
+        if response.drag_started_by(egui::PointerButton::Primary)
+            && idle
+            && !pan_tool
+            && !matches!(self.pending, Some(Pending::Edit(_)))
+        {
             if let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
                 self.start_grip_drag(center, origin);
                 if self.grip_drag.is_none() {
@@ -598,6 +613,29 @@ impl App {
                         egui::StrokeKind::Outside,
                     );
                 }
+            }
+        }
+
+        // Ghost of the objects as the running edit would leave them.
+        if let Some(xf) = self.modify_preview(self.shell.acad.cursor) {
+            let ghost = Stroke::new(1.2_f32, Color32::from_rgb(130, 200, 255));
+            for h in &selected {
+                if let Some(e) = self.entity_of(*h) {
+                    if let Some(g) = super::modify::transform(&e, xf) {
+                        draw_entity(&painter, &view, center, &g, ghost, true);
+                    }
+                }
+            }
+        }
+        if let (Some(Pending::Modify(op)), Some(cur)) = (&self.pending, cursor) {
+            if let Some(b) = op.base {
+                let f = to_screen(&view, center, b);
+                painter.add(Shape::dashed_line(
+                    &[f, cur],
+                    Stroke::new(1.0_f32, Color32::from_rgb(190, 215, 240)),
+                    5.0,
+                    4.0,
+                ));
             }
         }
 
@@ -898,13 +936,33 @@ mod tests {
     }
 
     #[test]
+    fn circle_takes_its_radius_from_the_second_click() {
+        let mut app = App::new();
+        app.submit("C");
+        app.click_world([1.0, 1.0]);
+        app.click_world([4.0, 5.0]);
+        let circles: Vec<_> = app
+            .entities()
+            .into_iter()
+            .filter_map(|(_, e)| match e {
+                Entity::Circle(c) => Some(c),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(circles.len(), 1);
+        assert!((circles[0].radius - 5.0).abs() < 1e-9);
+        assert_eq!((circles[0].center.x, circles[0].center.y), (1.0, 1.0));
+        assert!(app.session.active_command().is_none());
+    }
+
+    #[test]
     fn short_names_run_commands_and_missing_ones_say_so() {
         let mut app = App::new();
         app.submit("L");
         assert_eq!(app.session.active_command(), Some("LINE"));
         app.submit("ESC");
-        app.submit("M");
-        assert!(app.log.iter().any(|l| l.contains("MOVE is not available")));
+        app.submit("BR");
+        assert!(app.log.iter().any(|l| l.contains("BREAK is not available")));
         app.submit("NOSUCHTHING");
         assert!(app.log.iter().any(|l| l.contains("Unknown command")));
     }
