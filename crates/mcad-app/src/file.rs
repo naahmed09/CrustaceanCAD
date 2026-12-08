@@ -152,6 +152,7 @@ impl App {
         self.last_point = None;
         self.prompt.clear();
         self.pending = None;
+        self.lay.reset();
         self.file.saved = self.document().map(|d| d.db.clone());
         self.file.name = name;
         self.view = super::View::default();

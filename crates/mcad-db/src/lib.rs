@@ -363,7 +363,24 @@ impl Database {
     /// Replaces an object's kind in place (used for edits; transactions record the old one).
     pub fn replace_kind(&mut self, h: Handle, kind: ObjectKind) -> Result<ObjectKind, DbError> {
         let record = self.objects.get_mut(&h).ok_or(DbError::NoSuchObject(h))?;
-        Ok(std::mem::replace(&mut record.kind, kind))
+        let old_name = registered_name(&record.kind);
+        let new_name = registered_name(&kind);
+        let old = std::mem::replace(&mut record.kind, kind);
+        // A renamed table record is found under its new name from now on.
+        if old_name != new_name {
+            if let Some((table, name)) = old_name {
+                if let Some(names) = self.tables.get_mut(&table) {
+                    names.remove(&name.to_lowercase());
+                }
+            }
+            if let Some((table, name)) = new_name {
+                self.tables
+                    .entry(table)
+                    .or_default()
+                    .insert(name.to_lowercase(), h);
+            }
+        }
+        Ok(old)
     }
 
     /// Looks up a named record in a symbol table, case-insensitively.
@@ -487,6 +504,15 @@ mod tests {
         assert_eq!(db.table_lookup(TableKind::Layer, "walls"), Some(h));
         assert!(db.get(h).is_some());
         assert_eq!(db.len(), 1);
+    }
+
+    #[test]
+    fn renaming_a_record_moves_its_name_in_the_table() {
+        let mut db = Database::new();
+        let h = db.insert(layer("Old"), None).expect("insert");
+        db.replace_kind(h, layer("New")).expect("replace");
+        assert_eq!(db.table_lookup(TableKind::Layer, "new"), Some(h));
+        assert!(db.table_lookup(TableKind::Layer, "old").is_none());
     }
 
     #[test]
