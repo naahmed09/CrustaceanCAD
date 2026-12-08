@@ -20,6 +20,7 @@ pub(crate) enum Kind {
     Join,
     Stretch,
     Array,
+    Pedit,
 }
 
 impl Kind {
@@ -30,6 +31,7 @@ impl Kind {
             "JOIN" => Self::Join,
             "STRETCH" => Self::Stretch,
             "ARRAY" => Self::Array,
+            "PEDIT" => Self::Pedit,
             _ => return None,
         })
     }
@@ -58,6 +60,10 @@ pub(crate) enum Stage {
     PolarCenter,
     PolarCount,
     PolarAngle,
+    /// PEDIT: asking whether to turn a line or arc into a polyline.
+    PeditConvert,
+    /// PEDIT: waiting for an option keyword.
+    PeditOpt,
 }
 
 /// A running command and what it has collected.
@@ -68,6 +74,10 @@ pub(crate) struct Op {
     pub pts: Vec<P>,
     pub nums: Vec<f64>,
     pub first: Option<Handle>,
+    /// PEDIT: the polylines being edited.
+    pub targets: Vec<Handle>,
+    /// PEDIT: what to put back for the U option, newest last.
+    pub undo: Vec<(Handle, Entity)>,
 }
 
 impl Op {
@@ -103,6 +113,7 @@ fn prompt_for(op: &Op) -> String {
     match op.stage {
         Stage::Select => match op.kind {
             Kind::Join => "Select objects to join:".to_string(),
+            Kind::Pedit => super::pedit::prompt(op),
             _ => "Select objects:".to_string(),
         },
         Stage::Corner1 => "Specify first corner of the crossing window:".to_string(),
@@ -123,6 +134,7 @@ fn prompt_for(op: &Op) -> String {
         Stage::PolarCenter => "Specify center point of array:".to_string(),
         Stage::PolarCount => "Enter number of items in the array:".to_string(),
         Stage::PolarAngle => "Specify the angle to fill (+=ccw, -=cw) <360>:".to_string(),
+        Stage::PeditConvert | Stage::PeditOpt => super::pedit::prompt(op),
     }
 }
 
@@ -229,8 +241,13 @@ fn join_lines(lines: &[LineSeg]) -> Option<Entity> {
 impl App {
     /// Starts one of the commands.
     pub(crate) fn start_edit2(&mut self, kind: Kind) {
+        if kind == Kind::Pedit {
+            self.pedit_start();
+            return;
+        }
         let have = self.selected_handles().len();
         let stage = match kind {
+            Kind::Pedit => Stage::Select,
             Kind::Chamfer => Stage::PickFirst,
             Kind::Break => Stage::BreakFirst,
             Kind::Stretch => Stage::Corner1,
@@ -253,6 +270,8 @@ impl App {
             pts: Vec::new(),
             nums: Vec::new(),
             first: None,
+            targets: Vec::new(),
+            undo: Vec::new(),
         };
         if kind == Kind::Chamfer {
             self.log.push(format!(
@@ -275,6 +294,10 @@ impl App {
 
     /// Typed input while one of the commands runs.
     pub(crate) fn edit2_input(&mut self, mut op: Op, text: &str) {
+        if op.kind == Kind::Pedit {
+            self.pedit_input(op, text);
+            return;
+        }
         let num = text.parse::<f64>().ok();
         match op.stage {
             Stage::Select => {
@@ -422,6 +445,7 @@ impl App {
                     .log
                     .push("Point or option keyword required.".to_string()),
             },
+            Stage::PeditConvert | Stage::PeditOpt => {}
             Stage::PickFirst | Stage::PickSecond | Stage::BreakFirst => {
                 if text.is_empty() {
                     self.prompt.clear();

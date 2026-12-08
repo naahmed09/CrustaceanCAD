@@ -1088,3 +1088,6 @@ Not done, and said so in the command line when used: most Modify and Annotate co
 ## Live previews (2026-12-08)
 - A command in progress can show a ghost of what the next point would add (`Session::register_preview`, drawn by the viewport). Done for every draw command (CIRCLE, ARC, RECTANG, POLYGON, ELLIPSE, RAY/XLINE, and the path so far of PLINE and SPLINE), all dimension types and LEADER, TEXT (height, then rotation), MTEXT (box), MLEADER, TABLE (follows the cursor), HATCH (outline and pattern under the cursor), INSERT (block at the cursor, then scaled, then turned) and OFFSET (the copy on the cursor's side).
 - Not done: SCALE, STRETCH, FILLET and CHAMFER ghosts, Array, and the preview of dimension text content.
+
+## PEDIT (2026-12-08)
+PEDIT works on polylines, and turns a line or arc into one when asked: Close or Open, Join (lines, arcs and open polylines that meet end to end; a loop closes), Reverse, Undo (this command's own steps; after a Join use UNDO), and Multiple selection. Not available yet: Width (polylines have no width in the model), Edit vertex, Fit, Spline, Decurve, Ltype gen.
