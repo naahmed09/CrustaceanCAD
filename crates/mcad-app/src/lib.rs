@@ -80,6 +80,9 @@ pub struct App {
     pub command_line: String,
     /// Lines shown above the command line: what was typed and what the session said.
     pub log: Vec<String>,
+    /// Every failure the command session reported, in order, as it was worded in `log`. Scripts
+    /// and agents read this to tell a failed command from a finished one.
+    pub errors: Vec<String>,
     /// Ops made by local changes, for a transport to send. Drained with [`App::take_outbox`].
     outbox: Vec<Op<Shared>>,
     /// The selected entity, if any.
@@ -194,6 +197,7 @@ impl App {
                 "CrustaceanCAD. Type a command, or click a ribbon button.".to_string(),
                 "Press F1 for help.".to_string(),
             ],
+            errors: Vec::new(),
             outbox: Vec::new(),
             selection: None,
             grip_drag: None,
@@ -306,6 +310,7 @@ impl App {
             Outcome::Ask(prompt) => self.prompt = prompt,
             Outcome::Error(message) => {
                 let line = self.explain_error(&message);
+                self.errors.push(line.clone());
                 self.log.push(line);
                 if self.session.active_command().is_none() {
                     self.prompt.clear();
