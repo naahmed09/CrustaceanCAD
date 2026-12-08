@@ -4,12 +4,12 @@
 
 use crate::pairs::Pair;
 use crate::writer::DIMENSION_MARKER;
-use mcad_db::dimstyle::{self, DimKind, DimRecord, DimStyle, DimValue};
+use mcad_db::dimstyle::{self, Anchor, DimKind, DimRecord, DimShape, DimStyle, DimValue};
 use mcad_db::{
     BlockItem, Database, DbError, Entity, Handle, InsertSpec, ObjectKind, RawValue, TableKind,
 };
 use mcad_geom::{Arc2, Circle2, LineSeg, Point2, Vector2};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What happened while reading: nothing silently dropped.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -58,12 +58,14 @@ impl std::error::Error for ReadError {}
 pub fn read_pairs(pairs: &[Pair]) -> Result<Document, ReadError> {
     let mut db = Database::new();
     let mut report = ReadReport::default();
-    for (name, body) in sections(pairs) {
+    let parts = sections(pairs);
+    let claimed = claimed_dimensions(&parts);
+    for (name, body) in parts {
         match name.as_str() {
             "HEADER" => read_header(&mut db, body, &mut report),
             "TABLES" => read_tables(&mut db, body, &mut report)?,
-            "BLOCKS" => read_blocks(&mut db, body, &mut report)?,
-            "ENTITIES" => read_entities(&mut db, body, &mut report)?,
+            "BLOCKS" => read_blocks(&mut db, body, &mut report, &claimed)?,
+            "ENTITIES" => read_entities(&mut db, body, &mut report, &claimed)?,
             "OBJECTS" => read_objects(&mut db, body, &mut report)?,
             other => report.skipped_sections.push(other.to_string()),
         }
@@ -232,6 +234,10 @@ fn read_tables(db: &mut Database, body: &[Pair], report: &mut ReadReport) -> Res
                     .push(format!("{table_name} record without a name skipped"));
                 continue;
             };
+            if table == TableKind::BlockRecord && dimension_of_name(&name).is_some() {
+                // The writer makes these again from their dimensions.
+                continue;
+            }
             if table == TableKind::AppId && name == crate::writer::STYLE_APP {
                 // Written by the writer for dimension style extended data; not a user object.
                 continue;
@@ -337,15 +343,62 @@ fn insert_spec(codes: &[(i32, RawValue)], attribs: BTreeMap<String, String>) -> 
     })
 }
 
+/// The dimensions whose XRECORD (the full record) is in the file. Their DIMENSION entity and
+/// anonymous block are the drawing's copy of them, and are not read twice (ADR-0018).
+fn claimed_dimensions(parts: &[(String, &[Pair])]) -> BTreeSet<Handle> {
+    let mut out = BTreeSet::new();
+    for (name, body) in parts {
+        if name != "OBJECTS" {
+            continue;
+        }
+        for (kind, rec) in records(body) {
+            if kind != "XRECORD" {
+                continue;
+            }
+            let marked = rec
+                .iter()
+                .any(|p| p.code == 2 && is_str(&p.value, DIMENSION_MARKER));
+            if marked {
+                if let Some(h) = rec
+                    .iter()
+                    .find(|p| p.code == 5)
+                    .and_then(|p| handle_of(&p.value))
+                {
+                    out.insert(h);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The dimension a `*D` anonymous block name belongs to, if the name is one.
+fn dimension_of_name(name: &str) -> Option<Handle> {
+    let digits = name.strip_prefix("*D")?;
+    u64::from_str_radix(digits, 16).ok().map(Handle)
+}
+
 fn read_entities(
     db: &mut Database,
     body: &[Pair],
     report: &mut ReadReport,
+    claimed: &BTreeSet<Handle>,
 ) -> Result<(), ReadError> {
     let recs = records(body);
     let mut i = 0;
     while let Some((kind, rec)) = recs.get(i) {
         i += 1;
+        // A DIMENSION whose record is in the file is restored from that record.
+        if kind == "DIMENSION"
+            && rec
+                .iter()
+                .find(|p| p.code == 2)
+                .and_then(|p| str_of(&p.value))
+                .and_then(|n| dimension_of_name(&n))
+                .is_some_and(|h| claimed.contains(&h))
+        {
+            continue;
+        }
         if kind == "INSERT" {
             // ATTRIB records follow their INSERT, ending with SEQEND.
             let mut attribs: Vec<&[Pair]> = Vec::new();
@@ -444,8 +497,15 @@ fn read_entity(
 
 /// Reads BLOCKS: each named block fills in the items of the block object read from TABLES.
 /// Blocks whose names start with `*` (model and paper space) are skipped.
-fn read_blocks(db: &mut Database, body: &[Pair], report: &mut ReadReport) -> Result<(), ReadError> {
+fn read_blocks(
+    db: &mut Database,
+    body: &[Pair],
+    report: &mut ReadReport,
+    claimed: &BTreeSet<Handle>,
+) -> Result<(), ReadError> {
     let mut current: Option<(Handle, String, Vec<BlockItem>)> = None;
+    // The dimension whose drawn entities this anonymous block holds, when it is one we restore.
+    let mut anonymous: Option<Handle> = None;
     let mut skipping = false;
     for (kind, rec) in records(body) {
         match kind.as_str() {
@@ -455,11 +515,16 @@ fn read_blocks(db: &mut Database, body: &[Pair], report: &mut ReadReport) -> Res
                     .unwrap_or_default()
                     .trim()
                     .to_ascii_uppercase();
-                skipping = name.starts_with('*') || name.is_empty();
+                let dim = dimension_of_name(&name).filter(|h| claimed.contains(h));
+                let is_anonymous = dimension_of_name(&name).is_some();
+                // Model and paper space are skipped. Other anonymous dimension blocks are kept as
+                // blocks, so nothing in the file is lost.
+                skipping = name.is_empty() || (name.starts_with('*') && !is_anonymous);
+                current = None;
+                anonymous = dim;
                 if skipping {
                     report.warnings.push(format!("block {name:?} skipped"));
-                    current = None;
-                } else {
+                } else if dim.is_none() {
                     let handle = match db.table_lookup(TableKind::BlockRecord, &name) {
                         Some(h) => h,
                         None => place(
@@ -479,8 +544,30 @@ fn read_blocks(db: &mut Database, body: &[Pair], report: &mut ReadReport) -> Res
                 if let Some((handle, name, items)) = current.take() {
                     db.replace_kind(handle, ObjectKind::Block { name, items })?;
                 }
+                anonymous = None;
+                skipping = false;
             }
             _ if skipping => {}
+            _ if anonymous.is_some() => {
+                // The drawn entities of a restored dimension: they are its own objects.
+                let Some(dim) = anonymous else { continue };
+                let (handle, _, layer, codes) = split_record(rec);
+                match geometry_of(&kind, &codes) {
+                    Some((geometry, _)) => {
+                        place(
+                            db,
+                            handle,
+                            ObjectKind::Entity {
+                                geometry,
+                                layer,
+                                extra: Vec::new(),
+                            },
+                            Some(dim),
+                        )?;
+                    }
+                    None => report.unknown_objects += 1,
+                }
+            }
             _ => {
                 let Some((_, _, items)) = current.as_mut() else {
                     continue;
@@ -599,22 +686,84 @@ fn dimension_of(codes: &[(i32, RawValue)]) -> Option<DimRecord> {
     if !marked {
         return None;
     }
-    let (_, lx) = find_real(codes, 10)?;
-    let (_, ly) = find_real(codes, 20)?;
-    let (_, p1x) = find_real(codes, 13)?;
-    let (_, p1y) = find_real(codes, 23)?;
-    let (_, p2x) = find_real(codes, 14)?;
-    let (_, p2y) = find_real(codes, 24)?;
-    let (_, dx) = find_real(codes, 11)?;
-    let (_, dy) = find_real(codes, 21)?;
+    let points: Vec<Point2> = codes
+        .iter()
+        .filter(|(c, _)| *c == 10)
+        .filter_map(|(_, v)| real_of(v))
+        .zip(
+            codes
+                .iter()
+                .filter(|(c, _)| *c == 20)
+                .filter_map(|(_, v)| real_of(v)),
+        )
+        .map(|(x, y)| Point2::new(x, y))
+        .collect();
+    let shape_code = find_int(codes, 70).map_or(0, |(_, v)| v);
+    let shape = match shape_code {
+        0 | 1 => {
+            let [p1, p2, line_at] = points.as_slice() else {
+                return None;
+            };
+            let (_, dx) = find_real(codes, 11)?;
+            let (_, dy) = find_real(codes, 21)?;
+            DimShape::Linear {
+                p1: *p1,
+                p2: *p2,
+                line_at: *line_at,
+                direction: Vector2::new(dx, dy),
+                aligned: shape_code == 1,
+            }
+        }
+        2 | 3 => {
+            let [centre, on] = points.as_slice() else {
+                return None;
+            };
+            DimShape::Radial {
+                centre: *centre,
+                on: *on,
+                diameter: shape_code == 3,
+            }
+        }
+        4 => DimShape::Leader { points },
+        _ => return None,
+    };
+    // Anchors: each is a slot (90), an entity (340) and a grip (91), in that order.
+    let slots: Vec<usize> = codes
+        .iter()
+        .filter(|(c, _)| *c == 90)
+        .filter_map(|(_, v)| match v {
+            RawValue::Int(i) => usize::try_from(*i).ok(),
+            _ => None,
+        })
+        .collect();
+    let entities: Vec<Handle> = codes
+        .iter()
+        .filter(|(c, _)| *c == 340)
+        .filter_map(|(_, v)| handle_of(v))
+        .collect();
+    let grips: Vec<usize> = codes
+        .iter()
+        .filter(|(c, _)| *c == 91)
+        .filter_map(|(_, v)| match v {
+            RawValue::Int(i) => usize::try_from(*i).ok(),
+            _ => None,
+        })
+        .collect();
+    let anchors = slots
+        .iter()
+        .zip(entities.iter())
+        .zip(grips.iter())
+        .map(|((slot, entity), grip)| Anchor {
+            slot: *slot,
+            entity: *entity,
+            grip: *grip,
+        })
+        .collect();
     Some(DimRecord {
         style: str_code(codes, 3).unwrap_or_else(|| "STANDARD".to_string()),
-        p1: Point2::new(p1x, p1y),
-        p2: Point2::new(p2x, p2y),
-        line_at: Point2::new(lx, ly),
-        direction: Vector2::new(dx, dy),
-        aligned: find_int(codes, 70).is_some_and(|(_, v)| v != 0),
         layer: str_code(codes, 8).unwrap_or_else(|| "0".to_string()),
+        shape,
+        anchors,
     })
 }
 

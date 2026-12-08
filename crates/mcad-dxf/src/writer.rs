@@ -4,9 +4,9 @@
 
 use crate::binary::{SENTINEL, int_is_32_bit};
 use crate::pairs::{Pair, ValueKind, value_kind, value_text};
-use mcad_db::dimstyle::{self, DimValue};
+use mcad_db::dimstyle::{self, DimRecord, DimShape, DimValue};
 use mcad_db::{BlockItem, Database, Entity, Handle, InsertSpec, ObjectKind, RawValue, TableKind};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Converts the database to group pairs in a fixed section order.
 pub fn to_pairs(db: &Database) -> Vec<Pair> {
@@ -29,6 +29,20 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
         push(code, hv.value.clone());
     }
     push(0, s("ENDSEC"));
+    // Dimensions that are written as DIMENSION entities, each with an anonymous block (ADR-0018).
+    let dim_blocks: BTreeMap<Handle, DimHandles> = db
+        .objects()
+        .filter(|r| matches!(&r.kind, ObjectKind::Dimension(d) if d.shape.has_block()))
+        .map(|r| {
+            let h = DimHandles {
+                record: take_fresh(&mut fresh),
+                begin: take_fresh(&mut fresh),
+                end: take_fresh(&mut fresh),
+                entity: take_fresh(&mut fresh),
+            };
+            (r.handle, h)
+        })
+        .collect();
     // TABLES
     push(0, s("SECTION"));
     push(2, s("TABLES"));
@@ -90,6 +104,15 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
             push(2, s(STYLE_APP));
             push(70, RawValue::Int(0));
         }
+        if table == TableKind::BlockRecord {
+            for (dim, h) in &dim_blocks {
+                push(0, s("BLOCK_RECORD"));
+                push(5, s(&format!("{}", h.record)));
+                push(100, s("AcDbSymbolTableRecord"));
+                push(100, s("AcDbBlockTableRecord"));
+                push(2, s(&anonymous_name(*dim)));
+            }
+        }
         push(0, s("ENDTAB"));
     }
     push(0, s("ENDSEC"));
@@ -122,6 +145,43 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
         push(100, s("AcDbEntity"));
         push(8, s("0"));
     }
+    // The anonymous block of each dimension holds its drawn entities.
+    for (dim, h) in &dim_blocks {
+        let name = anonymous_name(*dim);
+        push(0, s("BLOCK"));
+        push(5, s(&format!("{}", h.begin)));
+        push(330, s(&format!("{}", h.record)));
+        push(100, s("AcDbEntity"));
+        push(8, s("0"));
+        push(100, s("AcDbBlockBegin"));
+        push(2, s(&name));
+        push(70, RawValue::Int(1));
+        push(10, RawValue::Real(0.0));
+        push(20, RawValue::Real(0.0));
+        push(3, s(&name));
+        for rec in db.objects().filter(|r| r.owner == Some(*dim)) {
+            if let ObjectKind::Entity {
+                geometry,
+                layer,
+                extra,
+            } = &rec.kind
+            {
+                write_entity(
+                    &mut push,
+                    rec.handle,
+                    Some(h.record),
+                    geometry,
+                    layer,
+                    extra,
+                );
+            }
+        }
+        push(0, s("ENDBLK"));
+        push(5, s(&format!("{}", h.end)));
+        push(330, s(&format!("{}", h.record)));
+        push(100, s("AcDbEntity"));
+        push(8, s("0"));
+    }
     push(0, s("ENDSEC"));
     // ENTITIES. An insert's drawn entities are left out: the INSERT draws them (ADR-0016).
     push(0, s("SECTION"));
@@ -132,7 +192,10 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
         .map(|r| r.handle)
         .collect();
     for rec in db.objects() {
-        if rec.owner.is_some_and(|o| inserts.contains(&o)) {
+        if rec
+            .owner
+            .is_some_and(|o| inserts.contains(&o) || dim_blocks.contains_key(&o))
+        {
             continue;
         }
         match &rec.kind {
@@ -143,6 +206,11 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
             } => write_entity(&mut push, rec.handle, rec.owner, geometry, layer, extra),
             ObjectKind::Insert { spec, layer } => {
                 write_insert(&mut push, rec.handle, rec.owner, spec, layer);
+            }
+            ObjectKind::Dimension(d) => {
+                if let Some(h) = dim_blocks.get(&rec.handle) {
+                    write_dimension_entity(&mut push, h.entity, anonymous_name(rec.handle), d);
+                }
             }
             _ => {}
         }
@@ -175,23 +243,28 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
                 }
             }
             ObjectKind::Dimension(d) => {
-                // Written as an XRECORD, not a DIMENSION entity, so no anonymous block is
-                // needed. Its drawn entities are ordinary entities owned by it (ADR-0017).
+                // The full record, so a reader gets back what the DIMENSION entity cannot say:
+                // anchors, and leaders, which have no DIMENSION entity (ADR-0017, ADR-0018).
                 push(0, s("XRECORD"));
                 push(5, s(&format!("{}", rec.handle)));
                 push(100, s("AcDbXrecord"));
                 push(2, s(DIMENSION_MARKER));
                 push(3, s(&d.style));
                 push(8, s(&d.layer));
-                push(70, RawValue::Int(i64::from(d.aligned)));
-                push(10, RawValue::Real(d.line_at.x));
-                push(20, RawValue::Real(d.line_at.y));
-                push(13, RawValue::Real(d.p1.x));
-                push(23, RawValue::Real(d.p1.y));
-                push(14, RawValue::Real(d.p2.x));
-                push(24, RawValue::Real(d.p2.y));
-                push(11, RawValue::Real(d.direction.x));
-                push(21, RawValue::Real(d.direction.y));
+                push(70, RawValue::Int(i64::from(shape_code(&d.shape))));
+                for p in d.shape.points() {
+                    push(10, RawValue::Real(p.x));
+                    push(20, RawValue::Real(p.y));
+                }
+                if let DimShape::Linear { direction, .. } = &d.shape {
+                    push(11, RawValue::Real(direction.x));
+                    push(21, RawValue::Real(direction.y));
+                }
+                for a in &d.anchors {
+                    push(90, RawValue::Int(i64::try_from(a.slot).unwrap_or(0)));
+                    push(340, s(&format!("{}", a.entity)));
+                    push(91, RawValue::Int(i64::try_from(a.grip).unwrap_or(0)));
+                }
             }
             ObjectKind::Unknown { class, raw } => {
                 push(0, s(class));
@@ -209,6 +282,83 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
 
 /// The application name whose extended data carries a dimension style's parent.
 pub const STYLE_APP: &str = "MCAD_DIMSTYLE";
+
+/// The handles written for one dimension's DIMENSION entity and its anonymous block.
+struct DimHandles {
+    /// The anonymous block's BLOCK_RECORD.
+    record: Handle,
+    /// The BLOCK record.
+    begin: Handle,
+    /// The ENDBLK record.
+    end: Handle,
+    /// The DIMENSION entity.
+    entity: Handle,
+}
+
+/// The name of a dimension's anonymous block: `*D` and the dimension's handle. The reader uses
+/// the handle to find the dimension again.
+#[must_use]
+pub fn anonymous_name(dim: Handle) -> String {
+    format!("*D{dim}")
+}
+
+/// The DXF shape code of a dimension record (group 70 of the DIMENSION entity, and of our
+/// XRECORD): 0 linear, 1 aligned, 2 radius, 3 diameter, 4 leader.
+fn shape_code(shape: &DimShape) -> i32 {
+    match shape {
+        DimShape::Linear { aligned: false, .. } => 0,
+        DimShape::Linear { aligned: true, .. } => 1,
+        DimShape::Radial {
+            diameter: false, ..
+        } => 2,
+        DimShape::Radial { diameter: true, .. } => 3,
+        DimShape::Leader { .. } => 4,
+    }
+}
+
+/// Writes a DIMENSION entity. Its definition point, measured points and type are the DXF
+/// ones: for a radius the on-circle point is the definition point and the centre is group 15.
+fn write_dimension_entity(
+    push: &mut impl FnMut(i32, RawValue),
+    handle: Handle,
+    block: String,
+    d: &DimRecord,
+) {
+    let s = |t: &str| RawValue::Str(t.to_string());
+    let r = RawValue::Real;
+    push(0, s("DIMENSION"));
+    push(5, s(&format!("{handle}")));
+    push(100, s("AcDbEntity"));
+    push(8, s(&d.layer));
+    push(100, s("AcDbDimension"));
+    push(2, s(&block));
+    push(3, s(&d.style));
+    push(70, RawValue::Int(i64::from(shape_code(&d.shape))));
+    match &d.shape {
+        DimShape::Linear {
+            p1,
+            p2,
+            line_at,
+            direction,
+            ..
+        } => {
+            push(10, r(line_at.x));
+            push(20, r(line_at.y));
+            push(13, r(p1.x));
+            push(23, r(p1.y));
+            push(14, r(p2.x));
+            push(24, r(p2.y));
+            push(50, r(direction.y.atan2(direction.x).to_degrees()));
+        }
+        DimShape::Radial { centre, on, .. } => {
+            push(10, r(on.x));
+            push(20, r(on.y));
+            push(15, r(centre.x));
+            push(25, r(centre.y));
+        }
+        DimShape::Leader { .. } => {}
+    }
+}
 
 /// The text that marks a dimension record in the OBJECTS section.
 pub const DIMENSION_MARKER: &str = "MCAD_DIMENSION";

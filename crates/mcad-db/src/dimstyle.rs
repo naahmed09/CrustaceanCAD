@@ -15,6 +15,9 @@
 //! generating dimension geometry (P6.2).
 
 use std::collections::BTreeMap;
+
+use crate::{Database, Handle, ObjectKind};
+use mcad_geom::{Point2, Vector2};
 use std::fmt;
 
 /// The type of a dimension variable's value.
@@ -604,24 +607,151 @@ pub fn var_for_code(code: i32) -> Option<&'static str> {
         .find(|name| dxf_code(name) == Some(code))
 }
 
-/// A linear-family dimension's measured points (ADR-0017). The drawn entities are regenerated
-/// from these and the named style.
+/// A dimension's measured points and what kind of dimension it is (ADR-0017, ADR-0018).
+#[derive(Debug, Clone, PartialEq)]
+pub enum DimShape {
+    /// Linear or aligned: two measured points and where the dimension line sits.
+    Linear {
+        /// First measured point.
+        p1: Point2,
+        /// Second measured point.
+        p2: Point2,
+        /// Where the dimension line sits.
+        line_at: Point2,
+        /// The measuring direction. Not normalised. For an aligned dimension, p2 minus p1.
+        direction: Vector2,
+        /// True for an aligned dimension.
+        aligned: bool,
+    },
+    /// Radius or diameter: the centre and a point on the circle.
+    Radial {
+        /// Centre.
+        centre: Point2,
+        /// A point on the circle.
+        on: Point2,
+        /// True for a diameter, false for a radius.
+        diameter: bool,
+    },
+    /// A leader: its points, first at the feature.
+    Leader {
+        /// The points in order.
+        points: Vec<Point2>,
+    },
+}
+
+impl DimShape {
+    /// True when the dimension is written as a DIMENSION entity with an anonymous block. Leaders
+    /// have no DXF dimension entity, so their drawn entities stay ordinary entities.
+    #[must_use]
+    pub fn has_block(&self) -> bool {
+        !matches!(self, Self::Leader { .. })
+    }
+
+    /// The measured points, in slot order (the order anchors refer to).
+    #[must_use]
+    pub fn points(&self) -> Vec<Point2> {
+        match self {
+            Self::Linear {
+                p1, p2, line_at, ..
+            } => vec![*p1, *p2, *line_at],
+            Self::Radial { centre, on, .. } => vec![*centre, *on],
+            Self::Leader { points } => points.clone(),
+        }
+    }
+
+    /// Replaces the measured points, in slot order. Returns false when the count is wrong.
+    pub fn set_points(&mut self, pts: &[Point2]) -> bool {
+        match self {
+            Self::Linear {
+                p1,
+                p2,
+                line_at,
+                direction,
+                aligned,
+            } => {
+                let [a, b, c] = pts else { return false };
+                *p1 = *a;
+                *p2 = *b;
+                *line_at = *c;
+                if *aligned {
+                    *direction = Vector2::new(b.x - a.x, b.y - a.y);
+                }
+                true
+            }
+            Self::Radial { centre, on, .. } => {
+                let [a, b] = pts else { return false };
+                *centre = *a;
+                *on = *b;
+                true
+            }
+            Self::Leader { points } => {
+                if pts.len() < 2 {
+                    return false;
+                }
+                *points = pts.to_vec();
+                true
+            }
+        }
+    }
+}
+
+/// A dimension point that follows a grip of an entity (ADR-0018).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Anchor {
+    /// The measured point, by slot (see [`DimShape::points`]).
+    pub slot: usize,
+    /// The entity the point follows.
+    pub entity: Handle,
+    /// Which grip of that entity (see [`crate::grip_points`]).
+    pub grip: usize,
+}
+
+/// A dimension stored as an object: its shape, its style and layer, and the anchors that keep
+/// its points on entities (ADR-0017, ADR-0018).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DimRecord {
     /// The dimension style's name.
     pub style: String,
-    /// First measured point.
-    pub p1: mcad_geom::Point2,
-    /// Second measured point.
-    pub p2: mcad_geom::Point2,
-    /// Where the dimension line sits.
-    pub line_at: mcad_geom::Point2,
-    /// The measuring direction. Not normalised.
-    pub direction: mcad_geom::Vector2,
-    /// True for an aligned dimension (measured along p1 to p2).
-    pub aligned: bool,
     /// Layer of the dimension.
     pub layer: String,
+    /// The measured points and the kind of dimension.
+    pub shape: DimShape,
+    /// Points that follow entity grips.
+    pub anchors: Vec<Anchor>,
+}
+
+impl DimRecord {
+    /// Moves every anchored point to where its grip now is. Returns true when a point moved.
+    /// An anchor whose entity is gone keeps its last point.
+    pub fn resolve_anchors(&mut self, db: &Database) -> bool {
+        let mut pts = self.shape.points();
+        let mut changed = false;
+        for a in &self.anchors {
+            let Some(now) = grip_of(db, a.entity, a.grip) else {
+                continue;
+            };
+            if let Some(slot) = pts.get_mut(a.slot) {
+                if *slot != now {
+                    *slot = now;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.shape.set_points(&pts);
+        }
+        changed
+    }
+}
+
+/// The grip of an entity object, if it exists and has that grip.
+fn grip_of(db: &Database, entity: Handle, grip: usize) -> Option<Point2> {
+    match db.get(entity).map(|r| &r.kind) {
+        Some(ObjectKind::Entity { geometry, .. }) => {
+            crate::grip_points(geometry).get(grip).copied()
+        }
+        _ => None,
+    }
 }
 
 /// The styles in a drawing, looked up by name.

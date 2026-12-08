@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use mcad_db::dimstyle::{DimRecord, DimStyle, DimValue};
+use mcad_db::dimstyle::{DimRecord, DimShape, DimStyle, DimValue};
 use mcad_db::{BlockItem, Database, Entity, Handle, InsertSpec, ObjectKind};
 use mcad_dxf::ascii;
 use mcad_dxf::binary;
@@ -79,16 +79,32 @@ fn sample() -> Sample {
         .insert(
             ObjectKind::Dimension(DimRecord {
                 style: "ARCH".into(),
-                p1: Point2::new(0.0, 0.0),
-                p2: Point2::new(5.0, 0.0),
-                line_at: Point2::new(0.0, 2.0),
-                direction: Vector2::new(1.0, 0.0),
-                aligned: false,
                 layer: "0".into(),
+                shape: DimShape::Linear {
+                    p1: Point2::new(0.0, 0.0),
+                    p2: Point2::new(5.0, 0.0),
+                    line_at: Point2::new(0.0, 2.0),
+                    direction: Vector2::new(1.0, 0.0),
+                    aligned: false,
+                },
+                anchors: Vec::new(),
             }),
             None,
         )
         .expect("dimension");
+    // The dimension's drawn entities, owned by it.
+    db.insert(
+        ObjectKind::Entity {
+            geometry: Entity::Line(LineSeg {
+                a: Point2::new(0.0, 0.0),
+                b: Point2::new(5.0, 0.0),
+            }),
+            layer: "0".into(),
+            extra: Vec::new(),
+        },
+        Some(dimension),
+    )
+    .expect("dimension line");
     Sample {
         db,
         insert,
@@ -146,13 +162,21 @@ fn check(again: &Database, original: &Sample) {
         dim.kind,
         ObjectKind::Dimension(DimRecord {
             style: "ARCH".into(),
-            p1: Point2::new(0.0, 0.0),
-            p2: Point2::new(5.0, 0.0),
-            line_at: Point2::new(0.0, 2.0),
-            direction: Vector2::new(1.0, 0.0),
-            aligned: false,
             layer: "0".into(),
+            shape: DimShape::Linear {
+                p1: Point2::new(0.0, 0.0),
+                p2: Point2::new(5.0, 0.0),
+                line_at: Point2::new(0.0, 2.0),
+                direction: Vector2::new(1.0, 0.0),
+                aligned: false,
+            },
+            anchors: Vec::new(),
         })
+    );
+    assert_eq!(
+        children(again, original.dimension),
+        children(&original.db, original.dimension),
+        "the dimension keeps its drawn entities"
     );
 }
 
@@ -275,4 +299,98 @@ fn every_dimension_variable_round_trips_in_a_dimstyle_record() {
         .collect();
     assert_eq!(got, expected, "all {} variables come back", DIM_VARS.len());
     assert_eq!(read("CHILD").parent.as_deref(), Some("BASE"));
+}
+
+#[test]
+fn dimensions_are_written_as_dimension_entities_and_keep_their_anchors() {
+    use mcad_db::dimstyle::Anchor;
+    let mut db = Database::new();
+    let line = db
+        .insert(
+            ObjectKind::Entity {
+                geometry: Entity::Line(LineSeg {
+                    a: Point2::new(0.0, 0.0),
+                    b: Point2::new(4.0, 0.0),
+                }),
+                layer: "0".into(),
+                extra: Vec::new(),
+            },
+            None,
+        )
+        .expect("line");
+    let linear = db
+        .insert(
+            ObjectKind::Dimension(DimRecord {
+                style: "STANDARD".into(),
+                layer: "0".into(),
+                shape: DimShape::Linear {
+                    p1: Point2::new(0.0, 0.0),
+                    p2: Point2::new(4.0, 0.0),
+                    line_at: Point2::new(0.0, 2.0),
+                    direction: Vector2::new(1.0, 0.0),
+                    aligned: false,
+                },
+                anchors: vec![
+                    Anchor {
+                        slot: 0,
+                        entity: line,
+                        grip: 0,
+                    },
+                    Anchor {
+                        slot: 1,
+                        entity: line,
+                        grip: 1,
+                    },
+                ],
+            }),
+            None,
+        )
+        .expect("linear");
+    let leader = db
+        .insert(
+            ObjectKind::Dimension(DimRecord {
+                style: "STANDARD".into(),
+                layer: "0".into(),
+                shape: DimShape::Leader {
+                    points: vec![Point2::new(0.0, 0.0), Point2::new(1.0, 1.0)],
+                },
+                anchors: Vec::new(),
+            }),
+            None,
+        )
+        .expect("leader");
+    for owner in [linear, leader] {
+        db.insert(
+            ObjectKind::Entity {
+                geometry: Entity::Line(LineSeg {
+                    a: Point2::new(0.0, 0.0),
+                    b: Point2::new(1.0, 0.0),
+                }),
+                layer: "0".into(),
+                extra: Vec::new(),
+            },
+            Some(owner),
+        )
+        .expect("drawn");
+    }
+    let text = write_ascii(&db);
+    assert_eq!(
+        text.lines().filter(|l| *l == "DIMENSION").count(),
+        1,
+        "a linear dimension is a DIMENSION entity; a leader is not"
+    );
+    let again = read_pairs(&ascii::parse(&text).expect("parse")).expect("read");
+    let get = |h| again.db.get(h).map(|r| r.kind.clone());
+    assert_eq!(get(linear), db.get(linear).map(|r| r.kind.clone()));
+    assert_eq!(get(leader), db.get(leader).map(|r| r.kind.clone()));
+    assert_eq!(
+        children(&again.db, linear),
+        1,
+        "the linear keeps its drawn entity"
+    );
+    assert_eq!(
+        children(&again.db, leader),
+        1,
+        "the leader keeps its drawn entity"
+    );
 }

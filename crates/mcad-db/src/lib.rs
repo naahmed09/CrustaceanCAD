@@ -174,6 +174,31 @@ pub enum ObjectKind {
     },
 }
 
+/// The grip points of an entity, in a fixed order. A dimension can be anchored to one of them
+/// (ADR-0018). A spline has none.
+#[must_use]
+pub fn grip_points(e: &Entity) -> Vec<Point2> {
+    match e {
+        Entity::Line(l) => vec![l.a, l.b],
+        Entity::Circle(c) => vec![c.center],
+        Entity::Arc { arc, .. } => {
+            let at = |a: f64| {
+                Point2::new(
+                    arc.center.x + arc.radius * a.cos(),
+                    arc.center.y + arc.radius * a.sin(),
+                )
+            };
+            vec![arc.center, at(arc.start), at(arc.end)]
+        }
+        Entity::Text { at, .. } => vec![*at],
+        Entity::Polyline(p) => p.vertices.iter().map(|v| v.point).collect(),
+        Entity::Ellipse(el) => vec![el.center],
+        Entity::Spline(_) => Vec::new(),
+        Entity::Point(p) => vec![*p],
+        Entity::Ray { origin, .. } | Entity::Xline { origin, .. } => vec![*origin],
+    }
+}
+
 /// The symbol table and name an object is registered under, if any.
 fn registered_name(kind: &ObjectKind) -> Option<(TableKind, String)> {
     match kind {

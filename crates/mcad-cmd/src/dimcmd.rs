@@ -13,7 +13,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use mcad_db::dimstyle::{DimRecord, DimStyles, DimValue};
+use mcad_db::dimstyle::{Anchor, DimRecord, DimShape, DimStyles, DimValue};
 use mcad_db::txn::Transaction;
 use mcad_db::{Database, Entity, Handle, ObjectKind, TableKind};
 use mcad_dim::DimError;
@@ -22,7 +22,6 @@ use mcad_dim::{DimBlock, DimParams, Piece};
 use mcad_geom::{LineSeg, Point2};
 
 use crate::draw::parse_point;
-use crate::undo::add_entities;
 use crate::{Document, Outcome, Session};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,8 +94,37 @@ pub fn dim_params_for(styles: &DimStyles, style: &str) -> DimParams {
     }
 }
 
-/// Regenerates the drawn entities of a stored linear dimension from its record and style, in
-/// the transaction. The old entities it owns are erased first (ADR-0017).
+/// Makes the drawn pieces of a dimension record with the given parameters (ADR-0017, ADR-0018).
+fn build(record: &DimRecord, params: &DimParams) -> Result<DimBlock, DimError> {
+    match &record.shape {
+        DimShape::Linear {
+            p1,
+            p2,
+            line_at,
+            direction,
+            ..
+        } => mcad_dim::linear(*p1, *p2, *direction, *line_at, params),
+        DimShape::Radial {
+            centre,
+            on,
+            diameter,
+        } => {
+            let (dx, dy) = (on.x - centre.x, on.y - centre.y);
+            let radius = (dx * dx + dy * dy).sqrt();
+            let angle = dy.atan2(dx).to_degrees();
+            if *diameter {
+                mcad_dim::diameter(*centre, radius, angle, params)
+            } else {
+                mcad_dim::radial(*centre, radius, angle, params)
+            }
+        }
+        DimShape::Leader { points } => leader(points, &LeaderStyle::default()),
+    }
+}
+
+/// Regenerates the drawn entities of a stored dimension from its record and style, in the
+/// transaction. Anchored points first follow their entities, and the record is updated if they
+/// moved. The old drawn entities it owns are erased first.
 ///
 /// # Errors
 /// A text description when `dimension` is not a dimension or the geometry cannot be made.
@@ -106,19 +134,16 @@ pub fn regenerate(
     dimension: Handle,
     styles: &DimStyles,
 ) -> Result<(), String> {
-    let record = match db.get(dimension).map(|r| &r.kind) {
+    let mut record = match db.get(dimension).map(|r| &r.kind) {
         Some(ObjectKind::Dimension(record)) => record.clone(),
         _ => return Err(format!("{dimension} is not a dimension")),
     };
+    if record.resolve_anchors(db) {
+        txn.modify(db, dimension, ObjectKind::Dimension(record.clone()))
+            .map_err(|e| e.to_string())?;
+    }
     let params = dim_params_for(styles, &record.style);
-    let block = mcad_dim::linear(
-        record.p1,
-        record.p2,
-        record.direction,
-        record.line_at,
-        &params,
-    )
-    .map_err(|e| e.to_string())?;
+    let block = build(&record, &params).map_err(|e| e.to_string())?;
     let old: Vec<Handle> = db
         .objects()
         .filter(|r| r.owner == Some(dimension) && matches!(r.kind, ObjectKind::Entity { .. }))
@@ -140,6 +165,58 @@ pub fn regenerate(
         .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Moves the anchored points of every dimension that follows a changed entity, and regenerates
+/// those dimensions. Returns true when any dimension changed. Called after each database change,
+/// so the change and its dimension updates undo together (ADR-0018).
+pub fn refresh_anchored(doc: &mut Document) -> bool {
+    let styles = doc.dim_styles();
+    let candidates: Vec<Handle> = doc
+        .db
+        .objects()
+        .filter_map(|r| match &r.kind {
+            ObjectKind::Dimension(rec) if !rec.anchors.is_empty() => {
+                let mut probe = rec.clone();
+                probe.resolve_anchors(&doc.db).then_some(r.handle)
+            }
+            _ => None,
+        })
+        .collect();
+    if candidates.is_empty() {
+        return false;
+    }
+    let mut txn = Transaction::new();
+    for h in &candidates {
+        if let Err(e) = regenerate(&mut doc.db, &mut txn, *h, &styles) {
+            txn.abort(&mut doc.db);
+            drop(e);
+            return false;
+        }
+    }
+    txn.commit(&mut doc.history);
+    true
+}
+
+/// The anchors for measured points: each point that sits on a grip of an entity follows it.
+#[must_use]
+pub fn anchors_for(db: &Database, points: &[Point2]) -> Vec<Anchor> {
+    let mut out = Vec::new();
+    for (slot, p) in points.iter().enumerate() {
+        let found = db.objects().find_map(|r| match &r.kind {
+            ObjectKind::Entity { geometry, .. } => mcad_db::grip_points(geometry)
+                .iter()
+                .position(|g| (g.x - p.x).abs() < 1e-9 && (g.y - p.y).abs() < 1e-9)
+                .map(|grip| Anchor {
+                    slot,
+                    entity: r.handle,
+                    grip,
+                }),
+            _ => None,
+        });
+        out.extend(found);
+    }
+    out
 }
 
 /// Regenerates every stored dimension that uses the named style, as one undo step. Returns how
@@ -264,10 +341,25 @@ fn run(
             points.clear();
             return Outcome::Error("a leader needs at least two points".to_string());
         }
-        let style = LeaderStyle::default();
-        let result = leader(points, &style);
+        let measured = points.clone();
         points.clear();
-        return finish(s, result);
+        let (style, layer) = match s.document() {
+            Some(d) => (d.current_dim_style(), d.current_layer.clone()),
+            None => return Outcome::Error("no drawing is open".to_string()),
+        };
+        let anchors = s
+            .document()
+            .map(|d| anchors_for(&d.db, &measured))
+            .unwrap_or_default();
+        return store_dimension(
+            s,
+            DimRecord {
+                style,
+                layer,
+                shape: DimShape::Leader { points: measured },
+                anchors,
+            },
+        );
     }
     let Some(p) = parse_point(text, last) else {
         return Outcome::Ask(format!("expected a point. {}", prompt(kind, points.len())));
@@ -281,16 +373,11 @@ fn run(
     if points.len() < need {
         return Outcome::Ask(prompt(kind, points.len()));
     }
-    let (style, layer, styles) = match s.document() {
-        Some(d) => (
-            d.current_dim_style(),
-            d.current_layer.clone(),
-            d.dim_styles(),
-        ),
+    let (style, layer) = match s.document() {
+        Some(d) => (d.current_dim_style(), d.current_layer.clone()),
         None => return Outcome::Error("no drawing is open".to_string()),
     };
-    let params = dim_params_for(&styles, &style);
-    let linear = match (kind, points.as_slice()) {
+    let shape = match (kind, points.as_slice()) {
         (Kind::Linear | Kind::Baseline | Kind::Continue, &[p1, p2, dim]) => {
             // Measure along x when the feature points are more apart in x, otherwise along y.
             let direction = if (p2.x - p1.x).abs() >= (p2.y - p1.y).abs() {
@@ -299,49 +386,55 @@ fn run(
                 mcad_geom::Vector2::new(0.0, 1.0)
             };
             *memory.borrow_mut() = Some(LastLinear { p1, p2, direction });
-            Some((p1, p2, dim, direction, false))
+            DimShape::Linear {
+                p1,
+                p2,
+                line_at: dim,
+                direction,
+                aligned: false,
+            }
         }
         (Kind::Aligned, &[p1, p2, dim]) => {
             let direction = mcad_geom::Vector2::new(p2.x - p1.x, p2.y - p1.y);
             *memory.borrow_mut() = Some(LastLinear { p1, p2, direction });
-            Some((p1, p2, dim, direction, true))
-        }
-        _ => None,
-    };
-    if let Some((p1, p2, line_at, direction, aligned)) = linear {
-        points.clear();
-        return store_linear(
-            s,
-            DimRecord {
-                style,
+            DimShape::Linear {
                 p1,
                 p2,
-                line_at,
+                line_at: dim,
                 direction,
-                aligned,
-                layer,
-            },
-        );
-    }
-    let result = match (kind, points.as_slice()) {
-        (Kind::Radius | Kind::Diameter, &[c, on]) => {
-            let (dx, dy) = (on.x - c.x, on.y - c.y);
-            let radius = (dx * dx + dy * dy).sqrt();
-            let angle = dy.atan2(dx).to_degrees();
-            if kind == Kind::Radius {
-                mcad_dim::radial(c, radius, angle, &params)
-            } else {
-                mcad_dim::diameter(c, radius, angle, &params)
+                aligned: true,
             }
         }
-        _ => Err(mcad_dim::DimError::TooFewPoints),
+        (Kind::Radius | Kind::Diameter, &[centre, on]) => DimShape::Radial {
+            centre,
+            on,
+            diameter: kind == Kind::Diameter,
+        },
+        _ => {
+            points.clear();
+            return Outcome::Error(DimError::TooFewPoints.to_string());
+        }
     };
+    let measured = shape.points();
     points.clear();
-    finish(s, result)
+    let anchors = s
+        .document()
+        .map(|d| anchors_for(&d.db, &measured))
+        .unwrap_or_default();
+    store_dimension(
+        s,
+        DimRecord {
+            style,
+            layer,
+            shape,
+            anchors,
+        },
+    )
 }
 
-/// Stores a linear dimension as an object that keeps its points, and draws it (ADR-0017).
-fn store_linear(s: &mut Session, record: DimRecord) -> Outcome {
+/// Stores a dimension as an object that keeps its points and anchors, and draws it (ADR-0017,
+/// ADR-0018).
+fn store_dimension(s: &mut Session, record: DimRecord) -> Outcome {
     let Some(doc) = s.document_mut() else {
         return Outcome::Error("no drawing is open".to_string());
     };
@@ -361,27 +454,6 @@ fn store_linear(s: &mut Session, record: DimRecord) -> Outcome {
             txn.abort(&mut doc.db);
             Outcome::Error(format!("could not store the dimension: {e}"))
         }
-    }
-}
-
-/// Stores a generated block on the current layer and ends the command. Failures end it too,
-/// with the reason as the message.
-fn finish(s: &mut Session, result: Result<DimBlock, DimError>) -> Outcome {
-    let block = match result {
-        Ok(b) => b,
-        Err(e) => return Outcome::Error(e.to_string()),
-    };
-    let entities = piece_entities(&block);
-    let Some(doc) = s.document_mut() else {
-        return Outcome::Error("no drawing is open".to_string());
-    };
-    let layer = doc.current_layer.clone();
-    match add_entities(&mut doc.db, &mut doc.history, &entities, &layer) {
-        Ok(_) => {
-            doc.record_db_change();
-            Outcome::Done
-        }
-        Err(e) => Outcome::Error(format!("could not store the dimension: {e}")),
     }
 }
 
@@ -588,5 +660,123 @@ mod tests {
             matches!(out.first(), Some(Outcome::Error(m)) if m.contains("no linear dimension"))
         );
         assert!(texts(&s).is_empty());
+    }
+
+    /// Moves the end of the first line in the drawing to `to`, as a grip edit would.
+    fn move_line_end(s: &mut Session, to: Point2) {
+        let doc = s.document_mut().expect("doc");
+        let found = doc.db.objects().find_map(|r| match &r.kind {
+            ObjectKind::Entity {
+                geometry: Entity::Line(l),
+                layer,
+                ..
+            } => Some((r.handle, *l, layer.clone())),
+            _ => None,
+        });
+        let (h, line, layer) = found.expect("a line");
+        let mut txn = Transaction::new();
+        txn.modify(
+            &mut doc.db,
+            h,
+            ObjectKind::Entity {
+                geometry: Entity::Line(LineSeg { a: line.a, b: to }),
+                layer,
+                extra: Vec::new(),
+            },
+        )
+        .expect("modify");
+        txn.commit(&mut doc.history);
+        doc.record_db_change();
+    }
+
+    fn dimension_shapes(s: &Session) -> Vec<mcad_db::dimstyle::DimShape> {
+        s.document()
+            .map(|d| {
+                d.db.objects()
+                    .filter_map(|r| match &r.kind {
+                        ObjectKind::Dimension(rec) => Some(rec.shape.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_linear_dimension_follows_the_line_end_it_measures() {
+        let mut s = session();
+        typed(&mut s, "LINE\n0,0\n4,0\n\n");
+        typed(&mut s, "DIMLINEAR\n0,0\n4,0\n0,2\n");
+        assert!(texts(&s).iter().any(|t| t == "4.0000"), "{:?}", texts(&s));
+        move_line_end(&mut s, Point2::new(6.0, 0.0));
+        let shapes = dimension_shapes(&s);
+        let [mcad_db::dimstyle::DimShape::Linear { p2, .. }] = shapes.as_slice() else {
+            panic!("one linear dimension expected: {shapes:?}");
+        };
+        assert_eq!(
+            *p2,
+            Point2::new(6.0, 0.0),
+            "the second point followed the grip"
+        );
+        assert!(texts(&s).iter().any(|t| t == "6.0000"), "{:?}", texts(&s));
+    }
+
+    #[test]
+    fn undo_reverts_the_grip_move_and_the_dimension_together() {
+        let mut s = session();
+        typed(&mut s, "LINE\n0,0\n4,0\n\n");
+        typed(&mut s, "DIMLINEAR\n0,0\n4,0\n0,2\n");
+        move_line_end(&mut s, Point2::new(6.0, 0.0));
+        typed(&mut s, "UNDO");
+        assert!(texts(&s).iter().any(|t| t == "4.0000"), "{:?}", texts(&s));
+        assert!(!texts(&s).iter().any(|t| t == "6.0000"));
+    }
+
+    #[test]
+    fn a_radius_follows_its_circle_centre() {
+        let mut s = session();
+        typed(&mut s, "CIRCLE\n0,0\n3\n");
+        typed(&mut s, "DIMRADIUS\n0,0\n3,0\n");
+        let centre_of = |s: &Session| -> Option<Point2> {
+            s.document()?.db.objects().find_map(|r| match &r.kind {
+                ObjectKind::Entity {
+                    geometry: Entity::Circle(c),
+                    ..
+                } => Some(c.center),
+                _ => None,
+            })
+        };
+        assert_eq!(centre_of(&s), Some(Point2::new(0.0, 0.0)));
+        let doc = s.document_mut().expect("doc");
+        let found = doc.db.objects().find_map(|r| match &r.kind {
+            ObjectKind::Entity {
+                geometry: Entity::Circle(c),
+                layer,
+                ..
+            } => Some((r.handle, *c, layer.clone())),
+            _ => None,
+        });
+        let (h, circle, layer) = found.expect("a circle");
+        let mut txn = Transaction::new();
+        txn.modify(
+            &mut doc.db,
+            h,
+            ObjectKind::Entity {
+                geometry: Entity::Circle(mcad_geom::Circle2 {
+                    center: Point2::new(1.0, 0.0),
+                    ..circle
+                }),
+                layer,
+                extra: Vec::new(),
+            },
+        )
+        .expect("modify");
+        txn.commit(&mut doc.history);
+        doc.record_db_change();
+        let shapes = dimension_shapes(&s);
+        let [mcad_db::dimstyle::DimShape::Radial { centre, .. }] = shapes.as_slice() else {
+            panic!("one radial dimension expected: {shapes:?}");
+        };
+        assert_eq!(*centre, Point2::new(1.0, 0.0));
     }
 }

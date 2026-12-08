@@ -122,6 +122,13 @@ impl Document {
     pub fn record_db_change(&mut self) {
         self.undo_steps.push(Step::Db);
         self.redo_steps.clear();
+        // The change is already committed as the last history step. Dimensions that follow
+        // a changed entity update in a step of their own, which is then joined to that change
+        // so one UNDO reverts both (ADR-0018).
+        let depth = self.history.undo_depth();
+        if depth > 0 && dimcmd::refresh_anchored(self) {
+            self.history.merge_since(depth - 1);
+        }
     }
 
     /// Applies a change to the block library. The change is written to the database as one undo
