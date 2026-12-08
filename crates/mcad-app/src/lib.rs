@@ -29,6 +29,7 @@ use mcad_ui::shell::{self, ConflictAction, ShellState};
 mod edit;
 mod edit2;
 pub mod file;
+mod inquiry;
 mod layers;
 mod modify;
 pub mod pick;
@@ -95,6 +96,8 @@ pub struct App {
     fillet_radius_pending: bool,
     /// Distances CHAMFER uses.
     chamfer_d: (f64, f64),
+    /// Groups made with GROUP, for this session.
+    groups: Vec<Vec<Handle>>,
     file: file::FileState,
     /// Layer settings, and which entities have been seen.
     lay: layers::LayerState,
@@ -108,6 +111,7 @@ enum Pending {
     Modify(modify::Op),
     Edit(edit::Op),
     Edit2(edit2::Op),
+    Inquiry(inquiry::Op),
     Mode(&'static str),
     SaveAs,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -180,6 +184,7 @@ impl App {
             fillet_radius: 0.0,
             fillet_radius_pending: false,
             chamfer_d: (0.0, 0.0),
+            groups: Vec::new(),
             file: file::FileState::default(),
             lay: layers::LayerState::default(),
         }
@@ -339,6 +344,7 @@ impl App {
                 Pending::Modify(op) => self.modify_input(op, text),
                 Pending::Edit(op) => self.edit_input(op, text),
                 Pending::Edit2(op) => self.edit2_input(op, text),
+                Pending::Inquiry(op) => self.inquiry_input(op, text),
                 Pending::Layer(op) => self.layer_input(op, text),
                 Pending::Match(stage) => self.match_input(&stage, text),
                 Pending::Mode(name) => {
@@ -405,6 +411,14 @@ impl App {
                     self.start_edit2(kind);
                 }
             }
+            "DIST" | "MEASUREGEOM" | "AREA" | "ID" | "CAL" | "QUICKCALC" => {
+                if let Some(kind) = inquiry::Kind::from_name(&resolved) {
+                    self.start_inquiry(kind);
+                }
+            }
+            "LIST" => self.list_selection(),
+            "GROUP" => self.group_selection(),
+            "UNGROUP" => self.ungroup_selection(),
             "EXPLODE" => self.explode_selection(),
             "AI_SELALL" => {
                 self.select_all();
@@ -544,6 +558,8 @@ impl App {
                 ))
         ) {
             self.layer_click(point);
+        } else if matches!(self.pending, Some(Pending::Inquiry(_))) {
+            self.submit(&format!("{x:.4},{y:.4}"));
         } else if matches!(self.pending, Some(Pending::Edit(_))) {
             if let Some(Pending::Edit(op)) = self.pending.take() {
                 self.edit_click(op, point);
@@ -571,6 +587,7 @@ impl App {
             } else if !self.shift_held && self.pending.is_none() {
                 set.clear();
             }
+            let set = self.expand_groups(set);
             self.set_selected(set);
         }
     }
