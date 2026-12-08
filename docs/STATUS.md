@@ -979,10 +979,27 @@ Decisions recorded as ADR-0016 (blocks, inserts and dimension styles in the data
 - **Associative linear dimensions.** DIMLINEAR, DIMALIGNED, DIMBASELINE and DIMCONTINUE store their points. Changing a style variable regenerates every dimension that uses it, as one undo step. Tests: `changing_a_variable_regenerates_the_dimensions_that_use_the_style`, `a_style_change_is_one_undo_step_and_undo_restores_the_label`.
 
 **Not done or limited:**
-- **A dimension does not follow the entity it measures.** Moving a line's grip does not move its dimension. This needs entity references on the record, which is the next step under ADR-0017.
-- Radius, diameter and leader dimensions are still plain lines and text.
-- DXF DIMSTYLE records carry only ten variables (`dimstyle::dxf_code`). The others are lost on save. The parent style link is not written.
-- Block contents are on layer 0 in DXF, because `BlockItem` has no layer. This was already true before this change.
+- ~~**A dimension does not follow the entity it measures.**~~ Done in the batch below (ADR-0018).
+- ~~Radius, diameter and leader dimensions are still plain lines and text.~~ Done in the batch below.
+- ~~DXF DIMSTYLE records carry only ten variables.~~ Done in the batch below.
+- ~~Block contents are on layer 0 in DXF.~~ Done in the batch below.
 - ATTRIB records and the SEQEND written after an INSERT have no handles. Attribute values of an INSERT nested in a block are not kept.
 - A picked entity inside an insert is picked as a plain entity. Picking the insert itself is not built.
 - **Everything DXF here is unvalidated against AutoCAD.** The group codes for BLOCKS, INSERT, DIMSTYLE and the dimension XRECORD come from general DXF knowledge. The dimension record is an XRECORD marked `MCAD_DIMENSION`, not a DIMENSION entity, so AutoCAD will not draw it. Owner links from drawn entities to that XRECORD may not be accepted by AutoCAD.
+
+## Batch: dimension links, DIMSTYLE codes, block layers, DIMENSION entities (P11.5, P11.8, 2026-12-08)
+
+Decision recorded as ADR-0018 (dimensions follow the entities they measure; DIMENSION entities).
+
+**Done:**
+- **Block item layers.** A block item on a layer other than 0 is `BlockItem::Layered` and is written to DXF with its layer. The layer is carried from BLOCK through to DXF and back. Test: `block_items_keep_their_layer`.
+- **DIMSTYLE records.** All 69 modelled variables have a DXF group code (`dimstyle::dxf_code`). The parent style is written as extended data under the `MCAD_DIMSTYLE` application, which is also written as an APPID record. DIMDSEP is written as its character code. Group codes 290 to 299 are now read as integers, as DXF defines them. Test: `every_dimension_variable_round_trips_in_a_dimstyle_record`.
+- **Dimension links.** A measured point typed exactly on an entity grip is anchored to it. After each database change, anchored points move with their grips and their dimensions regenerate, in the same undo step as the change. Tests in `crates/mcad-cmd/src/dimcmd.rs`: `a_linear_dimension_follows_the_line_end_it_measures`, `undo_reverts_the_grip_move_and_the_dimension_together`, `a_radius_follows_its_circle_centre`.
+- **Radius, diameter and leader** are stored as dimension records, so they regenerate and can be anchored.
+- **DIMENSION entities.** Linear and radial dimensions are written as DIMENSION entities with an anonymous `*D` block that holds their drawn entities. The XRECORD fallback carries the full record and its anchors. On read, the XRECORD is the record and its DIMENSION entity is not read twice. Test: `dimensions_are_written_as_dimension_entities_and_keep_their_anchors`.
+
+**Not done or limited:**
+- Only points typed exactly on a grip are anchored. Points typed elsewhere stay free. There is no object snap in the dimension commands yet.
+- An anchor to an erased entity keeps the last point.
+- A leader is not a DXF DIMENSION entity, so its drawn entities stay plain entities in DXF.
+- **Unvalidated against AutoCAD:** every DIMSTYLE group code, the DIMENSION entity and its anonymous block, the owner link from drawn entities to the dimension XRECORD, and the ATTRIB records after an INSERT. The text variables that name a style or a block are written as text, where AutoCAD uses handles. DIMUNIT is written as code 270, from memory.

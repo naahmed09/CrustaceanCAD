@@ -1,6 +1,6 @@
 # ADR-0017: Linear dimensions store their measured points and regenerate
 
-Status: accepted (2026-12-08)
+Status: accepted (2026-12-08). The DXF output and the entity links are superseded by ADR-0018.
 
 ## Context
 Linear, aligned, baseline and continue dimensions were drawn as plain lines and text. Nothing recorded what they measured, so changing a dimension style or moving its points left the drawing stale.
