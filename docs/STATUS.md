@@ -484,7 +484,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - Exit 3 (one CPU-hour fuzz of the reader and parser): property tests exist, and the one-hour fuzz run is not done.
 - Exit 4 (a sample Rust plugin and a sample WASM plugin on desktop and web): the Rust sample exists; the WASM sample runs only on the test runtime, and the real runtimes are open questions.
 
-## Phase 10 – 3D: INCOMPLETE (P10.0 partial, P10.3 partial, P10.4 partial)
+## Phase 10 – 3D: INCOMPLETE (P10.0 partial, P10.3 partial, P10.4 partial, P10.5 blocked)
 
 ### P10.0 Kernel spike and decision: **partial**. Decision in ADR-0013; spike in `mcad-brep` with tests:
 
@@ -567,4 +567,12 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - Adjacent edges in one call are not tested. Their cutters overlap at the shared vertex.
 
 **Needs AutoCAD, unvalidated:** nothing here has been compared against AutoCAD's CHAMFER or FILLET results, since no AutoCAD files are available.
+
+### P10.5 SAT read/write: **blocked (no clean-room spec)**. Not started.
+
+- The SAT format is needed for this milestone, and the only public spec we have access to is the ODA material that the earlier fetch did not return. A search this session found only third-party implementations (a Rust crate's parser source) and unofficial notes of unknown provenance. Reading or porting another project's parser would not be clean-room under the project's rules, so none of it was read or used.
+- Options to unblock: (a) the coordinator or user supplies the SAT specification document (licence-checked before use); (b) build a RustCad-native text format for round trips in the meantime, and label it as not SAT; (c) move on to P10.6 and return to SAT later.
+- Nothing was written for P10.5, and no SAT file has been compared with anything.
+
+**Needs AutoCAD, unvalidated:** SAT interop with AutoCAD or other ACIS readers cannot be checked without AutoCAD files or a reference reader.
 
