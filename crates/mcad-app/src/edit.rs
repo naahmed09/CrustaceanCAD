@@ -236,6 +236,22 @@ impl App {
         self.after_change();
     }
 
+    /// The ghost of the running edit with the cursor at `cursor`: OFFSET shows the copy on the
+    /// side the cursor is on, once the object is chosen.
+    pub(crate) fn edit_preview(&self, cursor: P) -> Vec<Entity> {
+        let Some(Pending::Edit(op)) = &self.pending else {
+            return Vec::new();
+        };
+        match (op.kind, op.first) {
+            (Kind::Offset, Some((h, _))) if op.have_value => self
+                .entity_of(h)
+                .and_then(|e| offset_entity(&e, op.value, cursor))
+                .into_iter()
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
     fn offset_click(&mut self, mut op: Op, point: P) {
         if !op.have_value {
             self.log
@@ -617,6 +633,21 @@ mod tests {
         assert!(lines(&a).iter().any(|(p, q)| p[1] == 2.0 && q[1] == 2.0));
         a.submit("");
         assert!(a.prompt.is_empty());
+    }
+
+    #[test]
+    fn offset_previews_the_copy_on_the_cursor_side() {
+        let mut a = app();
+        a.add_entity(line([0.0, 0.0], [4.0, 0.0]));
+        assert!(a.edit_preview([2.0, 5.0]).is_empty());
+        a.submit("O");
+        a.submit("2");
+        a.click_world([2.0, 0.0]);
+        let up = a.edit_preview([2.0, 5.0]);
+        let down = a.edit_preview([2.0, -5.0]);
+        assert!(matches!(up.as_slice(), [Entity::Line(l)] if l.a.y == 2.0));
+        assert!(matches!(down.as_slice(), [Entity::Line(l)] if l.a.y == -2.0));
+        assert_eq!(lines(&a).len(), 1, "a preview adds nothing");
     }
 
     #[test]

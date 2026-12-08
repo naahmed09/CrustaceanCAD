@@ -291,6 +291,20 @@ pub struct Session {
     starts: u64,
     doc: Option<Document>,
     starting: bool,
+    previewers: BTreeMap<String, Previewer>,
+}
+
+/// Makes the ghost of a command in progress: the entities it would add if the next point were
+/// at the given place.
+type PreviewFn = dyn Fn(&Session, mcad_geom::Point2) -> Vec<mcad_db::Entity>;
+
+#[derive(Clone)]
+struct Previewer(Rc<PreviewFn>);
+
+impl std::fmt::Debug for Previewer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Previewer")
+    }
 }
 
 /// Why a name could not be resolved.
@@ -337,6 +351,35 @@ impl Session {
             name.to_ascii_uppercase(),
             Cmd::Boxed(Rc::new(RefCell::new(boxed))),
         );
+    }
+
+    /// Registers the live preview of a command: given the cursor, the entities the command
+    /// would add if the next point were there. Drawn as a ghost while the command waits.
+    pub fn register_preview(
+        &mut self,
+        name: &str,
+        f: impl Fn(&Session, mcad_geom::Point2) -> Vec<mcad_db::Entity> + 'static,
+    ) {
+        self.previewers
+            .insert(name.to_ascii_uppercase(), Previewer(Rc::new(f)));
+    }
+
+    /// The ghost of the running command with the cursor at `cursor`. Empty when no command is
+    /// running or it has no preview.
+    #[must_use]
+    pub fn preview(&self, cursor: mcad_geom::Point2) -> Vec<mcad_db::Entity> {
+        let Some(name) = self.active_command() else {
+            return Vec::new();
+        };
+        self.previewers
+            .get(&name.to_ascii_uppercase())
+            .map_or_else(Vec::new, |p| (p.0)(self, cursor))
+    }
+
+    /// The answers kept by the running command, read only.
+    #[must_use]
+    pub fn scratch_ref(&self) -> &[String] {
+        &self.scratch
     }
 
     /// The name of the command that is running, if one is.

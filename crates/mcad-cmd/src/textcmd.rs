@@ -7,13 +7,52 @@
 use mcad_db::txn::Transaction;
 use mcad_db::{DEFAULT_TEXT_HEIGHT, Entity, ObjectKind};
 
+use mcad_geom::Point2;
+
 use crate::draw::parse_point;
 use crate::{Outcome, Session};
 
 /// Registers TEXT and its alias DT.
 pub fn install(session: &mut Session) {
     session.register("TEXT", text_cmd);
+    session.register_preview("TEXT", text_ghost);
     session.alias("DT", "TEXT");
+}
+
+/// The ghost of TEXT: a line from the start point to the cursor, and a sample of the text. While
+/// the height is asked, the distance to the cursor is the height; while the rotation is asked,
+/// the direction to the cursor is the rotation.
+fn text_ghost(s: &Session, cursor: Point2) -> Vec<Entity> {
+    let sc = s.scratch_ref();
+    let stage = sc.first().map(String::as_str);
+    let Some(at) = sc.get(1).and_then(|p| {
+        let mut n = p.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
+        Some(Point2::new(n.next()?, n.next()?))
+    }) else {
+        return Vec::new();
+    };
+    let (dx, dy) = (cursor.x - at.x, cursor.y - at.y);
+    let dist = dx.hypot(dy);
+    let (height, rotation_deg) = match stage {
+        Some("height") => (dist, 0.0),
+        Some("rotation") => (
+            sc.get(2)
+                .and_then(|h| h.parse().ok())
+                .unwrap_or(DEFAULT_TEXT_HEIGHT),
+            dy.atan2(dx).to_degrees(),
+        ),
+        _ => return Vec::new(),
+    };
+    let mut out = vec![Entity::Line(mcad_geom::LineSeg { a: at, b: cursor })];
+    if height > 0.0 && height.is_finite() {
+        out.push(Entity::Text {
+            at,
+            value: "Abc".to_string(),
+            height,
+            rotation_deg,
+        });
+    }
+    out
 }
 
 const ASK_HEIGHT: &str = "Specify text height <2.5>:";
