@@ -699,6 +699,23 @@ impl App {
             None
         };
 
+        // Solid hatches are filled first, so their outlines and the drawing show on top.
+        if let Some(doc) = self.session.document() {
+            for o in doc.db.objects() {
+                let ObjectKind::Annotation(mcad_db::Annotation {
+                    layer,
+                    shape: mcad_db::AnnotShape::Hatch { loops, pattern, .. },
+                }) = &o.kind
+                else {
+                    continue;
+                };
+                if pattern.eq_ignore_ascii_case("SOLID") && self.layer_visible(layer) {
+                    let color = self.entity_style(layer, &[], ink).0.gamma_multiply(0.6);
+                    fill_loops(&painter, &view, center, loops, color);
+                }
+            }
+        }
+
         if let Some(doc) = self.session.document() {
             for o in doc.db.objects() {
                 let ObjectKind::Entity {
@@ -1063,6 +1080,58 @@ impl App {
     }
 }
 
+/// Fills the area inside closed polygons (even-odd, so inner loops are holes) one screen row at
+/// a time, within the painter's clip rectangle.
+fn fill_loops(
+    painter: &egui::Painter,
+    view: &crate::View,
+    center: Pos2,
+    loops: &[Vec<mcad_geom::Point2>],
+    color: Color32,
+) {
+    let screen: Vec<Vec<Pos2>> = loops
+        .iter()
+        .map(|l| {
+            l.iter()
+                .map(|p| to_screen(view, center, [p.x, p.y]))
+                .collect()
+        })
+        .collect();
+    let clip = painter.clip_rect();
+    let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+    for p in screen.iter().flatten() {
+        lo = lo.min(p.y);
+        hi = hi.max(p.y);
+    }
+    if lo > hi {
+        return;
+    }
+    let mut y = lo.max(clip.min.y).floor();
+    let end = hi.min(clip.max.y);
+    while y < end {
+        let probe = y + 0.5;
+        let mut xs: Vec<f32> = Vec::new();
+        for l in &screen {
+            for (i, a) in l.iter().enumerate() {
+                let Some(b) = l.get((i + 1) % l.len()) else {
+                    continue;
+                };
+                if (a.y > probe) != (b.y > probe) {
+                    xs.push(a.x + (probe - a.y) / (b.y - a.y) * (b.x - a.x));
+                }
+            }
+        }
+        xs.sort_by(f32::total_cmp);
+        for pair in xs.chunks(2) {
+            if let [x0, x1] = pair {
+                let r = Rect::from_min_max(pos2(*x0, y), pos2(*x1, y + 1.0));
+                painter.rect_filled(r, 0.0, color);
+            }
+        }
+        y += 1.0;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1205,6 +1274,34 @@ mod shots {
             frames,
             [33, 40, 48],
         )
+    }
+
+    /// A solid hatch is filled: inside the outline the screen is not the background, a hole stays
+    /// empty, and outside is untouched.
+    #[test]
+    fn a_solid_hatch_fills_its_outline_but_not_its_island() {
+        let mut app = App::new();
+        for line in [
+            "RECTANG", "0,0", "10,10", "CIRCLE", "5,5", "2", "HATCH", "T", "SOLID", "1", "0",
+            "1,1", "",
+        ] {
+            app.submit(line);
+        }
+        let _ = shot(&mut app, vec![vec![]]);
+        let r = app
+            .viewport_rect
+            .unwrap_or(Rect::from_min_size(pos2(0.0, 0.0), vec2(1440.0, 860.0)));
+        let c = r.center();
+        let img = shot(&mut app, vec![vec![]]);
+        let at = |x: f64, y: f64| {
+            let p = to_screen(&app.view, c, [x, y]);
+            img.pixel(p.x as usize, p.y as usize)
+        };
+        let _ = save("solid-hatch.png", &img);
+        let bright = |x: f64, y: f64| at(x, y).map_or(0, |p| u32::from(p[0]) + u32::from(p[1]));
+        assert!(bright(1.5, 1.5) > 300, "inside the outline");
+        assert!(bright(5.0, 5.0) < 200, "the circle is a hole");
+        assert!(bright(-5.0, -5.0) < 200, "outside");
     }
 
     /// Layers: coloured objects, dashed linetypes and heavy lineweights, with the Layer Properties
