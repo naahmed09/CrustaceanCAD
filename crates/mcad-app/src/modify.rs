@@ -360,6 +360,20 @@ impl App {
                 c: base,
                 rad: (cursor[1] - base[1]).atan2(cursor[0] - base[0]),
             }),
+            (Kind::Scale, Stage::Second) => {
+                // The factor is the cursor's distance from the base point over the distance of
+                // the selection's farthest point, so dragging that point to the cursor gives 1.
+                let reach = self
+                    .selected_handles()
+                    .into_iter()
+                    .filter_map(|h| self.entity_of(h))
+                    .flat_map(|e| mcad_db::grip_points(&e))
+                    .map(|g| (g.x - base[0]).hypot(g.y - base[1]))
+                    .fold(0.0_f64, f64::max);
+                let reach = if reach > 0.0 { reach } else { 1.0 };
+                let s = (cursor[0] - base[0]).hypot(cursor[1] - base[1]) / reach;
+                (s > 1e-9).then_some(Xf::Scale { c: base, s })
+            }
             (Kind::Mirror, Stage::MirrorSecond) => Some(Xf::Mirror { a: base, b: cursor }),
             _ => None,
         }
@@ -456,6 +470,19 @@ mod tests {
             })
             .any(|x| (x + 4.0).abs() < 1e-9);
         assert!(mirrored);
+    }
+
+    #[test]
+    fn scale_previews_by_the_cursor_distance_over_the_far_point() {
+        let mut app = line_app();
+        app.submit("SC");
+        app.submit("0,0");
+        // The line reaches 2 from the base point, so a cursor at 4 doubles it.
+        assert!(matches!(
+            app.modify_preview([4.0, 0.0]),
+            Some(Xf::Scale { s, .. }) if (s - 2.0).abs() < 1e-9
+        ));
+        assert_eq!(the_line(&app).map(|l| l.b.x), Some(2.0));
     }
 
     #[test]

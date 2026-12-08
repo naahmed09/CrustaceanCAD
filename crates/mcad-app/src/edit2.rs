@@ -467,6 +467,73 @@ impl App {
         self.after_change();
     }
 
+    /// The ghost of the running command with the cursor at `cursor`: STRETCH shows the crossing
+    /// window and then the objects as they would end up, and CHAMFER shows the corner cut once
+    /// the first line is chosen and the cursor is over the second.
+    pub(crate) fn edit2_preview(&self, cursor: P) -> Vec<Entity> {
+        let Some(Pending::Edit2(op)) = &self.pending else {
+            return Vec::new();
+        };
+        let line = |a: P, b: P| {
+            Entity::Line(LineSeg {
+                a: Point2::new(a[0], a[1]),
+                b: Point2::new(b[0], b[1]),
+            })
+        };
+        match (op.kind, op.stage) {
+            (Kind::Stretch, Stage::Corner2) => op.pts.first().map_or_else(Vec::new, |a| {
+                let c = [[a[0], a[1]], [cursor[0], a[1]], cursor, [a[0], cursor[1]]];
+                (0..4).map(|i| line(c[i], c[(i + 1) % 4])).collect()
+            }),
+            (Kind::Stretch, Stage::Second) => {
+                let (Some(a), Some(b), Some(base)) = (op.pts.first(), op.pts.get(1), op.pts.get(2))
+                else {
+                    return Vec::new();
+                };
+                let (lo, hi) = (
+                    [a[0].min(b[0]), a[1].min(b[1])],
+                    [a[0].max(b[0]), a[1].max(b[1])],
+                );
+                let d = [cursor[0] - base[0], cursor[1] - base[1]];
+                let mut out: Vec<Entity> = self
+                    .entities()
+                    .into_iter()
+                    .filter_map(|(_, e)| {
+                        let n = stretch_entity(&e, lo, hi, d);
+                        (n != e).then_some(n)
+                    })
+                    .collect();
+                out.push(line(*base, cursor));
+                out
+            }
+            (Kind::Chamfer, Stage::PickSecond) => {
+                let (Some(h1), Some((h2, Entity::Line(l2)))) = (
+                    op.first,
+                    self.pick(cursor, super::PICK_RADIUS_PX / self.view.px_per_unit)
+                        .and_then(|h| Some((h, self.entity_of(h)?))),
+                ) else {
+                    return Vec::new();
+                };
+                let Some(Entity::Line(l1)) = self.entity_of(h1) else {
+                    return Vec::new();
+                };
+                if h1 == h2 {
+                    return Vec::new();
+                }
+                geomods::chamfer(l1, l2, self.chamfer_d.0, self.chamfer_d.1)
+                    .map(|(a, b, c)| {
+                        let mut v = vec![Entity::Line(a), Entity::Line(b)];
+                        if c.a != c.b {
+                            v.push(Entity::Line(c));
+                        }
+                        v
+                    })
+                    .unwrap_or_default()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     fn chamfer_lines(&mut self, h1: Handle, h2: Handle) {
         let (Some(Entity::Line(l1)), Some(Entity::Line(l2))) =
             (self.entity_of(h1), self.entity_of(h2))
@@ -672,6 +739,44 @@ mod tests {
         a.click_world([2.0, 0.0]);
         a.click_world([5.0, 3.0]);
         assert_eq!(count(&a), 3);
+    }
+
+    #[test]
+    fn chamfer_and_stretch_preview_without_changing_the_drawing() {
+        let mut a = app();
+        a.add_entity(line([0.0, 0.0], [5.0, 0.0]));
+        a.add_entity(line([5.0, 0.0], [5.0, 5.0]));
+        a.submit("CHA");
+        a.submit("D");
+        a.submit("1");
+        a.submit("1");
+        a.click_world([2.0, 0.0]);
+        assert_eq!(
+            a.edit2_preview([5.0, 3.0]).len(),
+            3,
+            "two trimmed lines and the cut"
+        );
+        assert!(
+            a.edit2_preview([9.0, 9.0]).is_empty(),
+            "nothing under the cursor"
+        );
+        assert_eq!(count(&a), 2);
+        a.submit("");
+        a.submit("S");
+        a.submit("3,-1");
+        assert_eq!(
+            a.edit2_preview([5.0, 1.0]).len(),
+            4,
+            "the window rubber band"
+        );
+        a.submit("5,1");
+        a.submit("4,0");
+        let g = a.edit2_preview([6.0, 0.0]);
+        assert!(
+            g.iter()
+                .any(|e| matches!(e, Entity::Line(l) if l.a.x == 0.0 && l.b.x == 7.0))
+        );
+        assert_eq!(count(&a), 2);
     }
 
     #[test]
