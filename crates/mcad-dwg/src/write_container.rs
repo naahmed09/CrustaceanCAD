@@ -230,8 +230,9 @@ pub fn write(
 
     // Preamble and masked block.
     let mut out = vec![0u8; 0x100];
-    out.get_mut(..6)
-        .map(|d| d.copy_from_slice(version.as_bytes()));
+    if let Some(d) = out.get_mut(..6) {
+        d.copy_from_slice(version.as_bytes());
+    }
     let mut set = |off: usize, bytes: &[u8]| {
         if let Some(d) = out.get_mut(off..off + bytes.len()) {
             d.copy_from_slice(bytes);
