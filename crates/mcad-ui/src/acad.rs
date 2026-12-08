@@ -109,6 +109,11 @@ pub const ALIASES: &[(&str, &str)] = &[
     ("MS", "MSPACE"),
     ("PS", "PSPACE"),
     ("OS", "OSNAP"),
+    ("DS", "DSETTINGS"),
+    ("MV", "MVIEW"),
+    ("MS", "MSPACE"),
+    ("PS", "PSPACE"),
+    ("SE", "DSETTINGS"),
     ("ID", "ID"),
     ("PU", "PURGE"),
     ("RE", "REGEN"),
@@ -457,6 +462,10 @@ pub struct AcadState {
     pub layer_names: Vec<String>,
     /// Hand tool active on the navigation bar.
     pub pan_mode: bool,
+    /// Orbit tool active on the navigation bar: dragging turns the view.
+    pub orbit_mode: bool,
+    /// The navigation wheel is open.
+    pub wheel: bool,
     /// Lines for the command line, from the chrome (for example, "not available in the browser").
     pub notes: Vec<String>,
     /// Cursor position in world units, for the status bar.
@@ -473,6 +482,8 @@ pub struct AcadState {
     pub show_cmdline: bool,
     /// Annotation scale label.
     pub anno_scale: String,
+    /// Snap and grid spacing, polar increment, units, workspace and the settings window.
+    pub draft: crate::drafting::DraftSettings,
     /// Layers and object properties: the manager, the palette and the drop-down values.
     pub props: crate::layers_ui::PropsUi,
 }
@@ -502,6 +513,8 @@ impl Default for AcadState {
             current_layer: "0".to_string(),
             layer_names: vec!["0".to_string()],
             pan_mode: false,
+            orbit_mode: false,
+            wheel: false,
             notes: Vec::new(),
             cursor: [0.0, 0.0],
             visual_style: 0,
@@ -510,6 +523,7 @@ impl Default for AcadState {
             show_navbar: true,
             show_cmdline: true,
             anno_scale: "1:1".to_string(),
+            draft: crate::drafting::DraftSettings::default(),
             props: crate::layers_ui::PropsUi::default(),
         }
     }
@@ -527,6 +541,10 @@ impl AcadState {
             egui::Key::F10 => ("Polar", &mut self.polar),
             egui::Key::F11 => ("Object Snap Tracking", &mut self.otrack),
             egui::Key::F12 => ("Dynamic Input", &mut self.dynin),
+            egui::Key::F5 => {
+                let plane = self.draft.next_iso_plane();
+                return Some(format!("<Isoplane {plane}>"));
+            }
             _ => return None,
         };
         *flag = !*flag;
@@ -637,6 +655,7 @@ pub fn top(ctx: &Context, st: &mut ShellState, title: &str) {
     doc_tabs(ctx, st);
     app_menu(ctx, st);
     popups(ctx, st);
+    crate::drafting::settings_window(ctx, &mut st.acad);
 }
 
 fn title_bar(ctx: &Context, st: &mut ShellState, title: &str) {
@@ -1519,13 +1538,24 @@ fn popups(ctx: &Context, st: &mut ShellState) {
     let mut note: Option<String> = None;
     type StateEdit = Box<dyn FnOnce(&mut AcadState)>;
     let mut action: Option<StateEdit> = None;
+    // Status bar drop-downs open upward from their button.
+    let from_status = kind.starts_with("st:");
     let area = egui::Area::new(egui::Id::new("acad_popup"))
         .fixed_pos(anchor)
+        .pivot(if from_status {
+            Align2::RIGHT_BOTTOM
+        } else {
+            Align2::LEFT_TOP
+        })
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
             Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(150.0);
-                if let Some(cmd) = kind.strip_prefix("alt:") {
+                if let Some(rest) = kind.strip_prefix("st:") {
+                    if crate::drafting::status_popup(ui, rest, &mut st.acad) {
+                        chosen = Some(String::new());
+                    }
+                } else if let Some(cmd) = kind.strip_prefix("alt:") {
                     for (label, c) in alternates(cmd) {
                         if ui.selectable_label(false, *label).clicked() {
                             chosen = Some((*c).to_string());
@@ -1867,7 +1897,12 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
             p.text(
                 pos2(x, full.center().y),
                 Align2::LEFT_CENTER,
-                format!("{:.4}, {:.4}, 0.0000", c[0], c[1]),
+                format!(
+                    "{}, {}, {}",
+                    st.acad.draft.units.format(c[0]),
+                    st.acad.draft.units.format(c[1]),
+                    st.acad.draft.units.format(0.0)
+                ),
                 FontId::monospace(12.0),
                 TEXT_DIM,
             );
@@ -1875,15 +1910,23 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
             // Toggles from the right edge.
             let mut rx = full.max.x - 6.0;
             // Customization and workspace.
-            for (key, ic, tip) in [
-                ("custom", "menu", "Customization"),
-                ("units", "units", "Units: Decimal"),
-                ("gear", "gear", "Workspace: Drafting & Annotation"),
-            ] {
+            for (key, ic) in [("custom", "menu"), ("units", "units"), ("ws", "gear")] {
+                let tip = match key {
+                    "custom" => "Customization".to_string(),
+                    "units" => format!("Units: {}", st.acad.draft.units.name()),
+                    _ => format!(
+                        "Workspace: {}",
+                        crate::drafting::WORKSPACES[st.acad.draft.workspace]
+                    ),
+                };
                 let b = Rect::from_min_size(pos2(rx - 24.0, full.min.y + 2.0), vec2(24.0, 22.0));
                 let r = hit(ui, b, key).on_hover_text(tip);
                 hover_bg(&p, b, &r, false);
                 icons::draw(&p, b.shrink(4.0), ic);
+                if r.clicked() {
+                    st.acad.popup = Some(format!("st:{key}"));
+                    st.popup_anchor = Some(pos2(b.max.x, b.min.y));
+                }
                 rx -= 26.0;
             }
             let scale = st.acad.anno_scale.clone();
@@ -1898,7 +1941,10 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
                 FontId::proportional(12.0),
                 TEXT,
             );
-            let _ = r;
+            if r.clicked() {
+                st.acad.popup = Some("st:scale".to_string());
+                st.popup_anchor = Some(pos2(b.max.x, b.min.y));
+            }
             rx -= sw + 8.0;
             let toggles: [(&str, &str, &str); 12] = [
                 ("selcycle", "selcycle", "Selection Cycling"),
@@ -1915,6 +1961,9 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
                 ("model", "viewcube", "Model or Paper space"),
             ];
             for (key, ic, tip) in toggles {
+                if !st.acad.draft.shows(key) {
+                    continue;
+                }
                 let b = Rect::from_min_size(pos2(rx - 26.0, full.min.y + 1.0), vec2(26.0, 24.0));
                 let r = hit(ui, b, key).on_hover_text(tip);
                 let on = match key {
@@ -1933,8 +1982,31 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
                 };
                 hover_bg(&p, b, &r, on);
                 icons::draw(&p, b.shrink(5.0), ic);
+                if r.secondary_clicked() && matches!(key, "grid" | "snap" | "polar" | "otrack") {
+                    st.acad.draft.open_on(if key == "polar" || key == "otrack" {
+                        1
+                    } else {
+                        0
+                    });
+                }
                 if r.clicked() {
+                    let state = if on { "off" } else { "on" };
+                    let line = match key {
+                        "selcycle" => Some(format!("<Selection cycling {state}>")),
+                        "lweight" => Some(format!("<Lineweight display {state}>")),
+                        "otrack" => Some(format!("<Object Snap Tracking {state}>")),
+                        "iso" => Some(format!(
+                            "<Isometric drafting {state}> Isoplane {} (F5 changes plane)",
+                            crate::drafting::ISO_PLANES[st.acad.draft.iso_plane]
+                        )),
+                        "transp" => Some(format!(
+                            "<Transparency display {state}> Object transparency is not stored in this edition yet, so nothing changes on screen."
+                        )),
+                        _ => None,
+                    };
+                    st.acad.notes.extend(line);
                     match key {
+                        "model" => crate::drafting::toggle_space(&mut st.acad),
                         "selcycle" => st.acad.selcycle = !on,
                         "transp" => st.acad.transp = !on,
                         "lweight" => st.acad.lweight = !on,
@@ -1957,13 +2029,20 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
             } else {
                 "PAPER"
             };
+            let lw = text_w(ui, label, 12.0) + 10.0;
+            let lb = Rect::from_min_size(pos2(rx - 8.0 - lw, full.min.y + 2.0), vec2(lw, 22.0));
+            let lr = hit(ui, lb, "modellabel").on_hover_text("Switch between Model and Layout");
+            hover_bg(&p, lb, &lr, false);
             p.text(
-                pos2(rx - 8.0, full.center().y),
-                Align2::RIGHT_CENTER,
+                lb.center(),
+                Align2::CENTER_CENTER,
                 label,
                 FontId::proportional(12.0),
                 TEXT,
             );
+            if lr.clicked() {
+                crate::drafting::toggle_space(&mut st.acad);
+            }
         });
 }
 
@@ -2007,74 +2086,51 @@ pub fn nav_bar(ui: &mut Ui, rect: Rect, st: &mut ShellState) -> NavAction {
     for (n, (ic, tip)) in items.iter().enumerate() {
         let b = Rect::from_min_size(bar.min + vec2(2.0, 2.0 + n as f32 * 31.0), vec2(26.0, 28.0));
         let r = hit(ui, b, tip).on_hover_text(*tip);
-        let on = *ic == "pan" && st.acad.pan_mode;
+        let on = match *ic {
+            "pan" => st.acad.pan_mode,
+            "orbit" => st.acad.orbit_mode,
+            "wheel" => st.acad.wheel,
+            _ => false,
+        };
         hover_bg(&p, b, &r, on);
         icons::draw(&p, b.shrink(4.0), ic);
         if r.clicked() {
             match *ic {
-                "pan" => st.acad.pan_mode = !st.acad.pan_mode,
+                "pan" => {
+                    st.acad.pan_mode = !st.acad.pan_mode;
+                    st.acad.orbit_mode = false;
+                    st.acad.wheel = false;
+                }
+                "orbit" => {
+                    st.acad.orbit_mode = !st.acad.orbit_mode;
+                    st.acad.pan_mode = false;
+                    st.acad.wheel = false;
+                    if st.acad.orbit_mode {
+                        st.acad
+                            .notes
+                            .push("Drag sideways to turn the view. Press Esc to exit.".to_string());
+                    }
+                }
+                "wheel" => {
+                    st.acad.wheel = !st.acad.wheel;
+                    st.acad.pan_mode = false;
+                    st.acad.orbit_mode = false;
+                    if st.acad.wheel {
+                        st.acad.notes.push(
+                            "Navigation wheel: drag a wedge to zoom, pan or turn the view; click Rewind to go back. Press Esc to close.".to_string(),
+                        );
+                    }
+                }
                 "zoomext" => action = NavAction::ZoomExtents,
-                "wheel" | "orbit" => st.acad.notes.push(format!(
-                    "{tip} needs 3D, which this edition does not have yet."
-                )),
+                "viewcube" => st
+                    .acad
+                    .notes
+                    .push("ShowMotion needs 3D, which this edition does not have yet.".to_string()),
                 _ => {}
             }
         }
     }
     action
-}
-
-/// Draws the view cube (top view with compass) at the top right of `rect`.
-pub fn view_cube(ui: &mut Ui, rect: Rect) {
-    let p = ui.painter().clone();
-    let c = pos2(rect.max.x - 78.0, rect.min.y + 78.0);
-    let hov = ui
-        .input(|i| i.pointer.hover_pos())
-        .is_some_and(|h| h.distance(c) < 62.0);
-    let a = if hov { 235 } else { 150 };
-    let ring = Color32::from_rgba_unmultiplied(190, 200, 215, a);
-    p.circle_stroke(c, 56.0, Stroke::new(1.5_f32, ring));
-    for (label, off) in [
-        ("N", vec2(0.0, -48.0)),
-        ("E", vec2(48.0, 0.0)),
-        ("S", vec2(0.0, 48.0)),
-        ("W", vec2(-48.0, 0.0)),
-    ] {
-        p.text(
-            c + off,
-            Align2::CENTER_CENTER,
-            label,
-            FontId::proportional(12.0),
-            ring,
-        );
-    }
-    let face = Rect::from_center_size(c, vec2(44.0, 44.0));
-    p.rect_filled(
-        face,
-        3.0,
-        Color32::from_rgba_unmultiplied(210, 218, 230, if hov { 70 } else { 36 }),
-    );
-    p.rect_stroke(
-        face,
-        3.0,
-        Stroke::new(1.5_f32, ring),
-        egui::StrokeKind::Inside,
-    );
-    p.text(
-        c,
-        Align2::CENTER_CENTER,
-        "TOP",
-        FontId::proportional(12.0),
-        Color32::from_rgba_unmultiplied(230, 235, 245, a + 20),
-    );
-    p.text(
-        c + vec2(0.0, 74.0),
-        Align2::CENTER_CENTER,
-        "WCS",
-        FontId::proportional(11.0),
-        ring,
-    );
-    caret(&p, c + vec2(18.0, 74.0), ring);
 }
 
 /// Draws the Start tab content: a plain page with a way to start drawing.
