@@ -67,7 +67,10 @@ pub fn read_dxf(bytes: &[u8]) -> Result<(Database, String), String> {
     if !r.warnings.is_empty() {
         note.push_str(&format!("{} warnings while reading.", r.warnings.len()));
     }
-    Ok((doc.db, note.trim().to_string()))
+    // Hatches and multiline text come out of the file as records; draw them.
+    let mut db = doc.db;
+    mcad_cmd::annotgeom::draw_missing(&mut db, 4);
+    Ok((db, note.trim().to_string()))
 }
 
 /// The name with `.dxf` added when it has no extension, and with no folder part for display.
@@ -149,6 +152,7 @@ impl App {
         self.last_point = None;
         self.prompt.clear();
         self.pending = None;
+        self.lay.reset();
         self.file.saved = self.document().map(|d| d.db.clone());
         self.file.name = name;
         self.view = super::View::default();
@@ -413,6 +417,60 @@ mod tests {
         app.open_bytes("bad.dxf", b"this is not dxf");
         assert_eq!(count(&app), n);
         assert!(app.log.last().is_some_and(|l| l.contains("Cannot open")));
+    }
+
+    #[test]
+    fn a_hatch_and_multiline_text_survive_save_and_open() {
+        let mut app = App::new();
+        for line in ["RECTANG", "0,0", "20,20", "HATCH", "10,10", ""] {
+            app.submit(line);
+        }
+        for line in ["MTEXT", "30,20", "H", "1", "40,10", "first\\Psecond"] {
+            app.submit(line);
+        }
+        let drawn = |a: &App| {
+            a.document().map_or(0, |d| {
+                d.db.objects()
+                    .filter(|r| {
+                        r.owner.is_some() && matches!(r.kind, mcad_db::ObjectKind::Entity { .. })
+                    })
+                    .count()
+            })
+        };
+        let before = drawn(&app);
+        assert!(before > 3, "the hatch and text draw entities");
+        let bytes = mcad_dxf::writer::write_ascii(&app.document().expect("doc").db);
+        let mut other = App::new();
+        other.open_bytes("h.dxf", bytes.as_bytes());
+        assert_eq!(drawn(&other), before);
+        let kinds = other.document().map_or(0, |d| {
+            d.db.objects()
+                .filter(|r| matches!(r.kind, mcad_db::ObjectKind::Annotation(_)))
+                .count()
+        });
+        assert_eq!(kinds, 2);
+    }
+
+    #[test]
+    fn erasing_every_line_of_a_hatch_removes_the_hatch_and_undo_brings_it_back() {
+        let mut app = App::new();
+        for line in ["RECTANG", "0,0", "20,20", "HATCH", "10,10", ""] {
+            app.submit(line);
+        }
+        let hatches = |a: &App| {
+            a.document().map_or(0, |d| {
+                d.db.objects()
+                    .filter(|r| matches!(r.kind, mcad_db::ObjectKind::Annotation(_)))
+                    .count()
+            })
+        };
+        assert_eq!(hatches(&app), 1);
+        app.select_all();
+        app.submit("ERASE");
+        assert_eq!(hatches(&app), 0);
+        assert_eq!(count(&app), 0);
+        app.submit("UNDO");
+        assert_eq!(hatches(&app), 1);
     }
 
     #[test]

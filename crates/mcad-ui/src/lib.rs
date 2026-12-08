@@ -18,6 +18,7 @@ pub mod drafting;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod host;
 pub mod icons;
+pub mod layers_ui;
 pub mod layout;
 pub mod nav;
 pub mod palette;

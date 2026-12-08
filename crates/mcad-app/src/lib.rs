@@ -28,6 +28,7 @@ use mcad_ui::shell::{self, ConflictAction, ShellState};
 
 mod edit;
 pub mod file;
+mod layers;
 mod modify;
 mod nav;
 mod paper;
@@ -104,6 +105,8 @@ pub struct App {
     nav: nav::NavState,
     /// Layout tabs: sheets, viewports and paper/model space.
     paper: paper::PaperState,
+    /// Layer settings, and which entities have been seen.
+    lay: layers::LayerState,
 }
 
 /// Commands the application runs itself, because the command session does not have them.
@@ -119,6 +122,8 @@ enum Pending {
     OpenName,
     ConfirmSave(file::Then),
     Mview,
+    Layer(layers::LayerOp),
+    Match(layers::MatchStage),
 }
 
 impl Default for App {
@@ -187,6 +192,7 @@ impl App {
             track: track::TrackState::default(),
             nav: nav::NavState::default(),
             paper: paper::PaperState::default(),
+            lay: layers::LayerState::default(),
         }
     }
 
@@ -345,6 +351,8 @@ impl App {
                 Pending::Mview => self.mview_input(&up),
                 Pending::Modify(op) => self.modify_input(op, text),
                 Pending::Edit(op) => self.edit_input(op, text),
+                Pending::Layer(op) => self.layer_input(op, text),
+                Pending::Match(stage) => self.match_input(&stage, text),
                 Pending::Mode(name) => {
                     self.prompt.clear();
                     let a = &mut self.shell.acad;
@@ -371,6 +379,9 @@ impl App {
             .iter()
             .find(|(a, _)| *a == up)
             .map_or(up.clone(), |(_, t)| (*t).to_string());
+        if self.run_layer_command(&resolved) {
+            return true;
+        }
         match resolved.as_str() {
             "ZOOM" => {
                 self.prompt = "Specify corner of window, enter a scale factor (nX or nXP), or [All/Center/Dynamic/Extents/Previous/Scale/Window/Object] <real time>:".to_string();
@@ -444,6 +455,7 @@ impl App {
 
     /// Publishes local changes and refreshes the conflicts panel.
     fn after_change(&mut self) {
+        self.stamp_new_entities();
         if let Some(doc) = self.session.document_mut() {
             match self.collab.publish(doc) {
                 Ok(ops) => self.outbox.extend(ops),
@@ -516,6 +528,20 @@ impl App {
         } else if self.session.active_command().is_some() {
             self.submit(&format!("{x:.4},{y:.4}"));
             self.last_point = self.session.active_command().is_some().then_some(point);
+        } else if matches!(
+            self.pending,
+            Some(Pending::Match(_))
+                | Some(Pending::Layer(
+                    layers::LayerOp::MakeCurrent
+                        | layers::LayerOp::Off
+                        | layers::LayerOp::Freeze
+                        | layers::LayerOp::Lock
+                        | layers::LayerOp::Isolate
+                        | layers::LayerOp::Delete
+                        | layers::LayerOp::MatchDest
+                ))
+        ) {
+            self.layer_click(point);
         } else if matches!(self.pending, Some(Pending::Edit(_))) {
             if let Some(Pending::Edit(op)) = self.pending.take() {
                 self.edit_click(op, point);
@@ -707,17 +733,7 @@ impl App {
     /// The entity nearest to a world point within `tol` world units, if any.
     #[must_use]
     pub fn pick(&self, p: [f64; 2], tol: f64) -> Option<Handle> {
-        let doc = self.document()?;
-        doc.db
-            .objects()
-            .filter_map(|o| match &o.kind {
-                ObjectKind::Entity { geometry, .. } => pick::distance(geometry, p)
-                    .filter(|d| *d <= tol)
-                    .map(|d| (d, o.handle)),
-                _ => None,
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, h)| h)
+        self.pick_entity(p, tol, true)
     }
 
     /// Erases the selected entities as one undo step each.
@@ -984,15 +1000,7 @@ impl mcad_ui::shell::ShellApp for App {
         self.shell.acad.current_layer = self
             .document()
             .map_or_else(|| "0".to_string(), |d| d.current_layer.clone());
-        if !self
-            .shell
-            .acad
-            .layer_names
-            .contains(&self.shell.acad.current_layer)
-        {
-            let cur = self.shell.acad.current_layer.clone();
-            self.shell.acad.layer_names.push(cur);
-        }
+        self.sync_props_ui();
 
         acad::top(ctx, &mut self.shell, "RustCad");
         acad::status_bar(ctx, &mut self.shell);
@@ -1014,6 +1022,8 @@ impl mcad_ui::shell::ShellApp for App {
         if self.shell.acad.show_palettes {
             shell::draw_palettes(ctx, &mut self.shell);
         }
+        mcad_ui::layers_ui::draw(ctx, &mut self.shell);
+        self.apply_ui_edits();
 
         let mut clicked: Option<[f64; 2]> = None;
         egui::CentralPanel::default()
