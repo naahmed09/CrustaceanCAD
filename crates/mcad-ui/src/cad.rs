@@ -219,11 +219,11 @@ const ANNOTATE: &[PanelSpec] = &[
 const PARAMETRIC: &[PanelSpec] = &[
     (
         "Geometric",
-        "L|Auto Constrain|AUTOCONSTRAIN|polar;S|Coincident|GCCOINCIDENT|point;S|Perpendicular|GCPERPENDICULAR|ortho;S|Parallel|GCPARALLEL|line;S|Horizontal|GCHORIZONTAL|line;S|Vertical|GCVERTICAL|line;S|Tangent|GCTANGENT|circle;S|Equal|GCEQUAL|dist",
+        "L|Auto Constrain|AUTOCONSTRAIN|polar;S|Coincident|GCCOINCIDENT|point;S|Collinear|GCCOLLINEAR|line;S|Concentric|GCCONCENTRIC|circle;S|Fixed|GCFIXED|point;S|Parallel|GCPARALLEL|line;S|Perpendicular|GCPERPENDICULAR|ortho;S|Horizontal|GCHORIZONTAL|line;S|Vertical|GCVERTICAL|line;S|Tangent|GCTANGENT|circle;S|Smooth|GCSMOOTH|arc;S|Symmetric|GCSYMMETRIC|mirror;S|Equal|GCEQUAL|dist",
     ),
     (
         "Dimensional",
-        "L|Linear|DCLINEAR|dim;S|Aligned|DCALIGNED|dim;S|Radius|DCRADIUS|dim;S|Angular|DCANGULAR|dim",
+        "L|Linear|DCLINEAR|dim;S|Aligned|DCALIGNED|dim;S|Horizontal|DCHORIZONTAL|dim;S|Vertical|DCVERTICAL|dim;S|Radius|DCRADIUS|dim;S|Diameter|DCDIAMETER|dim;S|Angular|DCANGULAR|dim",
     ),
     (
         "Manage",

@@ -19,6 +19,8 @@ pub mod blockcmd;
 pub mod blockedit;
 pub mod clipedit;
 pub mod collab;
+pub mod constraintcmd;
+pub mod constraints;
 pub mod customize;
 pub mod dbcmd;
 pub mod dimcmd;
@@ -130,7 +132,9 @@ impl Document {
         // so one UNDO reverts both (ADR-0018).
         let depth = self.history.undo_depth();
         if depth > 0 {
-            let followed = dimcmd::refresh_anchored(self);
+            // Constrained geometry is solved first, so dimensions follow the solved shapes.
+            let solved = constraints::refresh(self);
+            let followed = dimcmd::refresh_anchored(self) || solved;
             // An annotation whose drawn entities were all erased goes with them.
             let pruned = annotgeom::prune_orphans(self);
             if followed || pruned {

@@ -1045,6 +1045,7 @@ dependencies = [
 name = "mcad-cmd"
 version = "0.0.0"
 dependencies = [
+ "mcad-constraint",
  "mcad-db",
  "mcad-dim",
  "mcad-geom",
