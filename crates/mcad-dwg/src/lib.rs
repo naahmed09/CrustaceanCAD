@@ -15,6 +15,7 @@ pub mod lz77;
 pub mod objects;
 pub mod raw;
 pub mod read;
+pub mod write_container;
 
 pub use error::DwgError;
 pub use read::{DwgReport, read_dwg};

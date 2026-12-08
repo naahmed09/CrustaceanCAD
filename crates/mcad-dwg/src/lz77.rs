@@ -52,6 +52,27 @@ impl Src<'_> {
     }
 }
 
+/// Encodes `data` as one literal run, which every decoder accepts. It does not shrink the data.
+/// Runs shorter than four bytes cannot be encoded, so such input is zero-padded to four bytes.
+#[must_use]
+pub fn compress_literals(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() + 8);
+    let n = data.len().max(4);
+    if n <= 18 {
+        out.push((n - 3) as u8);
+    } else {
+        out.push(0);
+        let v = n - 18;
+        let zeros = (v - 1) / 255;
+        out.extend(std::iter::repeat_n(0u8, zeros));
+        out.push((v - zeros * 255) as u8);
+    }
+    out.extend_from_slice(data);
+    out.extend(std::iter::repeat_n(0u8, n - data.len()));
+    out.push(0x11);
+    out
+}
+
 /// Decompresses `src`, failing if the output would pass `max_out` bytes.
 ///
 /// # Errors
@@ -147,6 +168,15 @@ mod tests {
             decompress(&[0x02, b'h', b'e', b'l', b'l', b'o', 0x11], 100).unwrap_or_default(),
             b"hello"
         );
+    }
+
+    #[test]
+    fn literal_runs_round_trip_at_every_length() {
+        for n in [0usize, 1, 3, 4, 17, 18, 19, 272, 273, 274, 29696, 70000] {
+            let data: Vec<u8> = (0..n).map(|i| (i * 7) as u8).collect();
+            let back = decompress(&compress_literals(&data), 1 << 20).unwrap_or_default();
+            assert_eq!(back.get(..n), Some(data.as_slice()), "n = {n}");
+        }
     }
 
     #[test]

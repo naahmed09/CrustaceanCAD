@@ -81,3 +81,37 @@ fn truncating_or_flipping_bytes_never_panics() {
         let _ = mcad_dwg::read_dwg(&b);
     }
 }
+
+#[test]
+fn container_round_trips_every_section() {
+    use mcad_dwg::{container, write_container};
+    let original = container::parse(&sample()).expect("parse");
+    let small = [
+        "AcDb:Preview",
+        "AcDb:SummaryInfo",
+        "AcDb:AppInfo",
+        "AcDb:AppInfoHistory",
+    ];
+    let sections: Vec<(String, Vec<u8>, bool)> = original
+        .sections
+        .iter()
+        .filter(|(n, _)| !n.is_empty())
+        .map(|(n, d)| (n.clone(), d.clone(), !small.contains(&n.as_str())))
+        .collect();
+    let bytes = write_container::write("AC1032", original.codepage, &sections).expect("write");
+    let again = container::parse(&bytes).expect("reparse");
+    assert_eq!(again.version, "AC1032");
+    for (name, data, _) in &sections {
+        assert_eq!(again.sections.get(name), Some(data), "section {name}");
+    }
+    // The drawing itself still reads the same.
+    let (db, _) = mcad_dwg::read_dwg(&bytes).expect("reads");
+    assert_eq!(
+        db.objects().count(),
+        mcad_dwg::read_dwg(&sample())
+            .expect("orig")
+            .0
+            .objects()
+            .count()
+    );
+}
