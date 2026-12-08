@@ -13,7 +13,7 @@ use std::rc::Rc;
 use mcad_db::Entity;
 
 use crate::draw::{Drafter, Step};
-use crate::undo::{add_entities, redo, undo};
+use crate::undo::add_entities;
 use crate::{Outcome, Session};
 
 /// The draw commands by full name.
@@ -75,6 +75,7 @@ pub fn install(session: &mut Session) {
                     if let Err(e) = add_entities(&mut doc.db, &mut doc.history, &fresh, &layer) {
                         return Outcome::Error(format!("could not store the entities: {e}"));
                     }
+                    doc.record_db_change();
                 }
             }
             outcome
@@ -85,6 +86,7 @@ pub fn install(session: &mut Session) {
     }
     session.register("UNDO", undo_command);
     crate::dimcmd::install(session);
+    crate::blockedit::install(session);
     session.register("REDO", redo_command);
 }
 
@@ -101,7 +103,7 @@ fn step_outcome(step: Step, drafter: &Drafter) -> Outcome {
 fn undo_command(s: &mut Session, _: &str) -> Outcome {
     match s.document_mut() {
         Some(doc) => {
-            if undo(&mut doc.db, &mut doc.history) {
+            if doc.undo_step() {
                 Outcome::Done
             } else {
                 Outcome::Error("nothing to undo".to_string())
@@ -114,7 +116,7 @@ fn undo_command(s: &mut Session, _: &str) -> Outcome {
 fn redo_command(s: &mut Session, _: &str) -> Outcome {
     match s.document_mut() {
         Some(doc) => {
-            if redo(&mut doc.db, &mut doc.history) {
+            if doc.redo_step() {
                 Outcome::Done
             } else {
                 Outcome::Error("nothing to redo".to_string())

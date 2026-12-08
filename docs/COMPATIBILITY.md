@@ -32,7 +32,7 @@ Every row that is not `none` must name its tests in the Tests column. `tools/cor
 | Leaders and multileaders | Drawing model | edit | `crates/mcad-dim/src/leader.rs` tests, `crates/mcad-cmd/src/dimcmd.rs` tests | LEADER on the command line, stored as lines. No multileader entity. Default sizes are ours |
 | Hatches (display) | Drawing model | edit | `crates/mcad-hatch` tests | Pattern parser and clipped generation. Not drawn in the viewer. Gradient is a marker only |
 | Hatches (creation, islands) | Drawing model | edit | `crates/mcad-hatch` tests | Island pairing in generation only. No hatch entity and no creation command |
-| Blocks and attributes | Drawing model | edit | `crates/mcad-db/src/blocks.rs` tests, `crates/mcad-cmd` blockcmd tests | Transform and MINSERT model. INSERT and ATTRIB are not read from files |
+| Blocks and attributes | Drawing model | edit | `crates/mcad-db/src/blocks.rs` tests, `crates/mcad-cmd` blockcmd tests, `crates/mcad-cmd/src/blockedit.rs` tests | BLOCK from a window selection and INSERT on the command line. Block changes are undo steps. MINSERT model. Blocks, INSERT and ATTRIB are not read from or written to files |
 | Dynamic blocks, stage 1: visibility, linear, flip, rotation, lookup, linear grip | Drawing model | edit | `mcad-cmd::dynblock` tests (coordinate golden) | Model only. Rules follow public conventions, unvalidated against AutoCAD |
 | Dynamic blocks, stage 2: XY, polar (moves the block), array (MINSERT columns) | Drawing model | edit | `mcad-cmd::dynblock` stage 2 tests | Model only. Polar differs from AutoCAD's polar action (not modelled) |
 | Dynamic blocks: polar action with its own grips and geometry | Drawing model | none | — | Not supported yet. Listed so it is not mistaken for done |

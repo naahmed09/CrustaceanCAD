@@ -13,6 +13,7 @@
 )]
 
 pub mod blockcmd;
+pub mod blockedit;
 pub mod clipedit;
 pub mod customize;
 pub mod dbcmd;
@@ -86,7 +87,20 @@ fn call_cmd(cmd: &Cmd, s: &mut Session, text: &str) -> Outcome {
     }
 }
 
-/// An open drawing: its database and the undo history of its changes.
+/// One step of the document journal.
+#[derive(Debug, Clone)]
+enum Step {
+    /// A committed change to the database. Its undo and redo live in `Document::history`.
+    Db,
+    /// A block library state: the state before a change (on the undo side), or after it (on the
+    /// redo side).
+    Blocks(blockcmd::BlockLibrary),
+}
+
+/// An open drawing: its database, its block library, and the journal of their changes.
+///
+/// UNDO and REDO go through one journal, so they undo the last change of either kind. A block
+/// change is one step. A database change is one step, made with [`Document::record_db_change`].
 #[derive(Debug, Default)]
 pub struct Document {
     /// The drawing's objects.
@@ -97,6 +111,74 @@ pub struct Document {
     pub current_layer: String,
     /// The dimension styles of the drawing.
     pub dim_styles: mcad_db::dimstyle::DimStyles,
+    /// The block definitions and inserts of the drawing.
+    pub blocks: blockcmd::BlockLibrary,
+    undo_steps: Vec<Step>,
+    redo_steps: Vec<Step>,
+}
+
+impl Document {
+    /// Notes that one database change was just committed, so UNDO can find it.
+    pub fn record_db_change(&mut self) {
+        self.undo_steps.push(Step::Db);
+        self.redo_steps.clear();
+    }
+
+    /// Applies a change to the block library as one journal step. A call that leaves the library
+    /// as it was adds no step.
+    pub fn change_blocks<R>(&mut self, f: impl FnOnce(&mut blockcmd::BlockLibrary) -> R) -> R {
+        let before = self.blocks.clone();
+        let result = f(&mut self.blocks);
+        if self.blocks != before {
+            self.undo_steps.push(Step::Blocks(before));
+            self.redo_steps.clear();
+        }
+        result
+    }
+
+    /// Undoes the last journal step. Returns false when there is nothing to undo.
+    pub fn undo_step(&mut self) -> bool {
+        let Some(step) = self.undo_steps.pop() else {
+            return false;
+        };
+        match step {
+            Step::Db => {
+                if crate::undo::undo(&mut self.db, &mut self.history) {
+                    self.redo_steps.push(Step::Db);
+                    true
+                } else {
+                    false
+                }
+            }
+            Step::Blocks(before) => {
+                let current = std::mem::replace(&mut self.blocks, before);
+                self.redo_steps.push(Step::Blocks(current));
+                true
+            }
+        }
+    }
+
+    /// Redoes the last undone journal step. Returns false when there is nothing to redo.
+    pub fn redo_step(&mut self) -> bool {
+        let Some(step) = self.redo_steps.pop() else {
+            return false;
+        };
+        match step {
+            Step::Db => {
+                if crate::undo::redo(&mut self.db, &mut self.history) {
+                    self.undo_steps.push(Step::Db);
+                    true
+                } else {
+                    false
+                }
+            }
+            Step::Blocks(after) => {
+                let current = std::mem::replace(&mut self.blocks, after);
+                self.undo_steps.push(Step::Blocks(current));
+                true
+            }
+        }
+    }
 }
 
 /// The state a running command needs: the last command for repeat, and the transcript.
@@ -298,6 +380,9 @@ impl Session {
             history: mcad_db::txn::History::default(),
             current_layer: "0".to_string(),
             dim_styles,
+            blocks: blockcmd::BlockLibrary::default(),
+            undo_steps: Vec::new(),
+            redo_steps: Vec::new(),
         });
     }
 

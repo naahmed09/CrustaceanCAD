@@ -112,7 +112,10 @@ pub fn set_current_layer(doc: &mut Document, name: &str) -> Result<(), String> {
             color: 7,
         };
         match tx.add(&mut doc.db, kind, None) {
-            Ok(_) => tx.commit(&mut doc.history),
+            Ok(_) => {
+                tx.commit(&mut doc.history);
+                doc.record_db_change();
+            }
             Err(e) => {
                 tx.abort(&mut doc.db);
                 return Err(format!("could not create layer {name}: {e}"));
@@ -202,7 +205,10 @@ fn finish(s: &mut Session, result: Result<DimBlock, DimError>) -> Outcome {
     };
     let layer = doc.current_layer.clone();
     match add_entities(&mut doc.db, &mut doc.history, &entities, &layer) {
-        Ok(_) => Outcome::Done,
+        Ok(_) => {
+            doc.record_db_change();
+            Outcome::Done
+        }
         Err(e) => Outcome::Error(format!("could not store the dimension: {e}")),
     }
 }

@@ -224,7 +224,7 @@ fn table_kind(name: &str, s: &str) -> Result<TableKind, LispError> {
     }
 }
 
-fn entity_type(e: &Entity) -> &'static str {
+pub(crate) fn entity_type(e: &Entity) -> &'static str {
     match e {
         Entity::Line(_) => "LINE",
         Entity::Circle(_) => "CIRCLE",
@@ -517,7 +517,7 @@ fn entdel(env: &mut DrawingEnv, args: &[Value]) -> R {
     })
 }
 
-fn entity_bounds(e: &Entity) -> Bounds2 {
+pub(crate) fn entity_bounds(e: &Entity) -> Bounds2 {
     match e {
         Entity::Line(seg) => Bounds2::from_corners(seg.a, seg.b),
         Entity::Circle(c) => around(c.center, c.radius),

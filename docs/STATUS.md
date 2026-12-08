@@ -823,3 +823,18 @@ Requested after the Phase 11 audit: "do everything you can without my files". Th
 - The DIM variables are not read from or written to DXF DIMSTYLE records.
 - Nothing is checked against AutoCAD. Dimension geometry and label formats follow the public conventions as we read them.
 
+## Engineering item 3: BLOCK from a selection, and block changes in the undo journal (P11.10, partial, 2026-12-08)
+
+- BLOCK on the command line: name, base point, then windows (two corners, for example `9,9 13,11`) pick the entities whose whole box lies inside. Enter finishes. The picked entities become the block's items, moved so the base point is at the origin. The source entities stay in the drawing.
+- INSERT on the command line: block name and point. It places the block at scale 1 and no rotation, and its drawn entities go on the current layer.
+- Undo journal: `Document` keeps one journal for database changes and block-library changes. UNDO and REDO reverse the last change of either kind, in order. A block definition is one step. An INSERT is two steps (the insert record, then the drawn entities). A call that leaves the library unchanged adds no step.
+- Tests: `crates/mcad-cmd/src/blockedit.rs` (6 tests), including undo and redo of a block, and an interleaved undo of database and block changes.
+
+**Not done or limited:**
+- Block definitions and inserts are not saved to or read from DXF files. They last for the session.
+- No attribute prompts on INSERT, no scale or rotation prompts, and no block editor.
+- Source entities are not replaced by the block (BLOCK never deletes them, which is what AutoCAD does by default for BLOCK; the option to delete is not offered).
+- Selection by window uses bounding boxes, so an arc or circle inside a window's box that extends outside it is not selected in some corner cases.
+- INSERT's two undo steps mean UNDO is needed twice to remove a placed block.
+- Nothing is checked against AutoCAD.
+
