@@ -1029,8 +1029,10 @@ dependencies = [
  "mcad-db",
  "mcad-dim",
  "mcad-geom",
+ "mcad-hatch",
  "mcad-index",
  "mcad-lisp",
+ "mcad-text",
  "proptest",
 ]
 
@@ -1062,6 +1064,7 @@ version = "0.0.0"
 dependencies = [
  "mcad-db",
  "mcad-geom",
+ "mcad-hatch",
  "proptest",
 ]
 

@@ -5,6 +5,7 @@
 use crate::binary::{SENTINEL, int_is_32_bit};
 use crate::pairs::{Pair, ValueKind, value_kind, value_text};
 use mcad_db::dimstyle::{self, DimRecord, DimShape, DimValue};
+use mcad_db::{AnnotShape, Annotation};
 use mcad_db::{BlockItem, Database, Entity, Handle, InsertSpec, ObjectKind, RawValue, TableKind};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -191,11 +192,21 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
         .filter(|r| matches!(r.kind, ObjectKind::Insert { .. }))
         .map(|r| r.handle)
         .collect();
+    // Annotations written as their own entity (HATCH, MTEXT) leave out the entities that draw
+    // them. The drawn entities of the other kinds are written as plain entities.
+    let annotations: BTreeMap<Handle, bool> = db
+        .objects()
+        .filter_map(|r| match &r.kind {
+            ObjectKind::Annotation(a) => Some((r.handle, a.shape.has_dxf_entity())),
+            _ => None,
+        })
+        .collect();
     for rec in db.objects() {
-        if rec
-            .owner
-            .is_some_and(|o| inserts.contains(&o) || dim_blocks.contains_key(&o))
-        {
+        if rec.owner.is_some_and(|o| {
+            inserts.contains(&o)
+                || dim_blocks.contains_key(&o)
+                || annotations.get(&o).copied().unwrap_or(false)
+        }) {
             continue;
         }
         match &rec.kind {
@@ -203,7 +214,11 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
                 geometry,
                 layer,
                 extra,
-            } => write_entity(&mut push, rec.handle, rec.owner, geometry, layer, extra),
+            } => {
+                let owner = rec.owner.filter(|o| !annotations.contains_key(o));
+                write_entity(&mut push, rec.handle, owner, geometry, layer, extra);
+            }
+            ObjectKind::Annotation(a) => write_annotation(&mut push, rec.handle, a),
             ObjectKind::Insert { spec, layer } => {
                 write_insert(&mut push, rec.handle, rec.owner, spec, layer);
             }
@@ -648,4 +663,107 @@ pub fn write_binary(db: &Database) -> Vec<u8> {
         }
     }
     out
+}
+
+/// Writes a HATCH or MTEXT annotation as its DXF entity. Other kinds write nothing here: their
+/// drawn entities are written on their own.
+fn write_annotation(push: &mut impl FnMut(i32, RawValue), handle: Handle, a: &Annotation) {
+    let s = |t: &str| RawValue::Str(t.to_string());
+    let r = RawValue::Real;
+    let int = |v: usize| RawValue::Int(i64::try_from(v).unwrap_or(i64::MAX));
+    match &a.shape {
+        AnnotShape::Hatch {
+            loops,
+            pattern,
+            scale,
+            angle_deg,
+        } => {
+            let solid = pattern.eq_ignore_ascii_case("SOLID");
+            let def = if solid {
+                None
+            } else {
+                mcad_hatch::builtin::builtin(pattern)
+            };
+            push(0, s("HATCH"));
+            push(5, s(&format!("{handle}")));
+            push(100, s("AcDbEntity"));
+            push(8, s(&a.layer));
+            push(100, s("AcDbHatch"));
+            for c in [10, 20, 30] {
+                push(c, r(0.0));
+            }
+            push(210, r(0.0));
+            push(220, r(0.0));
+            push(230, r(1.0));
+            push(2, s(&pattern.to_ascii_uppercase()));
+            push(70, RawValue::Int(i64::from(solid)));
+            push(71, RawValue::Int(0));
+            push(91, int(loops.len()));
+            for (i, lp) in loops.iter().enumerate() {
+                // 1 = external, 2 = polyline path.
+                push(92, RawValue::Int(if i == 0 { 3 } else { 2 }));
+                push(72, RawValue::Int(0));
+                push(73, RawValue::Int(1));
+                push(93, int(lp.len()));
+                for p in lp {
+                    push(10, r(p.x));
+                    push(20, r(p.y));
+                }
+                push(97, RawValue::Int(0));
+            }
+            push(75, RawValue::Int(0));
+            push(76, RawValue::Int(1));
+            if let Some(def) = def {
+                push(52, r(*angle_deg));
+                push(41, r(*scale));
+                push(77, RawValue::Int(0));
+                push(78, int(def.lines.len()));
+                // The family lines are written already turned by the angle and scaled.
+                let (sin, cos) = angle_deg.to_radians().sin_cos();
+                let turn = |v: (f64, f64)| (v.0 * cos - v.1 * sin, v.0 * sin + v.1 * cos);
+                for l in &def.lines {
+                    let (bx, by) = turn(l.base);
+                    let (ox, oy) = turn(l.offset);
+                    push(53, r(l.angle_deg + angle_deg));
+                    push(43, r(bx * scale));
+                    push(44, r(by * scale));
+                    push(45, r(ox * scale));
+                    push(46, r(oy * scale));
+                    push(79, int(l.dashes.len()));
+                    for d in &l.dashes {
+                        push(49, r(d * scale));
+                    }
+                }
+            }
+            push(98, RawValue::Int(0));
+        }
+        AnnotShape::MText {
+            at,
+            width,
+            height,
+            text,
+        } => {
+            push(0, s("MTEXT"));
+            push(5, s(&format!("{handle}")));
+            push(100, s("AcDbEntity"));
+            push(8, s(&a.layer));
+            push(100, s("AcDbMText"));
+            push(10, r(at.x));
+            push(20, r(at.y));
+            push(30, r(0.0));
+            push(40, r(*height));
+            push(41, r(*width));
+            push(71, RawValue::Int(1));
+            push(72, RawValue::Int(1));
+            // Text goes in chunks of at most 250 characters: code 3 for all but the last.
+            let chars: Vec<char> = text.chars().collect();
+            let mut chunks: Vec<String> = chars.chunks(250).map(|c| c.iter().collect()).collect();
+            let last = chunks.pop().unwrap_or_default();
+            for c in chunks {
+                push(3, s(&c));
+            }
+            push(1, s(&last));
+        }
+        _ => {}
+    }
 }
