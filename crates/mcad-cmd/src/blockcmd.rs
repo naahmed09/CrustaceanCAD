@@ -1,7 +1,7 @@
 //! Block commands: BLOCK, INSERT, WBLOCK, BEDIT and redefinition (P7.1, partial).
 //!
 //! - [`BlockLibrary`] holds the block definitions of a drawing. Names are case-blind
-//!   and stored upper-case. Names may not contain the characters AutoCAD forbids.
+//!   and stored upper-case. Names may not contain the characters the reference application forbids.
 //! - BLOCK defines a block from items (`define`). Defining an existing name redefines it.
 //!   Inserts look the block up by name when they are expanded, so every insert of a
 //!   redefined block shows the new definition, including inserts nested in other blocks.
@@ -17,8 +17,8 @@
 //!
 //! Not done: BLOCK from selected drawing entities, attribute editing (ATTDEF, ATTEDIT,
 //! ATTSYNC is P7.2), saving the library into the drawing file, and the block editor's
-//! palette and grips. Whether redefining a block updates inserts exactly as AutoCAD does
-//! (including the warnings it gives) needs AutoCAD to check: **unvalidated**.
+//! palette and grips. Whether redefining a block updates inserts exactly as the reference application does
+//! (including the warnings it gives) needs a reference application to check: **unvalidated**.
 
 use std::collections::BTreeMap;
 
@@ -26,7 +26,7 @@ use mcad_db::Entity;
 use mcad_db::blocks::{BlockError, BlockItem, InsertSpec, expand};
 use mcad_geom::{Circle2, LineSeg, Point2};
 
-/// Characters AutoCAD does not allow in block names.
+/// Characters the reference application does not allow in block names.
 const FORBIDDEN: &[char] = &['<', '>', '/', '\\', '"', ':', ';', '?', '*', '|', '=', '`'];
 
 /// Errors from block commands.

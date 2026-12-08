@@ -3,7 +3,7 @@
 //!
 //! - [`DimVar`] lists the variables this model knows, with their type and default.
 //!   Defaults are from our own notes and must be checked against a reference
-//!   application (needs AutoCAD files). Variables not listed here are not yet modelled.
+//!   application (needs reference files). Variables not listed here are not yet modelled.
 //! - A [`DimStyle`] holds values for some variables and may name a parent style. A
 //!   value not set here is inherited from the parent. Unset values resolve to the
 //!   default in the table.
@@ -520,8 +520,8 @@ impl DimStyle {
 /// The DXF group code a dimension variable is written with in a DIMSTYLE record.
 ///
 /// Every modelled variable has a code. The codes are this project's best reading of the public
-/// DXF reference and are NOT checked against AutoCAD. Text variables that name a style or a
-/// block are written as text here; AutoCAD writes those as handles.
+/// DXF reference and are NOT checked against a reference application. Text variables that name a style or a
+/// block are written as text here; the reference application writes those as handles.
 #[must_use]
 pub fn dxf_code(name: &str) -> Option<i32> {
     Some(match name {

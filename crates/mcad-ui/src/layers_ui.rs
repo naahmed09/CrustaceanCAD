@@ -4,7 +4,7 @@
 //! The UI holds plain data. The application fills [`PropsUi`] each frame (layer rows, the current
 //! defaults and what is selected) and takes the user's changes back as [`UiEdit`] values.
 //!
-//! Numbers follow DXF. Colour is an AutoCAD Color Index: 0 is ByBlock, 256 is ByLayer and 1 to 255
+//! Numbers follow DXF. Colour is an DXF colour index (ACI): 0 is ByBlock, 256 is ByLayer and 1 to 255
 //! are the indexed colours. Lineweight is in hundredths of a millimetre, with -1 for ByLayer,
 //! -2 for ByBlock and -3 for Default.
 
@@ -80,7 +80,7 @@ pub fn weight_name(w: i16) -> String {
     }
 }
 
-/// The screen colour of an AutoCAD Color Index from 1 to 255. Index 7 is white, which reads best
+/// The screen colour of an DXF colour index (ACI) from 1 to 255. Index 7 is white, which reads best
 /// on the dark background. Other values give white.
 #[must_use]
 pub fn aci_rgb(index: i16) -> [u8; 3] {
@@ -413,16 +413,16 @@ pub fn draw(ctx: &Context, st: &mut ShellState) {
 }
 
 fn layer_manager(ctx: &Context, st: &mut ShellState) {
-    if !st.acad.props.show_manager {
+    if !st.cad.props.show_manager {
         return;
     }
     let mut open = true;
     let mut edits: Vec<UiEdit> = Vec::new();
     let mut pick_color: Option<String> = None;
-    let mut highlighted = st.acad.props.highlighted.clone();
-    let mut renaming = st.acad.props.renaming.clone();
-    let layers = st.acad.props.layers.clone();
-    let current = st.acad.props.current_layer.clone();
+    let mut highlighted = st.cad.props.highlighted.clone();
+    let mut renaming = st.cad.props.renaming.clone();
+    let layers = st.cad.props.layers.clone();
+    let current = st.cad.props.current_layer.clone();
     egui::Window::new("Layer Properties Manager")
         .open(&mut open)
         .default_size([640.0, 320.0])
@@ -577,7 +577,7 @@ fn layer_manager(ctx: &Context, st: &mut ShellState) {
                 layers.iter().filter(|l| l.in_use).count()
             ));
         });
-    let p = &mut st.acad.props;
+    let p = &mut st.cad.props;
     p.show_manager = open;
     p.highlighted = highlighted;
     p.renaming = renaming;
@@ -588,13 +588,13 @@ fn layer_manager(ctx: &Context, st: &mut ShellState) {
 }
 
 fn properties_palette(ctx: &Context, st: &mut ShellState) {
-    if !st.acad.props.show_props {
+    if !st.cad.props.show_props {
         return;
     }
     let mut open = true;
     let mut edits: Vec<UiEdit> = Vec::new();
     let mut open_colors = false;
-    let p = st.acad.props.clone();
+    let p = st.cad.props.clone();
     egui::Window::new("Properties")
         .open(&mut open)
         .default_size([260.0, 380.0])
@@ -685,7 +685,7 @@ fn properties_palette(ctx: &Context, st: &mut ShellState) {
                 }
             }
         });
-    let q = &mut st.acad.props;
+    let q = &mut st.cad.props;
     q.show_props = open;
     q.edits.extend(edits);
     if open_colors {
@@ -694,7 +694,7 @@ fn properties_palette(ctx: &Context, st: &mut ShellState) {
 }
 
 fn color_dialog(ctx: &Context, st: &mut ShellState) {
-    let Some(target) = st.acad.props.color_dialog.clone() else {
+    let Some(target) = st.cad.props.color_dialog.clone() else {
         return;
     };
     let mut open = true;
@@ -768,7 +768,7 @@ fn color_dialog(ctx: &Context, st: &mut ShellState) {
                 });
             }
         });
-    let p = &mut st.acad.props;
+    let p = &mut st.cad.props;
     if let Some(c) = chosen {
         match &target {
             ColorTarget::Object => p.edits.push(UiEdit::SetColor(c)),

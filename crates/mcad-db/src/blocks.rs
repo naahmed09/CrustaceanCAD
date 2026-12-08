@@ -2,7 +2,7 @@
 //!
 //! A block definition is a list of items: entities, nested inserts, and
 //! attribute definitions. [`expand`] flattens an insert into world-space
-//! entities. It applies AutoCAD's order of operations (scale, rotate, then
+//! entities. It applies the reference application's order of operations (scale, rotate, then
 //! translate), handles MINSERT rows and columns, replaces attribute text with
 //! the values carried by the insert, and stops on cycles and excess nesting.
 //!

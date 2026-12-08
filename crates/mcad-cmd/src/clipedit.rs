@@ -10,7 +10,7 @@
 //!
 //! Golden tests compare clipped coordinates with expected values within a tolerance. They
 //! are not image comparisons, so pixel-level golden images (which need reference renders from
-//! AutoCAD) are not done.
+//! the reference application) are not done.
 
 use std::collections::BTreeMap;
 

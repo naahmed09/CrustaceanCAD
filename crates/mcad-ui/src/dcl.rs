@@ -9,7 +9,7 @@
 //! Not done: rendering (no egui yet, so no golden images), `list_box` and `image` behaviour,
 //! `layout` attributes, `action` attributes on tiles, and the LISP functions (`new_dialog`,
 //! `start_dialog`, `set_tile`, `get_tile`, `action_tile`, `done_dialog`) which will call this
-//! module when the host wires them. Whether the parser and runner match AutoCAD is unconfirmed.
+//! module when the host wires them. Whether the parser and runner match the reference application is unconfirmed.
 
 use std::collections::BTreeMap;
 use std::fmt;
