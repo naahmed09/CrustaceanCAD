@@ -286,7 +286,10 @@ const OUTPUT: &[PanelSpec] = &[
         "Export to PDF",
         "L|Export|EXPORTPDF|pdf|v;S|Page Setup|PAGESETUP|gear",
     ),
-    ("Export", "L|Export|EXPORT|saveas|v;S|DXF|DXFOUT|save"),
+    (
+        "Export",
+        "L|Export|EXPORT|saveas|v;S|SVG|SVGOUT|save;S|PNG|PNGOUT|save;S|DXF|DXFOUT|save",
+    ),
 ];
 
 const ADDINS: &[PanelSpec] = &[(
