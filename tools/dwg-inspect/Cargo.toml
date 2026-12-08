@@ -11,3 +11,5 @@ workspace = true
 
 [dependencies]
 mcad-dwg = { path = "../../crates/mcad-dwg" }
+mcad-db = { path = "../../crates/mcad-db" }
+mcad-dxf = { path = "../../crates/mcad-dxf" }

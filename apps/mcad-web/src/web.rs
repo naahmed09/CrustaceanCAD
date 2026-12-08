@@ -426,7 +426,7 @@ fn handle_file_request(host: &Rc<RefCell<Host>>, request: FileRequest) -> Result
         FileRequest::Open => {
             let input: HtmlInputElement = document.create_element("input")?.dyn_into()?;
             input.set_type("file");
-            input.set_accept(".dxf,text/plain");
+            input.set_accept(".dwg,.dxf,text/plain");
             let host = host.clone();
             let picked = input.clone();
             let on_change = Closure::once_into_js(move || {
