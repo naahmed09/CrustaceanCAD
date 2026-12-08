@@ -1,0 +1,22 @@
+[package]
+name = "crustacean-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "crustacean_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "crustacean"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+mcad-app = { path = "../../crates/mcad-app" }
+mcad-db = { path = "../../crates/mcad-db" }
