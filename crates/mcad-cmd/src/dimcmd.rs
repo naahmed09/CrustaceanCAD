@@ -32,6 +32,19 @@ enum Kind {
     Radius,
     Diameter,
     Leader,
+    /// DIMBASELINE: a linear dimension from the first origin of the previous one.
+    Baseline,
+    /// DIMCONTINUE: a linear dimension from the second origin of the previous one.
+    Continue,
+}
+
+/// The feature points and direction of the last linear dimension, which baseline and continue
+/// start from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct LastLinear {
+    p1: Point2,
+    p2: Point2,
+    direction: mcad_geom::Vector2,
 }
 
 fn prompt(kind: Kind, have: usize) -> String {
@@ -39,6 +52,8 @@ fn prompt(kind: Kind, have: usize) -> String {
         (Kind::Linear | Kind::Aligned, 0) => "Specify first extension line origin:".into(),
         (Kind::Linear | Kind::Aligned, 1) => "Specify second extension line origin:".into(),
         (Kind::Linear | Kind::Aligned, _) => "Specify dimension line location:".into(),
+        (Kind::Baseline | Kind::Continue, 0 | 1) => "Specify second extension line origin:".into(),
+        (Kind::Baseline | Kind::Continue, _) => "Specify dimension line location:".into(),
         (Kind::Radius | Kind::Diameter, 0) => "Specify centre point:".into(),
         (Kind::Radius | Kind::Diameter, _) => "Specify point on the circle:".into(),
         (Kind::Leader, 0) => "Specify leader start point:".into(),
@@ -134,11 +149,29 @@ pub fn set_current_layer(doc: &mut Document, name: &str) -> Result<(), String> {
 }
 
 /// Runs one dimension or leader command with one line of input.
-fn run(kind: Kind, s: &mut Session, text: &str, points: &mut Vec<Point2>) -> Outcome {
+fn run(
+    kind: Kind,
+    s: &mut Session,
+    text: &str,
+    points: &mut Vec<Point2>,
+    memory: &RefCell<Option<LastLinear>>,
+) -> Outcome {
     if s.is_starting() {
         points.clear();
         if s.document().is_none() {
             return Outcome::Error("no drawing is open".to_string());
+        }
+        if matches!(kind, Kind::Baseline | Kind::Continue) {
+            let Some(last) = *memory.borrow() else {
+                return Outcome::Error("no linear dimension to continue from".to_string());
+            };
+            // Baseline keeps the first origin of the last dimension; continue keeps the second.
+            points.push(if kind == Kind::Baseline {
+                last.p1
+            } else {
+                last.p2
+            });
+            return Outcome::Ask(prompt(kind, 1));
         }
         return Outcome::Ask(prompt(kind, 0));
     }
@@ -158,7 +191,7 @@ fn run(kind: Kind, s: &mut Session, text: &str, points: &mut Vec<Point2>) -> Out
     };
     points.push(p);
     let need = match kind {
-        Kind::Linear | Kind::Aligned => 3,
+        Kind::Linear | Kind::Aligned | Kind::Baseline | Kind::Continue => 3,
         Kind::Radius | Kind::Diameter => 2,
         Kind::Leader => return Outcome::Ask(prompt(kind, points.len())),
     };
@@ -170,17 +203,19 @@ fn run(kind: Kind, s: &mut Session, text: &str, points: &mut Vec<Point2>) -> Out
         .map(|d| dim_params(&d.dim_styles))
         .unwrap_or_default();
     let result = match (kind, points.as_slice()) {
-        (Kind::Linear, &[p1, p2, dim]) => {
+        (Kind::Linear | Kind::Baseline | Kind::Continue, &[p1, p2, dim]) => {
             // Measure along x when the feature points are more apart in x, otherwise along y.
             let direction = if (p2.x - p1.x).abs() >= (p2.y - p1.y).abs() {
                 mcad_geom::Vector2::new(1.0, 0.0)
             } else {
                 mcad_geom::Vector2::new(0.0, 1.0)
             };
+            *memory.borrow_mut() = Some(LastLinear { p1, p2, direction });
             mcad_dim::linear(p1, p2, direction, dim, &params)
         }
         (Kind::Aligned, &[p1, p2, dim]) => {
             let direction = mcad_geom::Vector2::new(p2.x - p1.x, p2.y - p1.y);
+            *memory.borrow_mut() = Some(LastLinear { p1, p2, direction });
             mcad_dim::linear(p1, p2, direction, dim, &params)
         }
         (Kind::Radius | Kind::Diameter, &[c, on]) => {
@@ -236,17 +271,21 @@ fn clayer(s: &mut Session, text: &str) -> Outcome {
 /// Registers the dimension and leader commands, their aliases, and CLAYER on `session`.
 pub fn install(session: &mut Session) {
     let points: Rc<RefCell<Vec<Point2>>> = Rc::new(RefCell::new(Vec::new()));
+    let memory: Rc<RefCell<Option<LastLinear>>> = Rc::new(RefCell::new(None));
     for (name, kind) in [
         ("DIMLINEAR", Kind::Linear),
         ("DIMALIGNED", Kind::Aligned),
         ("DIMRADIUS", Kind::Radius),
         ("DIMDIAMETER", Kind::Diameter),
         ("LEADER", Kind::Leader),
+        ("DIMBASELINE", Kind::Baseline),
+        ("DIMCONTINUE", Kind::Continue),
     ] {
         let points = Rc::clone(&points);
+        let memory = Rc::clone(&memory);
         session.register_boxed(name, move |s, text| {
             let mut pts = points.borrow_mut();
-            run(kind, s, text, &mut pts)
+            run(kind, s, text, &mut pts, &memory)
         });
     }
     for (alias, target) in [
@@ -254,6 +293,8 @@ pub fn install(session: &mut Session) {
         ("DAL", "DIMALIGNED"),
         ("DRA", "DIMRADIUS"),
         ("DDI", "DIMDIAMETER"),
+        ("DBA", "DIMBASELINE"),
+        ("DCO", "DIMCONTINUE"),
     ] {
         session.alias(alias, target);
     }
@@ -376,5 +417,48 @@ mod tests {
             })
             .collect();
         assert!(labels.contains(&"R3.0".to_string()), "{labels:?}");
+    }
+
+    fn texts(s: &Session) -> Vec<String> {
+        entities(s)
+            .into_iter()
+            .filter_map(|(_, e)| match e {
+                Entity::Text { value, .. } => Some(value),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn baseline_measures_from_the_first_origin_of_the_last_dimension() {
+        let mut s = session();
+        typed(&mut s, "DIMLINEAR\n0,0\n10,0\n5,3\n");
+        assert_eq!(texts(&s), vec!["10.0000".to_string()]);
+        typed(&mut s, "DIMBASELINE\n25,0\n25,3\n");
+        // From the first origin (0,0) to (25,0): 25 units.
+        assert!(
+            texts(&s).contains(&"25.0000".to_string()),
+            "{:?}",
+            texts(&s)
+        );
+    }
+
+    #[test]
+    fn continue_measures_from_the_second_origin_of_the_last_dimension() {
+        let mut s = session();
+        typed(&mut s, "DIMLINEAR\n0,0\n10,0\n5,3\n");
+        typed(&mut s, "DIMCONTINUE\n16,0\n16,3\n");
+        // From the second origin (10,0) to (16,0): 6 units.
+        assert!(texts(&s).contains(&"6.0000".to_string()), "{:?}", texts(&s));
+    }
+
+    #[test]
+    fn baseline_without_a_previous_dimension_is_refused() {
+        let mut s = session();
+        let out = typed(&mut s, "DIMBASELINE\n");
+        assert!(
+            matches!(out.first(), Some(Outcome::Error(m)) if m.contains("no linear dimension"))
+        );
+        assert!(texts(&s).is_empty());
     }
 }

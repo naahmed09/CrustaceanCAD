@@ -214,6 +214,11 @@ impl App {
                         self.submit(arg);
                     }
                     self.submit(&format!("{x:.4},{y:.4}"));
+                    // A dropped block takes the default scale and rotation.
+                    if req.command == "INSERT" {
+                        self.submit("");
+                        self.submit("");
+                    }
                 }
                 Err(e) => self.log.push(e.to_string()),
             }

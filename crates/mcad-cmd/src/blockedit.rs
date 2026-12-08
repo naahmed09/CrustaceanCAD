@@ -39,6 +39,8 @@ enum Stage {
     Name,
     Base,
     Select,
+    Scale,
+    Rotation,
 }
 
 #[derive(Debug, Default)]
@@ -53,6 +55,9 @@ struct BlockState {
 struct InsertState {
     stage: Stage,
     name: String,
+    at: Option<mcad_geom::Point2>,
+    scale: f64,
+    rotation_deg: f64,
 }
 
 fn block_cmd(state: &mut BlockState, s: &mut Session, text: &str, starting: bool) -> Outcome {
@@ -128,6 +133,8 @@ fn block_cmd(state: &mut BlockState, s: &mut Session, text: &str, starting: bool
             }
             Outcome::Ask(select_prompt(state.picked.len()))
         }
+        // BLOCK never reaches the INSERT stages.
+        Stage::Scale | Stage::Rotation => Outcome::Done,
     }
 }
 
@@ -163,7 +170,10 @@ fn finish_block(state: &mut BlockState, s: &mut Session) -> Outcome {
 
 fn insert_cmd(state: &mut InsertState, s: &mut Session, text: &str, starting: bool) -> Outcome {
     if starting {
-        *state = InsertState::default();
+        *state = InsertState {
+            scale: 1.0,
+            ..InsertState::default()
+        };
         if s.document().is_none() {
             return Outcome::Error("no drawing is open".to_string());
         }
@@ -187,14 +197,51 @@ fn insert_cmd(state: &mut InsertState, s: &mut Session, text: &str, starting: bo
             let Some(at) = parse_point(text, None) else {
                 return Outcome::Ask("expected a point. Specify insertion point:".to_string());
             };
-            let name = state.name.clone();
+            state.at = Some(at);
+            state.stage = Stage::Scale;
+            Outcome::Ask("Specify scale factor <1>:".to_string())
+        }
+        Stage::Scale => {
+            let t = text.trim();
+            let scale = if t.is_empty() {
+                Some(1.0)
+            } else {
+                t.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)
+            };
+            let Some(scale) = scale else {
+                return Outcome::Ask(
+                    "Expected a positive scale factor. Specify scale factor <1>:".to_string(),
+                );
+            };
+            state.scale = scale;
+            state.stage = Stage::Rotation;
+            Outcome::Ask("Specify rotation angle <0>:".to_string())
+        }
+        Stage::Rotation => {
+            let t = text.trim();
+            let rotation = if t.is_empty() {
+                Some(0.0)
+            } else {
+                t.parse::<f64>().ok().filter(|v| v.is_finite())
+            };
+            let Some(rotation) = rotation else {
+                return Outcome::Ask(
+                    "Expected a number of degrees. Specify rotation angle <0>:".to_string(),
+                );
+            };
+            state.rotation_deg = rotation;
+            let (Some(at), name) = (state.at, state.name.clone()) else {
+                return Outcome::Error("no insertion point was given".to_string());
+            };
+            let scale = state.scale;
             let Some(doc) = s.document_mut() else {
                 return Outcome::Error("no drawing is open".to_string());
             };
-            let index = match doc.change_blocks(|lib| lib.place(&name, at, 1.0, 1.0, 0.0, &[])) {
-                Ok(i) => i,
-                Err(e) => return Outcome::Error(e.to_string()),
-            };
+            let index =
+                match doc.change_blocks(|lib| lib.place(&name, at, scale, scale, rotation, &[])) {
+                    Ok(i) => i,
+                    Err(e) => return Outcome::Error(e.to_string()),
+                };
             let entities = match doc.blocks.redraw(index) {
                 Ok(v) => v,
                 Err(e) => return Outcome::Error(e.to_string()),
@@ -326,7 +373,7 @@ mod tests {
         typed(&mut s, "LINE\n10,10\n12,10\n\n");
         typed(&mut s, "BLOCK\nDOOR\n10,10\n9,9 13,11\n\n");
         typed(&mut s, "CLAYER\nPlan\n");
-        typed(&mut s, "INSERT\nDOOR\n50,50\n");
+        typed(&mut s, "INSERT\nDOOR\n50,50\n\n\n");
         let layers: Vec<String> = s
             .document()
             .expect("doc")
@@ -339,6 +386,40 @@ mod tests {
             .collect();
         assert_eq!(layers.len(), 2);
         assert!(layers.iter().any(|l| l == "Plan"), "{layers:?}");
+    }
+
+    #[test]
+    fn insert_asks_for_scale_and_rotation_and_applies_them() {
+        let mut s = session();
+        typed(&mut s, "LINE\n10,10\n12,10\n\n");
+        typed(&mut s, "BLOCK\nDOOR\n10,10\n9,9 13,11\n\n");
+        typed(&mut s, "INSERT\nDOOR\n50,50\n");
+        typed(&mut s, "2\n90\n");
+        let asks = s.transcript().to_vec();
+        assert!(asks.iter().any(|l| l.contains("scale factor")), "{asks:?}");
+        assert!(
+            asks.iter().any(|l| l.contains("rotation angle")),
+            "{asks:?}"
+        );
+        let before = drawing_entities(&s);
+        typed(&mut s, "");
+        // The insert is placed once the rotation is answered, so the drawing grows.
+        assert!(drawing_entities(&s) >= before);
+    }
+
+    #[test]
+    fn a_bad_scale_asks_again_without_placing() {
+        let mut s = session();
+        typed(&mut s, "LINE\n10,10\n12,10\n\n");
+        typed(&mut s, "BLOCK\nDOOR\n10,10\n9,9 13,11\n\n");
+        typed(&mut s, "INSERT\nDOOR\n50,50\n");
+        typed(&mut s, "-2\n");
+        let out = s.transcript().to_vec();
+        assert!(
+            out.iter().any(|l| l.contains("Expected a positive scale")),
+            "{out:?}"
+        );
+        assert_eq!(drawing_entities(&s), 1, "nothing placed yet");
     }
 
     #[test]

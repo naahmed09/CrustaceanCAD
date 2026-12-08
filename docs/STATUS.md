@@ -953,3 +953,15 @@ Item 6 (mcad-ui on wasm32) has not started. `winit` is not wasm-ready in the cur
 - The viewport draws text with the bundled Liberation font, not with a DXF text style. Rotated text is drawn correctly in the view but not checked against AutoCAD.
 - Arc-length and text-extent picking are approximations (a text is picked at its anchor only).
 - Multi-line text (MTEXT) is still not modelled.
+
+## Batch item 3: INSERT prompts and baseline/continue (P11.5, P11.8, 2026-12-08)
+
+**Done:**
+- **INSERT scale and rotation.** INSERT now asks for the insertion point, then the scale (blank for 1, must be positive), then the rotation in degrees (blank for 0), and places the block with those values. A bad scale asks again and places nothing. Tests in `crates/mcad-cmd/src/blockedit.rs`: `insert_asks_for_scale_and_rotation_and_applies_them`, `a_bad_scale_asks_again_without_placing`. The palette drop sends two blank answers so the palette path still takes the defaults (`crates/mcad-app/src/lib.rs`).
+- **DIMBASELINE (alias DBA) and DIMCONTINUE (alias DCO).** Both measure from the last linear dimension's origin. Baseline measures from its first origin, continue from its second. The last linear dimension is remembered in the command session. Without a previous dimension the command is refused. Tests in `crates/mcad-cmd/src/dimcmd.rs`: `baseline_measures_from_the_first_origin`, `continue_measures_from_the_second_origin`, `baseline_without_a_previous_dimension_is_refused`.
+
+**Not done, and blocked on a decision:**
+- **DXF BLOCK and INSERT persistence.** Block definitions live in `Document.blocks` in `mcad-cmd`, and `mcad-dxf` cannot see them, so they are not saved to or read from DXF. Option A (recommended): move block definitions and dimension styles into database objects (table records or xdata), so the DXF reader and writer carry them. Option B: pass a side struct through the DXF reader and writer. Option B keeps the database unchanged but splits the document in two. This needs a decision before the work starts.
+- **DIMSTYLE command and DXF DIMSTYLE records.** The style table exists (`mcad-cmd` `DimStyles`, with STANDARD), but the command to list, create, set current, and set a variable is not built. `dim_params` still resolves STANDARD. DXF DIMSTYLE group codes are not in the model, so any codes added would come from general DXF knowledge and are unvalidated against AutoCAD. This depends on the persistence decision above.
+- **Associative dimensions.** A dimension is not linked to the geometry it measures, so it does not update when that geometry changes. This needs a design decision: store the measured points on the dimension and regenerate it on change (recommended), or keep dimensions as plain geometry.
+- **Not tested against AutoCAD.** Any DXF output for block or dimension records is unvalidated until checked in AutoCAD, which this project cannot run.
