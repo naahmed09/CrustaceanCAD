@@ -574,6 +574,46 @@ mod tests {
     }
 
     #[test]
+    fn a_table_multileader_and_angular_dimension_reopen_as_annotations() {
+        let mut app = App::new();
+        for line in ["TABLE", "0,0", "2", "2", "10", "5", "a", "b", "c", ""] {
+            app.submit(line);
+        }
+        for line in ["MLEADER", "20,0", "30,10", "note"] {
+            app.submit(line);
+        }
+        for line in ["DIMANGULAR", "40,0", "50,0", "40,10", "46,6"] {
+            app.submit(line);
+        }
+        let stats = |a: &App| {
+            a.document().map_or((0, 0), |d| {
+                let notes =
+                    d.db.objects()
+                        .filter(|r| matches!(r.kind, mcad_db::ObjectKind::Annotation(_)))
+                        .count();
+                let drawn = d
+                    .db
+                    .objects()
+                    .filter(|r| {
+                        r.owner.is_some() && matches!(r.kind, mcad_db::ObjectKind::Entity { .. })
+                    })
+                    .count();
+                (notes, drawn)
+            })
+        };
+        let before = stats(&app);
+        assert_eq!(before.0, 3);
+        let bytes = mcad_dxf::writer::write_ascii(&app.document().expect("doc").db);
+        let mut other = App::new();
+        other.open_bytes("t.dxf", bytes.as_bytes());
+        assert_eq!(
+            stats(&other),
+            before,
+            "same annotations, same drawn entities"
+        );
+    }
+
+    #[test]
     fn binary_dxf_opens() {
         let mut app = App::new();
         app.load_sample_drawing();

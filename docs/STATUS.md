@@ -1081,8 +1081,8 @@ Not done, and said so in the command line when used: most Modify and Annotate co
 
 ## Hatch, text and annotation commands (2026-12-08)
 - HATCH, MTEXT, TABLE, MLEADER and DIMANGULAR now run from the ribbon, the classic menu and the command line. Each is stored as an `ObjectKind::Annotation` that keeps its inputs and owns the lines and text that draw it (like a dimension, ADR-0017).
-- HATCH picks internal points (closed polylines, circles, ellipses and chains of lines and arcs that close up; outlines inside are islands). `T` sets the pattern (SOLID, ANSI31, ANSI32, ANSI37, LINE, NET, NET3, DOTS), scale and angle. SOLID is filled by the viewport (even-odd, so islands stay empty); its entities are just the outline.
-- DXF: HATCH (polyline boundary paths) and MTEXT are written and read as entities. TABLE, MLEADER and DIMANGULAR are written as their plain LINE and TEXT.
+- HATCH picks internal points (closed polylines, circles, ellipses and chains of lines and arcs that close up; outlines inside are islands). `T` sets the pattern (SOLID, ANSI31, ANSI32, ANSI37, LINE, NET, NET3, DOTS), scale and angle. SOLID is drawn as touching lines because there is no fill primitive yet.
+- DXF: HATCH (polyline boundary paths) and MTEXT are written and read as entities. TABLE, MLEADER and DIMANGULAR are written as an XRECORD that keeps them (so they reopen in this program as editable annotations) plus their plain LINE and TEXT for other programs. They are not real ACAD_TABLE or MULTILEADER entities: other CAD programs see lines and text only.
 - Not done: boundary selection by object, gradients, hatch associativity, hatch with unknown pattern names (kept as unknown objects), the in-place text editor, table styles and editing, MLEADER styles and extra legs, DIMANGULAR from an arc or line pick. Moving or editing one drawn line of an annotation does not update its record (the DXF still has the original).
 
 ## Live previews (2026-12-08)
