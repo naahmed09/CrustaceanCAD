@@ -739,7 +739,9 @@ Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with th
 
 **Phase 11 is INCOMPLETE.** Every milestone is partial, and none of the exit criteria are met in full.
 
-## Consolidated incomplete items (all phases)
+## Consolidated incomplete items (all phases, as of 2026-12-07)
+
+_Superseded by the final list at the end of this file. Several items below are now done._
 
 Grouped by what is needed from naahmed09.
 
@@ -1003,3 +1005,33 @@ Decision recorded as ADR-0018 (dimensions follow the entities they measure; DIME
 - An anchor to an erased entity keeps the last point.
 - A leader is not a DXF DIMENSION entity, so its drawn entities stay plain entities in DXF.
 - **Unvalidated against AutoCAD:** every DIMSTYLE group code, the DIMENSION entity and its anonymous block, the owner link from drawn entities to the dimension XRECORD, and the ATTRIB records after an INSERT. The text variables that name a style or a block are written as text, where AutoCAD uses handles. DIMUNIT is written as code 270, from memory.
+
+## Final remaining items (2026-12-08, after the dimension batch)
+
+This list replaces the older consolidated list above for current work. Items are grouped by what must be supplied before they can move on.
+
+### Needs AutoCAD (or reference files and output) from you
+- **Validate the DXF output against AutoCAD.** Nothing below has been opened in AutoCAD. Check: BLOCKS and BLOCK_RECORD entries, INSERT with its ATTRIB records and SEQEND, DIMSTYLE records (all 69 group codes, including the parent extended data under `MCAD_DIMSTYLE`), the DIMENSION entity with its `*D` anonymous block, the XRECORD `MCAD_DIMENSION` fallback, and the owner links from drawn entities to dimensions. Also check that the ATTRIB records have handles, which AutoCAD may require.
+- **Confirm the DIMSTYLE group codes.** They come from general DXF knowledge. Text variables that name a style or block (DIMTXSTY, DIMBLK and friends) are written as text where AutoCAD uses handles. DIMUNIT is written as 270 from memory.
+- **Phase 1 to 11 AutoCAD and DWG items** as listed in the older consolidated section: the DXF corpus, DWG decoding and writing, reference behaviour checks, and dimension and leader golden images.
+
+### Needs your decision
+- **Snap aperture for typed dimension points** is 0.5 drawing units (`dimcmd::DIM_SNAP_APERTURE`). Tell me if you want another value, or a per-drawing setting.
+- **Font stack for TTF and SHX text** (P3.4), **PDF underlays** (P3.8, needs a PDF renderer and its licence), **WASM runtime** (P9.7), and **dynamic plugin loading** (`unsafe`, Phase 9).
+- **Fuzz run.** One CPU-hour run (P1.10, P2.9, Phase 9 exit 3) needs `cargo-fuzz` on nightly, in CI or on a machine you choose.
+
+### Needs hardware, accounts or services
+- Performance budgets on reference hardware (P3.9).
+- Real cloud providers and their sign-in (P11.5), a sync relay if one is wanted (P11.6), and real printers for printing (P8.5).
+- A public-domain LISP corpus for the Phase 9 exit check.
+
+### Agent work, no outside input needed
+- **Block item layers in the drawn geometry.** Items keep their layer in DXF, but an insert still draws its children on the insert's layer.
+- **Nested INSERT attribute values and ATTRIB handles** in DXF.
+- **Picking inside an insert.** Picking selects the drawn child, not the insert.
+- **Object snap with a cursor.** The snap module handles only lines and circles and is not wired to the drawing commands. Dimension points are snapped to grips only.
+- **Dimension anchors on more than grips**, such as midpoints or intersections. Anchors also stop at a grip, with no entity-type fallback.
+- **Text and arc picking** are approximate (text is picked at its anchor only).
+- **MTEXT** is not implemented. **Spline grips** are not available.
+- **Phase 5 to 11 engineering gaps** listed in the older sections, including the cloud sync transport, DIM text rotation, and the remaining matrix rows in `docs/COMPATIBILITY.md`.
+

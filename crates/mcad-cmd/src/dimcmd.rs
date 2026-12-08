@@ -198,6 +198,29 @@ pub fn refresh_anchored(doc: &mut Document) -> bool {
     true
 }
 
+/// How far, in drawing units, a typed point may be from a grip and still snap to it. The
+/// command line has no cursor, so this stands in for the object snap aperture.
+pub const DIM_SNAP_APERTURE: f64 = 0.5;
+
+/// The grip nearest to `p` within [`DIM_SNAP_APERTURE`], or `p` itself when there is none. A
+/// measured point snapped this way lands exactly on the grip, so it can be anchored (ADR-0018).
+#[must_use]
+pub fn snap_to_grip(db: &Database, p: Point2) -> Point2 {
+    let mut best: Option<(f64, Point2)> = None;
+    for r in db.objects() {
+        let ObjectKind::Entity { geometry, .. } = &r.kind else {
+            continue;
+        };
+        for g in mcad_db::grip_points(geometry) {
+            let d = ((g.x - p.x).powi(2) + (g.y - p.y).powi(2)).sqrt();
+            if d <= DIM_SNAP_APERTURE && best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, g));
+            }
+        }
+    }
+    best.map_or(p, |(_, g)| g)
+}
+
 /// The anchors for measured points: each point that sits on a grip of an entity follows it.
 #[must_use]
 pub fn anchors_for(db: &Database, points: &[Point2]) -> Vec<Anchor> {
@@ -361,9 +384,10 @@ fn run(
             },
         );
     }
-    let Some(p) = parse_point(text, last) else {
+    let Some(typed) = parse_point(text, last) else {
         return Outcome::Ask(format!("expected a point. {}", prompt(kind, points.len())));
     };
+    let p = s.document().map_or(typed, |d| snap_to_grip(&d.db, typed));
     points.push(p);
     let need = match kind {
         Kind::Linear | Kind::Aligned | Kind::Baseline | Kind::Continue => 3,
@@ -778,5 +802,40 @@ mod tests {
             panic!("one radial dimension expected: {shapes:?}");
         };
         assert_eq!(*centre, Point2::new(1.0, 0.0));
+    }
+
+    #[test]
+    fn a_typed_point_near_a_grip_snaps_to_it_and_the_dimension_follows() {
+        let mut s = session();
+        typed(&mut s, "LINE\n0,0\n4,0\n\n");
+        // 3.9,0.05 is within the aperture of the end at 4,0, so it snaps there.
+        typed(&mut s, "DIMLINEAR\n0,0\n3.9,0.05\n0,2\n");
+        let shapes = dimension_shapes(&s);
+        let [mcad_db::dimstyle::DimShape::Linear { p2, .. }] = shapes.as_slice() else {
+            panic!("one linear dimension expected: {shapes:?}");
+        };
+        assert_eq!(*p2, Point2::new(4.0, 0.0), "the point snapped to the grip");
+        move_line_end(&mut s, Point2::new(6.0, 0.0));
+        let shapes = dimension_shapes(&s);
+        let [mcad_db::dimstyle::DimShape::Linear { p2, .. }] = shapes.as_slice() else {
+            panic!("one linear dimension expected: {shapes:?}");
+        };
+        assert_eq!(
+            *p2,
+            Point2::new(6.0, 0.0),
+            "the snapped point now follows the grip"
+        );
+    }
+
+    #[test]
+    fn a_typed_point_far_from_every_grip_does_not_snap() {
+        let mut s = session();
+        typed(&mut s, "LINE\n0,0\n4,0\n\n");
+        typed(&mut s, "DIMLINEAR\n0,0\n3,1\n0,2\n");
+        let shapes = dimension_shapes(&s);
+        let [mcad_db::dimstyle::DimShape::Linear { p2, .. }] = shapes.as_slice() else {
+            panic!("one linear dimension expected: {shapes:?}");
+        };
+        assert_eq!(*p2, Point2::new(3.0, 1.0));
     }
 }
