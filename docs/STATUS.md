@@ -484,7 +484,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - Exit 3 (one CPU-hour fuzz of the reader and parser): property tests exist, and the one-hour fuzz run is not done.
 - Exit 4 (a sample Rust plugin and a sample WASM plugin on desktop and web): the Rust sample exists; the WASM sample runs only on the test runtime, and the real runtimes are open questions.
 
-## Phase 10 – 3D: INCOMPLETE (P10.0 partial, P10.3 partial, P10.4 partial, P10.5 blocked)
+## Phase 10 – 3D: INCOMPLETE (P10.0 partial, P10.3 partial, P10.4 partial, P10.5 INCOMPLETE, P10.6 partial)
 
 ### P10.0 Kernel spike and decision: **partial**. Decision in ADR-0013; spike in `mcad-brep` with tests:
 
@@ -568,11 +568,30 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 
 **Needs AutoCAD, unvalidated:** nothing here has been compared against AutoCAD's CHAMFER or FILLET results, since no AutoCAD files are available.
 
-### P10.5 SAT read/write: **blocked (no clean-room spec)**. Not started.
+### P10.5 SAT read/write: **INCOMPLETE** (awaiting the SAT spec and AutoCAD files). Not started.
 
 - The SAT format is needed for this milestone, and the only public spec we have access to is the ODA material that the earlier fetch did not return. A search this session found only third-party implementations (a Rust crate's parser source) and unofficial notes of unknown provenance. Reading or porting another project's parser would not be clean-room under the project's rules, so none of it was read or used.
 - Options to unblock: (a) the coordinator or user supplies the SAT specification document (licence-checked before use); (b) build a RustCad-native text format for round trips in the meantime, and label it as not SAT; (c) move on to P10.6 and return to SAT later.
 - Nothing was written for P10.5, and no SAT file has been compared with anything.
 
 **Needs AutoCAD, unvalidated:** SAT interop with AutoCAD or other ACIS readers cannot be checked without AutoCAD files or a reference reader.
+
+### P10.6 3D views and visual styles: **partial**. Implemented in `mcad-render::view3` and `mcad-render::mesh_view` with tests:
+
+- `Camera3`: an orbit camera about a target, with world up on +Z. The eye sits at a distance from the target, at a yaw about Z and a pitch clamped to within about 0.06° of the poles. `orbit` changes yaw and pitch. `project` gives pixel coordinates and depth, using `Projection::Perspective { fov_y }` or `Projection::Orthographic { height }`. Points on or behind the eye do not project.
+- `mesh_view::render(triangles, camera, width, height, style)` with `Style::{Wireframe, HiddenLine, Shaded}`. This is a CPU software rasterizer with a z-buffer. Depth is interpolated in 1/z for perspective, so it is exact on screen. Shading is flat, with a fixed world light, two-sided.
+- Lines are feature edges only: boundary edges and creases between faces with different normals. Triangulation diagonals are not drawn. Hidden-line drops the edges behind faces, with a 1% depth bias so that edges on a face's own boundary are kept. Wireframe draws every feature edge with no occlusion.
+- `to_ppm` and `digest` (FNV-1a) for output and golden comparison. The golden comparison is a digest of this renderer's own output, not a reference render (ADR-0012 requires a CAD application for those, which we don't have).
+- Tests: 11 tests (`tests/view3d.rs`), plus 2 ignored (a timing run and a sample-image writer). The camera tests check exact pixel positions for orthographic and perspective projection, orbit distance, and pitch clamping. The occlusion tests check a back edge hidden behind a front face, and a covered pixel in shaded mode. Three golden digests (shaded, hidden-line and wireframe views of a box) guard against drift. I also looked at the three sample renders by eye: the cube is shaded correctly, the wireframe shows all 12 edges, and the hidden-line view shows the 9 visible edges and hides the back ones.
+- Performance, local only and not gated: 32,768 triangles rendered shaded at 800 by 600 took about 50 ms in a debug build. That is not a release measurement and not a target.
+
+**Not done (P10.6 exit not met):**
+- Near-plane clipping. Triangles that touch the camera's plane are dropped, so a camera placed inside the model shows gaps.
+- A GPU path for 3D. The wgpu renderer is still 2D only.
+- Interactive input (mouse orbit, pan and zoom). The camera has the operations, but no UI binds them.
+- Smooth shading, shadows, transparency and other visual styles beyond the three above.
+- Tessellating curved faces (cylinder, cone, sphere, torus) into triangles for display. The renderer takes triangles only.
+- Sections, flatten and mesh editing, which belong to P10.7.
+
+**Needs AutoCAD, unvalidated:** the visual styles have not been compared with AutoCAD's own VSCURRENT or hidden-line output, since no AutoCAD files or reference renders are available.
 

@@ -6,8 +6,10 @@ pub mod budget;
 pub mod camera;
 pub mod golden;
 pub mod linetype;
+pub mod mesh_view;
 pub mod raster;
 pub mod style;
+pub mod view3;
 pub mod viewport;
 
 /// Crate identifier, used by smoke tests and diagnostics.

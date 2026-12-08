@@ -751,8 +751,8 @@ Suggestions only. Nothing here is acted on until you approve it.
 - [x] P10.2 Primitives and sweeps: done, with limits, unvalidated against AutoCAD (see docs/STATUS.md)
 - [~] P10.3 Booleans: partial, planar bodies only (see docs/STATUS.md)
 - [~] P10.4 Edge blends: partial, convex edges only, no corner blends (see docs/STATUS.md)
-- [ ] P10.5 SAT read/write: blocked, no clean-room spec (see docs/STATUS.md)
-- [ ] P10.6 3D views and visual styles
+- [ ] P10.5 SAT read/write: INCOMPLETE, awaiting the SAT spec and AutoCAD files (see docs/STATUS.md)
+- [~] P10.6 3D views and visual styles: partial, CPU renderer only, no near-plane clipping (see docs/STATUS.md)
 - [ ] P10.7 Sections, flatten, meshes
 
 ### Phase 11 – Polish and parity
