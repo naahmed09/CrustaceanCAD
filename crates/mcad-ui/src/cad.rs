@@ -1590,7 +1590,7 @@ fn app_menu(ctx: &Context, st: &mut ShellState) {
                             st.commands.push("OPTIONS".to_string());
                             st.cad.menu_open = false;
                         }
-                        if ui.button("Exit RustCad").clicked() {
+                        if ui.button("Exit CrustaceanCAD").clicked() {
                             st.commands.push("QUIT".to_string());
                             st.cad.menu_open = false;
                         }

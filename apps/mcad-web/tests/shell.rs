@@ -1,4 +1,4 @@
-//! Browser test for the RustCad shell (P11.5 and P11.6 item 6): the shell model, the drawing and
+//! Browser test for the CrustaceanCAD shell (P11.5 and P11.6 item 6): the shell model, the drawing and
 //! the collaboration layer run in the browser and paint a frame. Runs in headless Chrome via
 //! `wasm-pack test --headless --chrome`.
 //!

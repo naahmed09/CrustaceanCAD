@@ -1,6 +1,6 @@
 {
-  "name": "RustCad",
-  "short_name": "RustCad",
+  "name": "CrustaceanCAD",
+  "short_name": "CrustaceanCAD",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#17191f",

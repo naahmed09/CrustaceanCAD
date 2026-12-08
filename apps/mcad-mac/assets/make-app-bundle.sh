@@ -1,9 +1,9 @@
 #!/bin/sh
-# Builds target/release/RustCad.app from the release binary, with the app icon.
+# Builds target/release/CrustaceanCAD.app from the release binary, with the app icon.
 set -eu
 cd "$(dirname "$0")/../../.."
 cargo build --release -p mcad-mac
-APP=target/release/RustCad.app
+APP=target/release/CrustaceanCAD.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/mcad-mac "$APP/Contents/MacOS/mcad-mac"

@@ -4,7 +4,7 @@
 //! The text format is ours:
 //!
 //! ```text
-//! # RustCad customization v1
+//! # CrustaceanCAD customization v1
 //! ALIAS LL LINE
 //! ```
 //!
@@ -23,7 +23,7 @@ use std::fmt;
 pub const MAX_ALIAS_LEN: usize = 16;
 
 /// The header written at the top of every customization file.
-pub const HEADER: &str = "# RustCad customization v1";
+pub const HEADER: &str = "# CrustaceanCAD customization v1";
 
 /// Why a customization could not be made or read.
 #[derive(Debug, Clone, PartialEq, Eq)]
