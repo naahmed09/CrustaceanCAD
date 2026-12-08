@@ -20,15 +20,32 @@ license = "proprietary, repository-owned (ADR-0009)"
 expected = "opens"
 tags = ["seed", "line"]
 
-# Owner-supplied sample from the project owner (naahmed). Header magic AC1032
-# (AutoCAD 2018+ family). Producer build not yet identified.
+# Owner-supplied sample from the project owner. Header magic AC1032
+# (AutoCAD 2018+ family). Producer build not yet identified. Personal data
+# redacted: the $LASTSAVEDBY name and the user name in the file's paths were
+# replaced with naahmed09, so the hash is of the redacted file, not the
+# original upload.
 [[file]]
 path = "dwg/drawing-sample-ac1032.dwg"
 format = "dwg"
 version = "AC1032"
 producer = "unknown AutoCAD-family application (header AC1032); not yet identified"
-source = "supplied by the project owner in the project thread (2026-12-08)"
+source = "supplied by the project owner in the project thread (2026-12-08), redacted in the repository"
 license = "owner-supplied sample; owner confirmed in the project thread (2026-12-08) that it may be stored in this repository"
 expected = "opens"
-sha256 = "0093683f556f193de92fbce68a287d4fe8a0f852b6340408aee570d322c09381"
-tags = ["dwg", "ac1032", "owner-sample"]
+sha256 = "9a250e96e2e972179dbc9c811e0c99a15f2dcd9d906c1312268b97cc589ddc3a"
+tags = ["dwg", "ac1032", "owner-sample", "redacted"]
+
+# DXF export of the sample above, from the same drawing. Used as the reference
+# for the DWG reader. Personal data redacted the same way (header name and the
+# /Users/<name>/ path segment replaced with naahmed09).
+[[file]]
+path = "dwg/drawing-sample-ac1032-export.dxf"
+format = "dxf-ascii"
+version = "AC1032"
+producer = "unknown AutoCAD-family application (header AC1032); same drawing as drawing-sample-ac1032.dwg"
+source = "exported by the project owner from drawing-sample-ac1032.dwg (2026-12-08), redacted in the repository"
+license = "owner-supplied sample; owner confirmed in the project thread (2026-12-08) that it may be stored in this repository"
+expected = "opens"
+sha256 = "32d1c75575ce0c6c87850cf3d810a84653bca5704f9dee0c8c27a2e8f8483ccf"
+tags = ["dxf", "ac1032", "owner-sample", "redacted", "compare-reference"]

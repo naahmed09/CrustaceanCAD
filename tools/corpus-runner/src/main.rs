@@ -180,7 +180,7 @@ mod parse_tests {
 
     #[test]
     fn accepts_sha256_and_rejects_malformed_one() {
-        let good = "[[file]]\npath = \"a.dwg\"\nformat = \"dwg\"\nversion = \"AC1032\"\nproducer = \"p\"\nsource = \"s\"\nlicense = \"l\"\nexpected = \"opens\"\nsha256 = \"0093683f556f193de92fbce68a287d4fe8a0f852b6340408aee570d322c09381\"\n";
+        let good = "[[file]]\npath = \"a.dwg\"\nformat = \"dwg\"\nversion = \"AC1032\"\nproducer = \"p\"\nsource = \"s\"\nlicense = \"l\"\nexpected = \"opens\"\nsha256 = \"9a250e96e2e972179dbc9c811e0c99a15f2dcd9d906c1312268b97cc589ddc3a\"\n";
         let entries = parse_manifest(good).expect("valid");
         assert!(check_entry(&entries[0]).is_empty());
         let mut bad = entries.into_iter().next().expect("one entry");
