@@ -558,8 +558,8 @@ fn draw_inserts(db: &mut Database, report: &mut ReadReport) -> Result<(), ReadEr
 fn dim_style_of(name: &str, extra: &[(i32, RawValue)], report: &mut ReadReport) -> DimStyle {
     let mut style = DimStyle::new(name);
     // Extended data: the parent follows the PARENT tag.
-    let parent = extra.windows(2).find_map(|w| match (&w[0], &w[1]) {
-        ((1000, RawValue::Str(tag)), (1000, RawValue::Str(name))) if tag == "PARENT" => {
+    let parent = extra.windows(2).find_map(|w| match w {
+        [(1000, RawValue::Str(tag)), (1000, RawValue::Str(name))] if tag == "PARENT" => {
             Some(name.clone())
         }
         _ => None,
