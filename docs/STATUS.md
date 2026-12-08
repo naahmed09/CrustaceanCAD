@@ -1097,3 +1097,7 @@ PEDIT works on polylines, and turns a line or arc into one when asked: Close or 
 ## Text and table editing (2026-12-08)
 - DDEDIT (alias ED, Annotate > Text > Edit Text) changes the text of multiline text or single-line text: pick it, then type the new text (Enter keeps it). TABLEDIT (alias TE, Annotate > Tables > Edit Cell) picks a table cell and sets its text, or inserts or deletes the row or column (IR, IC, DR, DC); it repeats until Enter. Each change is one undo step.
 - Not done: an in-place editor, text formatting from the keyboard, cell merging, resizing rows and columns by dragging, editing rotated single-line text.
+
+## Parametric constraints (2026-12-08)
+- [x] `mcad-constraint`: sketch model, 17 constraint kinds (coincident, point on curve, collinear, parallel, perpendicular, horizontal, vertical, equal, fixed, concentric, tangent, symmetric, smooth, and distance, radius, diameter, angle dimensions), expression parameters, Levenberg-Marquardt solver, degrees of freedom, AUTOCONSTRAIN search. ADR-0019. 22 tests.
+- [ ] Commands and database storage, constraint bars, Parameters Manager.

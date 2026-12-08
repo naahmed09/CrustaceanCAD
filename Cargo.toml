@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/mcad-geom",
+    "crates/mcad-constraint",
     "crates/mcad-db",
     "crates/mcad-dxf",
     "crates/mcad-dwg",
