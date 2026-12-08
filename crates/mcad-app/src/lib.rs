@@ -135,7 +135,7 @@ enum Pending {
     Inquiry(inquiry::Op),
     Mode(&'static str),
     SaveAs,
-    PlotName,
+    PlotName(plot::Format),
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     OpenName,
     ConfirmSave(file::Then),
@@ -367,7 +367,7 @@ impl App {
                         self.pending = Some(Pending::Erase);
                     }
                 }
-                Pending::PlotName => self.plot_input(text),
+                Pending::PlotName(f) => self.plot_input(f, text),
                 Pending::Clip(kind) => {
                     if up.is_empty() {
                         self.finish_clip(kind);
@@ -494,7 +494,9 @@ impl App {
             "NEW" | "OPEN" | "QSAVE" | "SAVEAS" | "SAVE" => {
                 self.run_file_command(&resolved);
             }
-            "PLOT" | "EXPORT" | "EXPORTPDF" => self.start_plot(),
+            "PLOT" | "EXPORT" | "EXPORTPDF" => self.start_plot(plot::Format::Pdf),
+            "SVGOUT" => self.start_plot(plot::Format::Svg),
+            "PNGOUT" => self.start_plot(plot::Format::Png),
             "PUBLISH" | "OPTIONS" | "DWGPROPS" => {
                 self.log.push(format!(
                     "{resolved} needs file access, which this edition does not have yet."
