@@ -105,7 +105,7 @@ fn a_wrong_keyword_or_field_count_is_a_parse_error() {
 fn an_alias_list_import_keeps_good_lines_and_reports_the_rest() {
     // A sample written for this project, in the comma-separated style.
     let sample = "\
-; RustCad sample alias list
+; CrustaceanCAD sample alias list
 LL, LINE            ; a plain alias
 CC, *CIRCLE         ; a repeating command, the star is ignored
 XX, TRIM            ; not a known command

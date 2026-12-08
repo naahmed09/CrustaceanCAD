@@ -359,16 +359,16 @@ fn alternates(cmd: &str) -> &'static [(&'static str, &'static str)] {
     match cmd {
         "CIRCLE" => &[
             ("Center, Radius", "CIRCLE"),
-            ("Center, Diameter", "CIRCLE"),
-            ("2-Point", "CIRCLE"),
-            ("3-Point", "CIRCLE"),
+            ("Center, Diameter", "_CIRCLED"),
+            ("2-Point", "_CIRCLE2P"),
+            ("3-Point", "_CIRCLE3P"),
             ("Tan, Tan, Radius", "CIRCLE"),
         ],
         "ARC" => &[
             ("3-Point", "ARC"),
-            ("Start, Center, End", "ARC"),
-            ("Start, End, Radius", "ARC"),
-            ("Center, Start, End", "ARC"),
+            ("Start, Center, End", "_ARCSCE"),
+            ("Start, End, Radius", "_ARCSER"),
+            ("Center, Start, End", "_ARCCSE"),
         ],
         "TRIM" => &[("Trim", "TRIM"), ("Extend", "EXTEND")],
         "FILLET" => &[
@@ -716,8 +716,8 @@ fn title_bar(ctx: &Context, st: &mut ShellState, title: &str) {
             caret(&p, cb.center(), TEXT);
             if r.clicked() {
                 st.cad.popup = Some("qat".to_string());
+                st.popup_anchor = Some(pos2(cb.min.x, cb.max.y));
             }
-            st.popup_anchor = Some(pos2(cb.min.x, cb.max.y));
             // Title in the centre.
             let full_title = format!(
                 "{title}  [{}]",
@@ -1515,7 +1515,7 @@ fn app_menu(ctx: &Context, st: &mut ShellState) {
                             st.commands.push("OPTIONS".to_string());
                             st.cad.menu_open = false;
                         }
-                        if ui.button("Exit RustCad").clicked() {
+                        if ui.button("Exit CrustaceanCAD").clicked() {
                             st.commands.push("QUIT".to_string());
                             st.cad.menu_open = false;
                         }

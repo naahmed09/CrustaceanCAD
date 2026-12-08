@@ -1,4 +1,4 @@
-//! mcad-win: native app shell. Opens the RustCad desktop shell; `--smoke` draws one frame and exits.
+//! mcad-win: native app shell. Opens the CrustaceanCAD desktop shell; `--smoke` draws one frame and exits.
 
 fn main() -> std::process::ExitCode {
     let smoke = std::env::args().any(|a| a == "--smoke");

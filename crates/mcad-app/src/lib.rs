@@ -36,6 +36,7 @@ mod layers;
 mod modify;
 mod nav;
 mod paper;
+mod pedit;
 pub mod pick;
 mod plot;
 mod track;
@@ -188,7 +189,7 @@ impl App {
             view: View::default(),
             command_line: String::new(),
             log: vec![
-                "RustCad. Type a command, or click a ribbon button.".to_string(),
+                "CrustaceanCAD. Type a command, or click a ribbon button.".to_string(),
                 "Press F1 for help.".to_string(),
             ],
             outbox: Vec::new(),
@@ -444,7 +445,7 @@ impl App {
                     self.start_edit(kind);
                 }
             }
-            "CHAMFER" | "BREAK" | "JOIN" | "STRETCH" | "ARRAY" => {
+            "CHAMFER" | "BREAK" | "JOIN" | "STRETCH" | "ARRAY" | "PEDIT" => {
                 if let Some(kind) = edit2::Kind::from_name(&resolved) {
                     self.start_edit2(kind);
                 }
@@ -974,7 +975,7 @@ pub fn run(smoke: bool) -> Result<(), String> {
     mcad_ui::host::run(
         Box::new(App::new()),
         mcad_ui::host::HostOptions {
-            title: "RustCad".to_string(),
+            title: "CrustaceanCAD".to_string(),
             smoke,
         },
     )
@@ -1088,8 +1089,12 @@ impl mcad_ui::shell::ShellApp for App {
                 self.paper_escape();
             }
         }
-        if ctx.input(|i| i.key_pressed(egui::Key::Delete))
-            && (!ctx.wants_keyboard_input() || self.command_line.is_empty())
+        // Delete, or Backspace when no command is running, erases the selection while the
+        // command line is empty.
+        let idle = self.session.active_command().is_none() && self.pending.is_none();
+        if ctx.input(|i| {
+            i.key_pressed(egui::Key::Delete) || (idle && i.key_pressed(egui::Key::Backspace))
+        }) && (!ctx.wants_keyboard_input() || self.command_line.is_empty())
         {
             self.delete_selection();
         }
@@ -1104,7 +1109,7 @@ impl mcad_ui::shell::ShellApp for App {
             .map_or_else(|| "0".to_string(), |d| d.current_layer.clone());
         self.sync_props_ui();
 
-        cad::top(ctx, &mut self.shell, "RustCad");
+        cad::top(ctx, &mut self.shell, "CrustaceanCAD");
         cad::status_bar(ctx, &mut self.shell);
         let mut typed = cad::command_line(
             ctx,
@@ -1477,6 +1482,53 @@ mod pointer_tests {
             } => Some([l.b.x, l.b.y]),
             _ => None,
         }
+    }
+
+    fn key(k: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key: k,
+            physical_key: Some(k),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::default(),
+        }
+    }
+
+    #[test]
+    fn delete_and_backspace_erase_the_selection_when_idle() {
+        for k in [egui::Key::Delete, egui::Key::Backspace] {
+            let ctx = egui::Context::default();
+            let (mut app, h) = app_with_line();
+            frame(&ctx, &mut app, vec![]);
+            app.set_selected(vec![h]);
+            frame(&ctx, &mut app, vec![key(k)]);
+            assert!(
+                app.entity_of(h).is_none(),
+                "{k:?} should erase the selection"
+            );
+        }
+    }
+
+    #[test]
+    fn the_shortcut_menu_opens_where_the_mouse_was_clicked() {
+        let ctx = egui::Context::default();
+        let (mut app, _h) = app_with_line();
+        frame(&ctx, &mut app, vec![]);
+        let at = egui::pos2(640.0, 500.0);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(
+            &ctx,
+            &mut app,
+            vec![press(at, egui::PointerButton::Secondary, true)],
+        );
+        frame(
+            &ctx,
+            &mut app,
+            vec![press(at, egui::PointerButton::Secondary, false)],
+        );
+        frame(&ctx, &mut app, vec![]);
+        assert_eq!(app.shell.cad.popup.as_deref(), Some("ctx"));
+        assert_eq!(app.shell.popup_anchor, Some(at));
     }
 
     #[test]

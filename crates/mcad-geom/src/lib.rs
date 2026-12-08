@@ -1,4 +1,4 @@
-//! mcad-geom: f64 geometry for RustCad. Points, vectors, tolerances, affine transforms,
+//! mcad-geom: f64 geometry for CrustaceanCAD. Points, vectors, tolerances, affine transforms,
 //! OCS (object coordinate system) helpers and robust orientation predicates.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
