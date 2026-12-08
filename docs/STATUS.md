@@ -932,3 +932,11 @@ Item 6 (mcad-ui on wasm32) has not started. `winit` is not wasm-ready in the cur
 - Ray and construction lines are not drawn or picked.
 - Splines cannot be created by the drafting ribbon. The SPLINE command works from the command line.
 - Multi-line text (MTEXT) is not implemented.
+
+## Batch item 1: pointer-driven tests for pan and grip drag (P11.5, 2026-12-08)
+
+- Pan and grip drag are now tested through egui pointer events (`pointer_tests` in `crates/mcad-app/src/lib.rs`). A test lays out a frame, reads the viewport rectangle the app records, and sends press, move and release events through `App::ui`.
+- `dragging_a_grip_with_the_pointer_moves_that_end_of_the_line` drags the end of a line by (+2, -2) units and checks the new end and that the drag is cleared.
+- `middle_drag_pans_the_view_and_leaves_the_drawing_alone` checks the view moves by the expected amount and the drawing is unchanged.
+- The grip is now picked from the press origin, not the current pointer position. A drag that has already passed egui's threshold still grabs the grip it started on.
+- Labelled: these tests drive egui's input, not a real pointer on a real display.

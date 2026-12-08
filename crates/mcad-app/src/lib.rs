@@ -67,6 +67,8 @@ pub struct App {
     /// The selected entity, if any.
     pub selection: Option<Handle>,
     grip_drag: Option<GripDrag>,
+    /// Screen rectangle of the viewport, from the last frame. Hosts and tests use it to aim pointer events.
+    pub viewport_rect: Option<egui::Rect>,
 }
 
 impl Default for App {
@@ -113,6 +115,7 @@ impl App {
             outbox: Vec::new(),
             selection: None,
             grip_drag: None,
+            viewport_rect: None,
         }
     }
 
@@ -467,6 +470,7 @@ impl App {
             ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
         let rect = response.rect;
         let center = rect.center();
+        self.viewport_rect = Some(rect);
 
         if response.hovered() {
             let d = ui.input(|i| i.smooth_scroll_delta.y);
@@ -487,8 +491,10 @@ impl App {
             && self.session.active_command().is_none()
             && self.shell.armed.is_none()
         {
-            if let Some(pos) = response.interact_pointer_pos() {
-                self.start_grip_drag(center, pos);
+            // The press origin, not the current pointer, decides which grip is grabbed: by the time
+            // egui reports the drag, the pointer has moved past the threshold.
+            if let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
+                self.start_grip_drag(center, origin);
             }
         }
         if response.dragged_by(egui::PointerButton::Primary) {
@@ -920,5 +926,143 @@ mod viewport_tests {
             })
             .unwrap_or(0);
         assert_eq!(spline_outline, 1);
+    }
+}
+
+#[cfg(test)]
+mod pointer_tests {
+    use super::*;
+    use mcad_ui::shell::ShellApp;
+
+    fn raw(events: Vec<egui::Event>) -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            events,
+            ..egui::RawInput::default()
+        }
+    }
+
+    /// Runs one frame with the given events, through the app's own `ui`.
+    fn frame(ctx: &egui::Context, app: &mut App, events: Vec<egui::Event>) {
+        let _ = ctx.run(raw(events), |c| app.ui(c));
+    }
+
+    fn press(pos: egui::Pos2, button: egui::PointerButton, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        }
+    }
+
+    /// A line from (0,0) to (10,0), with the view at the origin and 20 pixels per unit.
+    fn app_with_line() -> (App, Handle) {
+        let mut app = App::new();
+        app.add_entity(Entity::Line(mcad_geom::LineSeg {
+            a: Point2::new(0.0, 0.0),
+            b: Point2::new(10.0, 0.0),
+        }));
+        let h = app
+            .document()
+            .and_then(|d| d.db.objects().next().map(|o| o.handle))
+            .unwrap_or(Handle(0));
+        (app, h)
+    }
+
+    fn screen_of(app: &App, world: [f64; 2]) -> egui::Pos2 {
+        let rect = app.viewport_rect.unwrap_or(egui::Rect::ZERO);
+        to_screen(&app.view, rect.center(), world)
+    }
+
+    fn line_end_b(app: &App, h: Handle) -> Option<[f64; 2]> {
+        match &app.document()?.db.get(h)?.kind {
+            ObjectKind::Entity {
+                geometry: Entity::Line(l),
+                ..
+            } => Some([l.b.x, l.b.y]),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn dragging_a_grip_with_the_pointer_moves_that_end_of_the_line() {
+        let ctx = egui::Context::default();
+        let (mut app, h) = app_with_line();
+        frame(&ctx, &mut app, Vec::new()); // lay out the viewport
+        app.selection = Some(h);
+        frame(&ctx, &mut app, Vec::new());
+
+        let grip = screen_of(&app, [10.0, 0.0]);
+        let target = egui::pos2(grip.x + 40.0, grip.y + 40.0); // +2, -2 world units
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(grip)]);
+        frame(
+            &ctx,
+            &mut app,
+            vec![press(grip, egui::PointerButton::Primary, true)],
+        );
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(egui::pos2(
+                grip.x + 20.0,
+                grip.y + 20.0,
+            ))],
+        );
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(target)]);
+        frame(
+            &ctx,
+            &mut app,
+            vec![press(target, egui::PointerButton::Primary, false)],
+        );
+        frame(&ctx, &mut app, Vec::new());
+
+        let Some([bx, by]) = line_end_b(&app, h) else {
+            panic!("line lost");
+        };
+        assert!((bx - 12.0).abs() < 0.05, "end x {bx}");
+        assert!((by + 2.0).abs() < 0.05, "end y {by}");
+        assert!(app.grip_drag.is_none());
+    }
+
+    #[test]
+    fn middle_drag_pans_the_view_and_leaves_the_drawing_alone() {
+        let ctx = egui::Context::default();
+        let (mut app, h) = app_with_line();
+        frame(&ctx, &mut app, Vec::new());
+        let start = app.view.center;
+        let rect = app.viewport_rect.unwrap_or(egui::Rect::ZERO);
+        let from = rect.center();
+        let to = egui::pos2(from.x + 60.0, from.y + 20.0);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(from)]);
+        frame(
+            &ctx,
+            &mut app,
+            vec![press(from, egui::PointerButton::Middle, true)],
+        );
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(to)]);
+        frame(
+            &ctx,
+            &mut app,
+            vec![press(to, egui::PointerButton::Middle, false)],
+        );
+        frame(&ctx, &mut app, Vec::new());
+
+        // Dragging right and down moves the view left and up: centre x falls by 3, y rises by 1.
+        assert!(
+            (app.view.center[0] - (start[0] - 3.0)).abs() < 0.05,
+            "{:?}",
+            app.view.center
+        );
+        assert!(
+            (app.view.center[1] - (start[1] + 1.0)).abs() < 0.05,
+            "{:?}",
+            app.view.center
+        );
+        assert_eq!(line_end_b(&app, h), Some([10.0, 0.0]));
+        assert!(app.document().map_or(0, |d| d.history.undo_depth()) >= 1);
     }
 }
