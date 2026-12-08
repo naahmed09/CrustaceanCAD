@@ -153,7 +153,7 @@ impl App {
         let mut session = Session::new();
         mcad_cmd::dbcmd::install(&mut session);
         session.attach_document(Database::new());
-        for (alias, target) in mcad_ui::acad::ALIASES {
+        for (alias, target) in mcad_ui::cad::ALIASES {
             session.alias(alias, target);
         }
         let mut sheets = SheetSet::new();
@@ -320,11 +320,11 @@ impl App {
             return message.to_string();
         };
         let up = name.trim().to_ascii_uppercase();
-        let target = mcad_ui::acad::ALIASES
+        let target = mcad_ui::cad::ALIASES
             .iter()
             .find(|(a, _)| *a == up)
             .map_or(up.clone(), |(_, t)| (*t).to_string());
-        if mcad_ui::acad::ribbon_commands().contains(&target) || target != up {
+        if mcad_ui::cad::ribbon_commands().contains(&target) || target != up {
             format!("{target} is not available in this edition yet.")
         } else {
             format!("Unknown command \"{name}\".  Press F1 for help.")
@@ -383,7 +383,7 @@ impl App {
                 Pending::Match(stage) => self.match_input(&stage, text),
                 Pending::Mode(name) => {
                     self.prompt.clear();
-                    let a = &mut self.shell.acad;
+                    let a = &mut self.shell.cad;
                     let flag = match name {
                         "ORTHO" => &mut a.ortho,
                         "POLAR" => &mut a.polar,
@@ -403,7 +403,7 @@ impl App {
         if self.session.active_command().is_some() {
             return false;
         }
-        let resolved = mcad_ui::acad::ALIASES
+        let resolved = mcad_ui::cad::ALIASES
             .iter()
             .find(|(a, _)| *a == up)
             .map_or(up.clone(), |(_, t)| (*t).to_string());
@@ -416,7 +416,7 @@ impl App {
                 self.pending = Some(Pending::Zoom);
             }
             "PAN" => {
-                self.shell.acad.pan_mode = true;
+                self.shell.cad.pan_mode = true;
                 self.log
                     .push("Drag with the left button to pan. Press Esc to exit.".to_string());
             }
@@ -475,13 +475,13 @@ impl App {
                 self.prompt = "Enter mode [ON/OFF]:".to_string();
                 self.pending = Some(Pending::Mode(name));
             }
-            "DSETTINGS" => self.shell.acad.draft.open_on(0),
+            "DSETTINGS" => self.shell.cad.draft.open_on(0),
             "MVIEW" => self.start_mview(),
             "MSPACE" => self.mspace(),
             "PSPACE" => self.pspace(),
-            "MENUBAR" => self.shell.acad.menubar = !self.shell.acad.menubar,
-            "COMMANDLINE" => self.shell.acad.show_cmdline = true,
-            "TOOLPALETTES" => self.shell.acad.show_palettes = !self.shell.acad.show_palettes,
+            "MENUBAR" => self.shell.cad.menubar = !self.shell.cad.menubar,
+            "COMMANDLINE" => self.shell.cad.show_cmdline = true,
+            "TOOLPALETTES" => self.shell.cad.show_palettes = !self.shell.cad.show_palettes,
             "HELP" => self
                 .log
                 .push("Help is not available in this edition yet.".to_string()),
@@ -803,7 +803,7 @@ impl App {
 
     /// Erases the selected entities as one undo step each.
     pub fn delete_selection(&mut self) {
-        if self.shell.acad.layout > 0 && self.paper.active.is_none() {
+        if self.shell.cad.layout > 0 && self.paper.active.is_none() {
             self.delete_viewport();
             return;
         }
@@ -977,9 +977,9 @@ pub fn run(smoke: bool) -> Result<(), String> {
 
 impl mcad_ui::shell::ShellApp for App {
     fn ui(&mut self, ctx: &egui::Context) {
-        use mcad_ui::acad;
+        use mcad_ui::cad;
         if !self.styled {
-            acad::apply_style(ctx);
+            cad::apply_style(ctx);
             self.styled = true;
         }
         // Typing anywhere goes to the command line, as in other drafting programs.
@@ -991,7 +991,7 @@ impl mcad_ui::shell::ShellApp for App {
                     .any(|e| matches!(e, egui::Event::Text(t) if !t.trim().is_empty()))
             })
         {
-            ctx.memory_mut(|m| m.request_focus(acad::command_input_id()));
+            ctx.memory_mut(|m| m.request_focus(cad::command_input_id()));
         }
         // Function keys toggle the drafting modes.
         for key in [
@@ -1005,7 +1005,7 @@ impl mcad_ui::shell::ShellApp for App {
             egui::Key::F12,
         ] {
             if ctx.input(|i| i.key_pressed(key)) {
-                if let Some(line) = self.shell.acad.function_key(key) {
+                if let Some(line) = self.shell.cad.function_key(key) {
                     self.log.push(line);
                 }
             }
@@ -1074,9 +1074,9 @@ impl mcad_ui::shell::ShellApp for App {
                 self.selected.clear();
                 self.grip_drag = None;
                 self.window_start = None;
-                self.shell.acad.pan_mode = false;
-                self.shell.acad.orbit_mode = false;
-                self.shell.acad.wheel = false;
+                self.shell.cad.pan_mode = false;
+                self.shell.cad.orbit_mode = false;
+                self.shell.cad.wheel = false;
                 self.paper_escape();
             }
         }
@@ -1086,16 +1086,16 @@ impl mcad_ui::shell::ShellApp for App {
             self.delete_selection();
         }
 
-        let note_lines: Vec<String> = std::mem::take(&mut self.shell.acad.notes);
+        let note_lines: Vec<String> = std::mem::take(&mut self.shell.cad.notes);
         self.log.extend(note_lines);
-        self.shell.acad.current_layer = self
+        self.shell.cad.current_layer = self
             .document()
             .map_or_else(|| "0".to_string(), |d| d.current_layer.clone());
         self.sync_props_ui();
 
-        acad::top(ctx, &mut self.shell, "RustCad");
-        acad::status_bar(ctx, &mut self.shell);
-        let mut typed = acad::command_line(
+        cad::top(ctx, &mut self.shell, "RustCad");
+        cad::status_bar(ctx, &mut self.shell);
+        let mut typed = cad::command_line(
             ctx,
             &mut self.shell,
             &self.log,
@@ -1110,7 +1110,7 @@ impl mcad_ui::shell::ShellApp for App {
         if !self.shell.conflicts.rows().is_empty() {
             shell::draw_conflicts(ctx, &mut self.shell);
         }
-        if self.shell.acad.show_palettes {
+        if self.shell.cad.show_palettes {
             shell::draw_palettes(ctx, &mut self.shell);
         }
         mcad_ui::layers_ui::draw(ctx, &mut self.shell);
@@ -1118,10 +1118,10 @@ impl mcad_ui::shell::ShellApp for App {
 
         let mut clicked: Option<[f64; 2]> = None;
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(acad::VIEWPORT))
+            .frame(egui::Frame::new().fill(cad::VIEWPORT))
             .show(ctx, |ui| {
-                if self.shell.acad.active_doc == 0 {
-                    acad::start_page(ui, &mut self.shell);
+                if self.shell.cad.active_doc == 0 {
+                    cad::start_page(ui, &mut self.shell);
                 } else {
                     clicked = self.draw_viewport(ui);
                 }

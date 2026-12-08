@@ -5,9 +5,9 @@
 //! - [`multileader`] draws a MLEADER: one or more arrow points, each with a straight
 //!   leader to a shared landing, and a short horizontal landing beside the text.
 //!
-//! Geometry follows the public conventions and is **unvalidated against AutoCAD**. The
+//! Geometry follows the public conventions and is **unvalidated against a reference application**. The
 //! landing length, gap and arrow size must be checked against a reference application,
-//! which needs AutoCAD files.
+//! which needs reference files.
 //!
 //! Not done: LEADER and MLEADER command prompts, MLEADERSTYLE as stored style records
 //! (see [`LeaderStyle`] for the parameters), spline leaders, block content in

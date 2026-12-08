@@ -70,7 +70,7 @@ Phase 2 has not started.
 2. The ODA specification, or agreement on what we may reference from it.
 
 ## Real-file validation deferred (ADR-0012, 2026-12-07)
-- naahmed09 has no AutoCAD access right now and will supply `.dwg` and `.dxf` files later.
+- naahmed09 has no the reference application access right now and will supply `.dwg` and `.dxf` files later.
 - Every real-file, corpus and reference-app exit criterion is now in the **File compatibility validation** section of `docs/PLAN.md`. Milestones built before that phase are marked *implemented, unvalidated against real files*.
 - P2.2 to P2.10: not implemented in this update. The public ODA spec text is not in the repository, and I won't write container or decoder code from memory without it, since it can't be checked. Needs a decision from naahmed09 on whether to fetch the public spec for this work.
 
@@ -80,7 +80,7 @@ Phase 2 has not started.
 - Grounded in that summary (not yet verified): R13–R2000 section locators (image seeker at 0x0D, record count at 0x15, 9-byte records); R2004 encrypted header (0x6C bytes at 0x80); R2004 page masks; R2004 and R2007 LZ77 variants; R2007 RS(255,239).
 - **P2.2 to P2.10: not implemented.** To unblock: place the spec PDF in `/mnt/project-files/` (or give its text), so it can be read locally with `pdftotext`.
 
-## Phase 2 status: INCOMPLETE (awaiting AutoCAD .dwg/.dxf files)
+## Phase 2 status: INCOMPLETE (awaiting the reference application .dwg/.dxf files)
 - P2.1 bit stream primitives: implemented, unvalidated against real files.
 - P2.2 to P2.10: not implemented. The ODA spec is not in the repo, and the public copy is not reachable through our sandbox. Real-file gates are deferred to File compatibility validation (ADR-0012).
 
@@ -103,11 +103,11 @@ Phase 2 has not started.
   - Rows exactly on a horizontal boundary edge are degenerate under even-odd and are not drawn. This matches our current rule, but needs checking against a reference application (ADR-0012).
   - **Not done:** multi-family patterns combined per hatch, the 5-million-segment budget not yet measured, a `.pat` fuzz target, and golden images.
 - [~] P3.6 Blocks, attributes, xrefs: **partial**. Implemented, unvalidated against golden images, in `mcad-db`:
-  - `blocks`: 2D transform (scale, then rotate, then translate, as AutoCAD applies INSERT), MINSERT rows and columns, nested inserts, attribute values from the insert or the default, and cycle and depth checks (depth limit 32). Circles and arcs stay round only under uniform scale; non-uniform scale returns an error.
+  - `blocks`: 2D transform (scale, then rotate, then translate, as the reference application applies INSERT), MINSERT rows and columns, nested inserts, attribute values from the insert or the default, and cycle and depth checks (depth limit 32). Circles and arcs stay round only under uniform scale; non-uniform scale returns an error.
   - `xref`: search-path resolution against a caller-supplied existence check, a nesting stack that rejects cycles and depth above 16, and Liang-Barsky clipping for rectangular XCLIP.
   - **Not done:** reading INSERT, ATTRIB and XREF objects from DWG/DXF into these types (the mapping from `Entity` is not wired yet), non-rectangular XCLIP, non-uniform scale of circles and arcs (ellipses), text height scaling, and golden images.
 - [~] P3.7 Paper space and viewports: **partial**. Implemented, unvalidated against golden images, in `mcad-render::viewport`:
-  - Viewport mapping, `paper = paper_center + (model - view_center) * scale`, which matches AutoCAD's paper units per model unit.
+  - Viewport mapping, `paper = paper_center + (model - view_center) * scale`, which matches the reference application's paper units per model unit.
   - Rectangular and polygonal clipping (even-odd for polygons), with tests.
   - Per-viewport layer overrides, case-insensitive, that win over layer state.
   - Layout checks: exactly one Model layout, no duplicate names.
@@ -120,12 +120,12 @@ Phase 2 has not started.
   - `mcad-render::golden`: RGBA golden comparison with per-channel and failing-fraction tolerance. **Harness only: there are no golden images yet** (they need reference renders, ADR-0012).
   - `mcad-render::budget`: budget checks with the plan's three limits. **Not enforced:** the plan says budgets are enforced on reference hardware, and that hardware does not exist yet.
   - `mcad-ui::panels`: read-only layer rows (sorted, case-insensitive, with visibility) and the Model-first tab list. Model only: nothing is drawn yet.
-  - **Not done, and needs AutoCAD files or hardware:** file open on native dialogs (needs a dialogs dependency and licence check), web File System Access and OPFS with workers, the 100 MB open-time measurement, 60 fps at 2 M entities, and the web 50 MB no-freeze test. The benchmark runs against the reference hardware and real drawings.
+  - **Not done, and needs reference files or hardware:** file open on native dialogs (needs a dialogs dependency and licence check), web File System Access and OPFS with workers, the 100 MB open-time measurement, 60 fps at 2 M entities, and the web 50 MB no-freeze test. The benchmark runs against the reference hardware and real drawings.
 - **PDF underlays (P3.8): deferred** by decision. Needs a dependency and licence decision for a PDF renderer before any code is added.
 - Phase 3 is **INCOMPLETE** overall: P3.1 to P3.9 are partial, and the exit criteria (golden images, budgets) depend on reference renders, reference hardware and real drawings. Golden-image tests need reference renders, which need a reference application (ADR-0012 defers them). Fonts, pattern files and PDF underlays need decisions on licensing and dependencies.
 
 ## Phase 4 – DWG write: INCOMPLETE (blocked on Phase 2 decoders and the ODA spec)
-- [~] P4.1 Object encoders: **partial, blocked**. The main encoders mirror the P2.6–P2.8 decoders, and those decoders are not implemented (Phase 2 is incomplete, awaiting the spec and AutoCAD files). Done: `mcad-dwg::raw::RawBits`, which stores an object's exact bits and writes them back unchanged at any bit offset. It is property-tested, and it supports the "unknown objects byte-for-byte" rule. Not done: decode-to-encode bit-equality over corpus objects, which needs real files.
+- [~] P4.1 Object encoders: **partial, blocked**. The main encoders mirror the P2.6–P2.8 decoders, and those decoders are not implemented (Phase 2 is incomplete, awaiting the spec and reference files). Done: `mcad-dwg::raw::RawBits`, which stores an object's exact bits and writes them back unchanged at any bit offset. It is property-tested, and it supports the "unknown objects byte-for-byte" rule. Not done: decode-to-encode bit-equality over corpus objects, which needs real files.
 - [ ] P4.2 to P4.7: not started. They depend on P4.1 and on reference applications (ADR-0012 defers reference-app validation).
 
 ## Phase 5 – 2D drafting: INCOMPLETE
@@ -133,12 +133,12 @@ Phase 2 has not started.
   - Command registry with case-insensitive lookup, aliases (`.pgp`-style), and unique-prefix completion. Ambiguous prefixes list their candidates.
   - Prompt parsing: `[Keyword]` options matched in full or by capitals, `<default>`, and Enter taking the default.
   - Enter repeats the last command, Esc cancels the running command, and a headless `.scr` runner that skips comments and records a transcript.
-  - **Not done:** transparent `'` commands, Space as Enter, AutoComplete UI, reading `.pgp` files, and the exact prompt wording of AutoCAD commands (learned from black-box use, which needs a reference application).
+  - **Not done:** transparent `'` commands, Space as Enter, AutoComplete UI, reading `.pgp` files, and the exact prompt wording of a reference application commands (learned from black-box use, which needs a reference application).
 - [~] P5.2 System variables: **partial**. Implemented in `mcad-cmd::sysvar`:
   - Typed registry (Int, Real, Text) with ranges, case-insensitive names, and failed sets keeping the old value.
   - Drawing scope (saved) and profile scope (not saved). Drawing values round-trip through `save_drawing` and `load_drawing`, and the save output is deterministic.
   - `setvar` and `getvar` functions. They are not yet registered as commands on the session.
-  - Built-in set: LTSCALE, ORTHOMODE, SNAPANG, CLAYER, PICKFIRST. **Defaults and ranges are our own and unchecked against a reference application.** Each needs confirming before the set grows, and the full AutoCAD list is not included.
+  - Built-in set: LTSCALE, ORTHOMODE, SNAPANG, CLAYER, PICKFIRST. **Defaults and ranges are our own and unchecked against a reference application.** Each needs confirming before the set grows, and the full the reference application list is not included.
 - [~] P5.3 Selection: **partial**. Implemented in `mcad-cmd::selection`, **on bounding boxes**:
   - Window (box fully inside), crossing (box touches), WPolygon and CPolygon, fence, pick with aperture (nearest item), All, Previous, Last.
   - Filters by layer and type (the QSELECT idea), without regard to case.
@@ -179,84 +179,84 @@ Phase 2 has not started.
   - `UNDO` marks and `BACK`: `undo::mark` records the depth and `undo::back` undoes to it. `History::undo_to` does the stepping.
   - Command groups: `undo::group` joins every step a block records into one undo step, so one `U` removes the whole group.
   - Scripted floor plan test: draws a 10 x 8 room (RECTANG) and a door (ARC), adds them as groups on layers WALLS and DOORS, then makes a grouped edit (layer change and wall stretch). It checks U, REDO, BACK to the mark and MREDO, and that each step restores the exact earlier database state.
-  - **Not done:** the typed command line does not reach the database yet (command handlers have no database access), so the test drives the drafter and transactions directly. Comparing the floor plan with a reference DWG needs AutoCAD files (open question 3), so that check is not done and is labelled as needing AutoCAD files.
+  - **Not done:** the typed command line does not reach the database yet (command handlers have no database access), so the test drives the drafter and transactions directly. Comparing the floor plan with a reference DWG needs reference files (open question 3), so that check is not done and is labelled as needing reference files.
   - Phase 5 stays incomplete until the reference DWG arrives.
 
-## Phase 6 – Annotation: INCOMPLETE (awaiting AutoCAD .dwg/.dxf files)
+## Phase 6 – Annotation: INCOMPLETE (awaiting the reference application .dwg/.dxf files)
 
 - [~] P6.1 DIMSTYLE model: **partial**. Implemented in `mcad-db::dimstyle` with tests:
   - A table of 20 modelled DIM* variables with their type and default. Other variables are not modelled yet.
   - Styles hold values and an optional parent. Unset values inherit from the parent, then fall back to the default. A parent loop is reported as an error.
   - Per-dimension overrides win over the style. They round-trip through (name, text) pairs, the form for storing them as extended data.
   - **Not done:** all DIM* variables (only 20 are modelled), storing styles as DXF table records or reading them from files, and the xdata writer (the pairs are not yet written to a drawing).
-  - **Needs AutoCAD files:** the defaults are from our own notes and are not checked against a reference application. Each default must be verified against AutoCAD's DIMSTYLE output before this milestone is complete.
+  - **Needs reference files:** the defaults are from our own notes and are not checked against a reference application. Each default must be verified against the reference application's DIMSTYLE output before this milestone is complete.
 - [~] P6.2 Dimension generation: **partial**. Implemented in the new crate `mcad-dim` with tests:
   - Linear dimensions: horizontal, vertical, rotated and aligned. Each block has two extension lines, a dimension line, two filled arrowheads and a label. The label is never upside down.
   - Radius (`R` plus the value) and diameter (`Ø` plus the value) with their leaders and arrowheads.
   - Each block is a list of pieces (lines, arrowheads, text). Nothing is written to a drawing yet.
   - **Not done:** angular, ordinate, arc length and jogged dimensions; baseline and continue; reading the parameters from `mcad-db::dimstyle` (P6.3); golden block comparisons, which need reference blocks.
-  - **Unvalidated against AutoCAD, needs AutoCAD files:** all geometry comes from the public conventions and our defaults (arrow length and width, extension offset and extension, label gap, label placement). Each block must be compared with the reference application's block before this milestone is complete.
+  - **Unvalidated against a reference application, needs reference files:** all geometry comes from the public conventions and our defaults (arrow length and width, extension offset and extension, label gap, label placement). Each block must be compared with the reference application's block before this milestone is complete.
 - [~] P6.3 Dimension commands and associativity: **partial**. Implemented in `mcad-dim::chain` with tests:
   - `Dimension` keeps its definition (points, direction, dimension line point, parameters). Moving a point and generating the block again is the associative update. Linear, radial and diameter are supported.
   - BASELINE: `baseline` stacks dimension lines from one origin, each `spacing` further out than the last, on the side of the given point.
   - CONTINUE: `continue_chain` chains each dimension from the previous one's end.
   - **Not done:** QDIM, DIMEDIT and DIMTEDIT; the drawing does not yet link dimensions to the geometry they measure, so editing a line through a command does not update its dimension; the DIM command prompts; reading the parameters from `mcad-db::dimstyle`.
-  - **Unvalidated against AutoCAD, needs AutoCAD files:** the baseline spacing rule and the continued-chain placement follow our reading of the public conventions. They must be compared with a reference application before this milestone is complete.
+  - **Unvalidated against a reference application, needs reference files:** the baseline spacing rule and the continued-chain placement follow our reading of the public conventions. They must be compared with a reference application before this milestone is complete.
 - [~] P6.4 Leaders and multileaders: **partial**. Implemented in `mcad-dim::leader` with tests:
   - LEADER (`leader`): a polyline with an arrowhead on its first point. Needs at least two distinct points.
   - MLEADER (`multileader`): one or more arrow points, each with a straight leader to a shared landing, a short horizontal landing and the text after it.
   - `LeaderStyle` holds the parameters (arrow size, landing length, text gap and height).
   - **Not done:** the LEADER and MLEADER command prompts; MLEADERSTYLE as stored style records; spline leaders; block content in multileaders; collecting text from MTEXT.
-  - **Unvalidated against AutoCAD, needs AutoCAD files:** the arrow size, landing length, gap and text placement are our defaults from the public conventions. Golden comparisons with reference leaders are not done.
+  - **Unvalidated against a reference application, needs reference files:** the arrow size, landing length, gap and text placement are our defaults from the public conventions. Golden comparisons with reference leaders are not done.
 - [~] P6.5 MTEXT editor: **partial**. Implemented in `mcad-text::editor` and `mcad-text::mtext` with tests:
   - Editor model on MTEXT source: insert (typed text is escaped, and a newline becomes `\P`), backspace and delete, caret movement with selection, and typing over a selection.
   - Underline, overline and strike-through on a selection, written as a group with the code.
   - Input method composition is kept apart from the source: shown at the caret, joined on commit, cancelled without a trace. The platform side is the `ImeInput` trait in `mcad-platform`, which no edition implements yet.
   - Format-code round trip: `mtext::serialize` writes parsed content back as source, and parsing the result gives the same content. A randomized test checks it, and another checks that random edit sequences never panic and keep the caret in range.
   - **Not done:** drawing the caret and selection; code-aware deletion (backspace removes one source character, which can leave a code unread); undo inside the editor; fields inside MTEXT; the in-place editor UI. The fuzz runs are short (256 cases each), not the one-CPU-hour run the exit criteria ask for.
-  - **Needs AutoCAD files:** comparing the parsed and written MTEXT with a reference application's output.
+  - **Needs reference files:** comparing the parsed and written MTEXT with a reference application's output.
 - [~] P6.6 Tables: **partial**. Implemented in `mcad-text::table` with tests:
   - A table of cells with column widths and row heights. Each cell holds MTEXT source, so formatting codes work in cells.
   - Merge a rectangle of cells (corners in either order); overlapping merges and covered cells are refused. Unmerge from any cell of a merge.
   - Text round trip (`to_text` and `from_text`), checked by a randomized test over random edits. A script runner applies `CELL`, `MERGE` and `UNMERGE` lines.
   - **Not done:** the TABLE and TABLESTYLE commands; storing tables as ACAD_TABLE entities in a drawing; borders, fills and other cell formats; the in-place cell editor (the MTEXT editor in P6.5 is the base for it).
-  - **Unvalidated against AutoCAD, needs AutoCAD files:** the rule that a merge keeps only the top-left text is ours. Reference tables and DWG round trips need AutoCAD files.
+  - **Unvalidated against a reference application, needs reference files:** the rule that a merge keeps only the top-left text is ours. Reference tables and DWG round trips need reference files.
 - [~] P6.7 Fields: **partial**. Implemented in `mcad-text::field` with unit and fuzz tests:
   - Reads `\AcExpr <expression> \f "%lu<n>"` (decimal places, default 2) and `\AcVar <name>` fields between `%<` and `>%`, and finds fields in MTEXT source.
   - Expression evaluator over named values: `+ - * / ^`, parentheses and unary minus. It reports unknown names, division by zero, non-finite results, bad syntax and deep nesting as errors. It never panics.
   - Update rules: `Manual` fields keep their cached text until asked; `OnChange` fields re-evaluate when the context changes, and keep their cache when they cannot be evaluated.
   - Fuzz tests: arbitrary input never panics, and valid sums match Rust's arithmetic.
   - **Not done:** other field kinds (object properties, sheet and block fields), other format codes such as `%pr`, and re-evaluating fields when drawing geometry changes (the drawing does not link to fields yet).
-  - **Needs AutoCAD files, unvalidated:** the field syntax and the `%lu` default are our reading of the public conventions. Field results must be checked against a reference application.
+  - **Needs reference files, unvalidated:** the field syntax and the `%lu` default are our reading of the public conventions. Field results must be checked against a reference application.
 - [~] P6.8 Annotative scaling: **partial**. Implemented in `mcad-render::annotative` with tests:
   - A `ScaleList` of named scales (paper units per model unit), with validation of ratios and duplicate names.
   - An annotative object has a paper height. Its model height at a scale is the paper height divided by the scale ratio, so it prints the same size at any scale. Objects with a list of scales are visible only in those scales.
   - **Not done:** per-scale representations with their own heights (the model stores only the scale names), reading the scale list from a drawing header, annotative blocks and dimensions, the viewport UI, and golden images of annotative objects at every scale in the corpus.
-  - **Needs AutoCAD files, unvalidated:** the size and visibility rules follow the public conventions. Golden images need reference renders from AutoCAD.
+  - **Needs reference files, unvalidated:** the size and visibility rules follow the public conventions. Golden images need reference renders from a reference application.
 
-### Phase 6 summary: INCOMPLETE (awaiting AutoCAD .dwg/.dxf files and a reference application)
+### Phase 6 summary: INCOMPLETE (awaiting the reference application .dwg/.dxf files and a reference application)
 
-All eight Phase 6 milestones have partial implementations (P6.1 to P6.8). Phase 6 is not complete because its exit checks need AutoCAD files or a reference application:
-- Exit (1), dimension blocks matching reference blocks: needs AutoCAD reference blocks (P6.2, P6.3).
-- Exit (2), a saved DWG that reopens in a reference application with zero audit errors: needs DWG writing (Phase 4, blocked) and AutoCAD to check it.
+All eight Phase 6 milestones have partial implementations (P6.1 to P6.8). Phase 6 is not complete because its exit checks need reference files or a reference application:
+- Exit (1), dimension blocks matching reference blocks: needs a reference blocks (P6.2, P6.3).
+- Exit (2), a saved DWG that reopens in a reference application with zero audit errors: needs DWG writing (Phase 4, blocked) and the reference application to check it.
 - Exit (3), MTEXT and field parsers fuzzed clean for one CPU-hour: not done. The fuzz tests in this phase run for seconds, not an hour.
 - Exit (4), annotative golden images at every scale: needs reference renders.
-- Exit (1) and (4) also need reference images to check our geometry against. Until those arrive, each milestone is labelled "unvalidated against AutoCAD" in its entry above. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
+- Exit (1) and (4) also need reference images to check our geometry against. Until those arrive, each milestone is labelled "unvalidated against a reference application" in its entry above. Phase 6 exit checks (dimension block golden comparisons, the DWG reopen test, the fuzz runs and the annotative golden images) all need reference files or a reference application, so Phase 6 stays incomplete.
 
 ## Known bug fixed: NURBS closest point (P1.3, found and fixed 2026-12-07)
 
 - `NurbsCurve::closest_point` searched the distance samples for minima. On a curve that changes fast between samples, the true minimum could fall outside the refined bracket, so the result was up to about 3e-3 away. The test `interpolation_passes_through_fit_points` failed on that input.
 - Fix: find the sign changes of the foot-point function (C(t) - p) . C'(t) on 2000 samples, then bisect each one. The minimal failing input is kept in `crates/mcad-geom/tests/nurbs.proptest-regressions` and replays first.
 
-## Phase 7 – Blocks and references: INCOMPLETE (awaiting AutoCAD .dwg/.dxf files)
+## Phase 7 – Blocks and references: INCOMPLETE (awaiting the reference application .dwg/.dxf files)
 
 - [~] P7.1 Block commands and block editor: **partial**. Implemented in `mcad-cmd::blockcmd` with tests:
-  - `BlockLibrary`: BLOCK (`define`; redefining an existing name replaces it), INSERT (`insert`, via the existing `mcad_db::blocks::expand`), WBLOCK (`wblock`, copies a block into another library in place of a file), and names checked against the characters AutoCAD forbids.
+  - `BlockLibrary`: BLOCK (`define`; redefining an existing name replaces it), INSERT (`insert`, via the existing `mcad_db::blocks::expand`), WBLOCK (`wblock`, copies a block into another library in place of a file), and names checked against the characters the reference application forbids.
   - BEDIT: one block open at a time. `begin_edit`, `add_to_edit`, then `commit_edit` (saves as a redefinition) or `cancel_edit` (discards the working copy).
   - Redefinition is tested through nesting: redefining an inner block changes inserts of the outer block too.
   - A script runner (`run_script`) reads BLOCK/ENDBLOCK, LINE, CIRCLE, INSERT, WBLOCK, BEDIT, BEDITSAVE and BEDITCANCEL, and names the failing line in its error.
   - **Not done:** BLOCK from selected drawing entities; saving the library into the drawing file; putting block changes in the undo journal (they cannot be undone with U yet); the block editor's palette and grips; attributes (P7.2).
-  - **Unvalidated against AutoCAD, needs AutoCAD files:** whether redefinition and WBLOCK match AutoCAD's behaviour, including its warnings, has not been checked. The scripted round trip against a saved DWG is not done.
+  - **Unvalidated against a reference application, needs reference files:** whether redefinition and WBLOCK match the reference application's behaviour, including its warnings, has not been checked. The scripted round trip against a saved DWG is not done.
 - [~] P7.2 Attributes: **partial**. Implemented in `mcad-cmd::blockcmd` with unit and script tests:
   - ATTDEF (`attdef`): attribute definitions on a block. Tags are upper-cased, must have no spaces, and must be unique within the block.
   - Placed inserts with attribute values (`place`, `redraw`). A tag with no value shows the default, and unknown tags are refused.
@@ -265,7 +265,7 @@ All eight Phase 6 milestones have partial implementations (P6.1 to P6.8). Phase 
   - ATTSYNC (`attsync`): stores defaults for tags that are new, keeps values for tags that still exist, drops values for removed tags, and returns how many inserts changed.
   - Script commands ATTDEF, PLACE, ATTEDIT and ATTSYNC, with a script test.
   - **Not done:** EATTEDIT (the enhanced attribute dialog; the value edit above is the same operation without the dialog), removing an attribute definition (so ATTSYNC's dropping of removed tags is not reachable from a command yet), the attribute manager palette, and attribute prompts (ATTDEF's prompt text is not kept).
-  - **Unvalidated against AutoCAD, needs AutoCAD files:** whether ATTSYNC matches AutoCAD's rules for kept and dropped values is unchecked. Its drawn result must be compared with a reference drawing.
+  - **Unvalidated against a reference application, needs reference files:** whether ATTSYNC matches the reference application's rules for kept and dropped values is unchecked. Its drawn result must be compared with a reference drawing.
 - [~] P7.3 Xref manager: **partial**. Implemented in `mcad-db::xrefmgr` with unit tests and a fixture test per edition:
   - ATTACH and OVERLAY (`attach`), with overlay kept as its own kind. A file that is not found is refused. Nesting into a parent is checked, and an xref cannot contain itself.
   - UNLOAD and RELOAD (`unload`, `reload`), with a missing file marked as missing.
@@ -274,13 +274,13 @@ All eight Phase 6 milestones have partial implementations (P6.1 to P6.8). Phase 
   - Change notification: `refresh` compares each file's stamp with the one seen before, reports changed files, and marks vanished ones as missing.
   - Fixture test: the same project (a relative attach, then unload and reload) runs on macOS-style, Windows-style and web-style paths. The web edition has no folder, so its store is keyed by name only.
   - **Not done:** bind naming (`NAME$0$BLOCK`) and the bound contents (the drawing loader supplies them); the xref manager palette; the nesting rule for overlays in a host that is itself an xref; and the web edition's own store (it uses the fixture's stand-in).
-  - **Unvalidated against AutoCAD, needs AutoCAD files:** the path types and their stored form, the search order and the bind rules follow our reading of the public conventions. A reference drawing with nested xrefs is needed to check them.
+  - **Unvalidated against a reference application, needs reference files:** the path types and their stored form, the search order and the bind rules follow our reading of the public conventions. A reference drawing with nested xrefs is needed to check them.
 - [~] P7.4 Clipping and in-place edit: **partial**. Implemented in `mcad-cmd::clipedit` with tests:
   - XCLIP (`XClip`, `XClips`): a rectangle or simple polygon boundary per xref. Lines are cut at the boundary (a segment crossing the polygon is split at every edge crossing). Circles, arcs and text are kept when their centre or anchor is inside, and dropped otherwise. Setting replaces, clearing removes.
   - A golden-style test: a small plan clipped by a fixed window matches expected coordinates within a tolerance. It compares coordinates, not images.
   - REFEDIT (`refedit_begin`, `refedit_add`, `refedit_save`, `refedit_discard`): only a loaded xref can be opened. It is opened in the block editor, saved as a redefinition of the xref's block, or discarded.
-  - **Not done:** exact cutting of circles and arcs by the boundary; XCLIP inverse and new-boundary-from-selection; writing REFEDIT changes back to the reference file (the edit stays in the drawing); pixel golden images, which need reference renders from AutoCAD.
-  - **Unvalidated against AutoCAD, needs AutoCAD files:** whether the clipped result matches AutoCAD's XCLIP for every entity type, and REFEDIT's save and conflict behaviour, need a reference drawing to check.
+  - **Not done:** exact cutting of circles and arcs by the boundary; XCLIP inverse and new-boundary-from-selection; writing REFEDIT changes back to the reference file (the edit stays in the drawing); pixel golden images, which need reference renders from a reference application.
+  - **Unvalidated against a reference application, needs reference files:** whether the clipped result matches the reference application's XCLIP for every entity type, and REFEDIT's save and conflict behaviour, need a reference drawing to check.
 - [~] P7.5 Dynamic blocks, stage 1: **partial**. Implemented in `mcad-cmd::dynblock` with tests:
   - Visibility: items belong to one visibility state, and items of other states are not drawn. Items with no state are always drawn.
   - Linear: a distance stretches the block in X (`value / base`). A lookup row sets the linear value.
@@ -288,24 +288,24 @@ All eight Phase 6 milestones have partial implementations (P6.1 to P6.8). Phase 
   - Grips: the linear grip sits at the end of the stretch. Dragging it sets the value from the distance along the block's X axis, and a non-positive distance is refused.
   - Golden-style tests compare coordinates after each parameter change.
   - **Not done:** the parameter and action palette in the block editor; actions such as stretch or move that act on the block's geometry; reading dynamic blocks from a drawing file; stage 2 parameters (polar, XY, alignment, array, and authoring) (P7.6); golden images, which need reference renders.
-  - **Unvalidated against AutoCAD, needs AutoCAD files:** the parameter rules (for example how a lookup or a linear grip maps to the stretch) follow the public conventions. A reference drawing is needed to check them.
+  - **Unvalidated against a reference application, needs reference files:** the parameter rules (for example how a lookup or a linear grip maps to the stretch) follow the public conventions. A reference drawing is needed to check them.
 - [~] P7.6 Dynamic blocks, stage 2: **partial**. Added to `mcad-cmd::dynblock` with tests:
   - XY parameter: scale factors for X and Y on top of the linear stretch. A non-positive factor is refused.
   - Polar parameter: moves the block by a distance and angle from its insertion point. This is our rule. The public polar action moves geometry, and we do not yet model its grips.
   - Array action: repeats the block in columns with a spacing in block units, using the existing MINSERT expansion.
   - Authoring: `DynBlock` has flags for XY, polar and array. `validate` refuses lookup rows without a linear parameter and visibility assignments that name a missing state.
   - **Not done:** the rows, rotation and alignment actions as separate parameters beyond the rotation value; actions that act on geometry; the authoring palette and the block editor's dynamic-block UI; the array's row direction and the authoring of a grip per action; reading dynamic blocks from a drawing file.
-  - **Unvalidated against AutoCAD, needs AutoCAD files:** the parameter and action rules here follow the public conventions, and our polar rule differs from AutoCAD's polar action. Golden images of the evaluated geometry need reference renders from AutoCAD.
+  - **Unvalidated against a reference application, needs reference files:** the parameter and action rules here follow the public conventions, and our polar rule differs from the reference application's polar action. Golden images of the evaluated geometry need reference renders from a reference application.
 
-### Phase 7 summary: INCOMPLETE (awaiting AutoCAD .dwg/.dxf files and a reference application)
+### Phase 7 summary: INCOMPLETE (awaiting the reference application .dwg/.dxf files and a reference application)
 
-All six Phase 7 milestones have partial implementations (P7.1 to P7.6). Phase 7 is not complete because its exit checks need AutoCAD files or a reference application:
-- Exit (1), a saved DWG that reopens in a reference application with zero audit errors after BEDIT, redefinition and ATTSYNC: needs DWG writing (Phase 4, blocked) and AutoCAD to check it.
+All six Phase 7 milestones have partial implementations (P7.1 to P7.6). Phase 7 is not complete because its exit checks need reference files or a reference application:
+- Exit (1), a saved DWG that reopens in a reference application with zero audit errors after BEDIT, redefinition and ATTSYNC: needs DWG writing (Phase 4, blocked) and the reference application to check it.
 - Exit (2), the xref manager working on a real nested project on all three editions: needs real xref files; only fixture tests exist here.
 - Exit (3), dynamic blocks in the corpus showing and grip-editing with the right geometry (golden images): needs the corpus and reference renders; the stage-1 and stage-2 rules are unvalidated.
 - Unsupported dynamic-block features are not yet listed in `COMPATIBILITY.md`, and unsupported ones do not yet round-trip unchanged (they need the DWG reader and writer). Phase 7's exit checks need saved DWG files that reopen in a reference application, and reference renders for dynamic blocks, so Phase 7 stays incomplete.
 
-## Phase 8 – Plotting and output: INCOMPLETE (awaiting AutoCAD files and reference PDFs)
+## Phase 8 – Plotting and output: INCOMPLETE (awaiting reference files and reference PDFs)
 
 - [~] P8.1 Plot pipeline and page setups: **partial**. Implemented in `mcad-plot` with tests:
   - `PageSetup`: paper (ISO A0 to A4 and Letter, our table), orientation, margins, plot area (extents or a window), scale (fit or a ratio), offset or centring, and rotation (0, 90, 180, 270).
@@ -313,26 +313,26 @@ All six Phase 7 milestones have partial implementations (P7.1 to P7.6). Phase 7 
   - `PlotPlan::plot_lines` clips segments to the model window (Liang-Barsky) and maps them to paper millimetres. This is the geometry the PDF, SVG, PNG and printing backends will consume.
   - Text form of a setup (`to_text` and `from_text`, our format), which round-trips.
   - **Not done:** reading `.pc3` files; a layout-aware plot (paper space and viewports, which Phase 3 covers for display only); plot-scale rules for plot devices; and the PLOT and PAGESETUP command prompts.
-  - **Unvalidated against AutoCAD, needs AutoCAD files:** the paper table, the fit and centring rules, and the rotation direction follow the public conventions. Output must be compared with reference plots, which need AutoCAD and reference PDFs.
+  - **Unvalidated against a reference application, needs reference files:** the paper table, the fit and centring rules, and the rotation direction follow the public conventions. Output must be compared with reference plots, which need the reference application and reference PDFs.
 - [~] P8.2 Plot styles: **partial**. Implemented in `mcad-plot::plotstyle` with tests and a fuzz test:
   - Colour-dependent (CTB, keyed by ACI 1 to 255) and named (STB) styles, read and written in our line-based text form. Parsing the written text gives the same style.
   - Colour mapping: a colour, or the object's own colour, blended towards white by the screening percentage. Lineweights per colour, with a default of 0.25 mm.
   - Validation: out-of-range colours, screening above 100, non-positive lineweights, unknown lines and duplicate keys are refused.
   - A fuzz test checks that arbitrary text never panics the reader.
   - **Not done:** the binary CTB and STB files, the plot style manager UI, end and join styles, lineweight-to-pen mapping for a particular plotter, and golden images of styled output.
-  - **Unvalidated against AutoCAD, needs AutoCAD files:** the text form is our own reading, not AutoCAD's CTB or STB format. The screening blend and the default lineweight are our rules. Real CTB and STB files and reference output are needed to check them.
+  - **Unvalidated against a reference application, needs reference files:** the text form is our own reading, not the reference application's CTB or STB format. The screening blend and the default lineweight are our rules. Real CTB and STB files and reference output are needed to check them.
 - [~] P8.3 PDF export: **partial**. Implemented in `mcad-plot::pdf` with tests:
   - Our own PDF writer (no third-party PDF crate yet): one page, vector stroked line segments in paper millimetres converted to points, and a cross-reference table.
   - Layers are optional content groups (OCGs). Each layer's paths sit in their own marked content, and layer names are escaped.
   - A structural check runs on the raw bytes: header, cross-reference offsets, the start pointer and the content stream length. A test shows a damaged offset is caught.
   - **Not done:** text and fonts (TrueType embedding; SHX text needs its geometry, which we don't have yet); hatches and images; the PDF/A and validator checks; the plot pipeline wired to the drawing (the writer takes paths, and P8.1 produces them).
-  - **Needs AutoCAD files and reference PDFs, unvalidated:** comparing the output with reference PDFs within a golden tolerance, and running a PDF validator, both need reference output and a validator run.
+  - **Needs reference files and reference PDFs, unvalidated:** comparing the output with reference PDFs within a golden tolerance, and running a PDF validator, both need reference output and a validator run.
 - [~] P8.4 SVG and PNG export: **partial**. Implemented in `mcad-plot::raster` with tests. All three outputs (PDF, SVG, PNG) take the same paper paths (`PdfPath`):
   - SVG (`write_svg`): one group per layer with the layer name as its id, in the PDF's orientation (paper origin at the bottom left). Names are escaped.
   - PNG (`write_png`): rasterised at a chosen resolution with a round pen, then encoded as 8-bit RGB with stored deflate blocks (no compression library). A structural test checks the chunks, their CRCs, the zlib stream, the Adler-32, and the scanline size. Known CRC-32 and Adler-32 values are checked.
   - Golden pixel test: the line lands at the expected pixel and the background stays white.
   - **Not done:** anti-aliasing (edges are hard); compression in the PNG (stored blocks only, so files are large); text and hatches; and PNG colour depth other than 8-bit RGB.
-  - **Needs AutoCAD files and reference renders, unvalidated:** comparing SVG and PNG output with reference renders within a golden tolerance needs AutoCAD output.
+  - **Needs reference files and reference renders, unvalidated:** comparing SVG and PNG output with reference renders within a golden tolerance needs a reference application output.
 - [~] P8.5 System printing: **partial**. Implemented in `mcad-platform` with tests:
   - `Printer` trait (list printers, print a job), with default methods that report `Unsupported`, as the other platform traits do. `PrintJob` holds the PDF, the copies and the printer name, and `validate` refuses zero copies, a non-PDF job, and empty data.
   - `VirtualPrinter`: a test double that checks jobs the same way and keeps them. It is used by the tests.
@@ -345,13 +345,13 @@ All six Phase 7 milestones have partial implementations (P7.1 to P7.6). Phase 7 
   - File names: characters not allowed in file names become `_`, an empty name becomes `sheet`, and a repeated name gets `-2`, `-3` and so on. A name already in the folder is never overwritten.
   - Tests: a 20-sheet batch publishes cleanly; a failing sheet does not stop the batch; names are cleaned and repeats are numbered; an existing file is not overwritten.
   - **Not done:** the PUBLISH dialog; the sheet-list file format; writing the outputs to a real folder; golden comparison of the batch output with reference PDFs; the 20-sheet batch on a real drawing corpus.
-  - **Needs AutoCAD files and reference PDFs, unvalidated:** whether the batch output matches AutoCAD's PUBLISH output.
+  - **Needs reference files and reference PDFs, unvalidated:** whether the batch output matches the reference application's PUBLISH output.
 
 ### Phase 8 summary: **INCOMPLETE**
 
-Phase 8 has milestones P8.1 to P8.6, all partial. The code exists and is tested in isolation, but none of it is validated against AutoCAD. Phase 8's exit checks are not met and cannot be met yet. They need:
+Phase 8 has milestones P8.1 to P8.6, all partial. The code exists and is tested in isolation, but none of it is validated against a reference application. Phase 8's exit checks are not met and cannot be met yet. They need:
 
-- reference PDFs and reference renders from AutoCAD, to compare plot output against;
+- reference PDFs and reference renders from a reference application, to compare plot output against;
 - a real print system on macOS, Windows and the web, to run the printing checklist in `docs/PRINTING-CHECKLIST.md`;
 - the PUBLISH dialog, the sheet-list file format, and writing batch output to a real folder.
 
@@ -362,16 +362,16 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 ### P9.1 LISP core: **partial**. Implemented in `mcad-lisp` with tests:
 
 - Reader: atoms, integers, reals, strings with `\"`, `\\` and `\n` escapes, quotes (`'x` reads as `(QUOTE x)`), `;` comments, symbols in upper case, `()` as nil. Nesting is capped at 256.
-- Evaluator: dynamic scope (a callee sees its caller's locals, as AutoLISP does), `defun` with `/` locals, and the special forms `quote`, `if`, `cond`, `progn`, `setq`, `while`, `foreach`, `and`, `or`, `defun`.
+- Evaluator: dynamic scope (a callee sees its caller's locals, as classic CAD LISP does), `defun` with `/` locals, and the special forms `quote`, `if`, `cond`, `progn`, `setq`, `while`, `foreach`, `and`, `or`, `defun`.
 - Functions: arithmetic (`+ - * / 1+ 1- abs fix float rem max min`), comparison (`= /= < > <= >=`), logic (`not null atom listp`), lists (`car cdr cadr caddr cons list append length nth last reverse member assoc`), strings (`strcat strlen substr chr ascii itoa atoi atof`), and `princ`.
-- Integer arithmetic is checked and reports overflow. Integer `/` truncates. Zero is true, as in AutoLISP.
+- Integer arithmetic is checked and reports overflow. Integer `/` truncates. Zero is true, as in classic CAD LISP.
 - `*error*`: if the program defines it, it is called with the message before the error is returned.
 - Limits: a run stops after 2,000,000 steps by default, and calls nest at most 100 deep by default. Both are set with `Interp::with_limits`.
 - Tests: 19 behaviour tests (`tests/core.rs`) and 4 property tests (`tests/fuzz.rs`). The property tests generate random text and check that the reader and interpreter never panic, and that integer `+` and `*` match Rust. They are not cargo-fuzz runs, so the one-CPU-hour fuzz exit check is not yet run.
 
 **Not done:** dotted pairs, `lambda`, `eval`, `apply`, `vl-*` and `vlax-*` (P9.4), `command` and the drawing functions (P9.2 and P9.3), file I/O, `strcase` (its argument rules are not confirmed), and the public-domain routine corpus.
 
-**Needs AutoCAD, unvalidated:** how `princ` prints reals, the exact results of `substr` and `rem` on edge cases, and `*error*` message text all need checking against AutoCAD output.
+**Needs the reference application, unvalidated:** how `princ` prints reals, the exact results of `substr` and `rem` on edge cases, and `*error*` message text all need checking against a reference application output.
 
 ### P9.2 Drawing access: **partial**. Implemented in `mcad-cmd::lispaccess` with tests:
 
@@ -383,9 +383,9 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 - `getvar` and `setvar`, which use each variable's type.
 - The LISP core gained dotted pairs (`(a . b)`, `cons` to a non-list), entity names and selection sets, and a host native-function hook (`Interp::define_native`). Host functions come after user functions and before the built-ins.
 
-**Not done:** point and window picks in `ssget` (they need a user), `entnext` and `entsel`, and `ssget` filters other than codes 0 and 8. `entmod` does not change the other group codes. Dictionary objects are not described by `entget`. Group codes and `getvar` results are not checked against AutoCAD.
+**Not done:** point and window picks in `ssget` (they need a user), `entnext` and `entsel`, and `ssget` filters other than codes 0 and 8. `entmod` does not change the other group codes. Dictionary objects are not described by `entget`. Group codes and `getvar` results are not checked against a reference application.
 
-**Needs AutoCAD files, unvalidated:** the group codes `entget` returns, the entity names, and `ssget` window semantics on a real drawing all need comparing with AutoCAD output.
+**Needs reference files, unvalidated:** the group codes `entget` returns, the entity names, and `ssget` window semantics on a real drawing all need comparing with a reference application output.
 
 ### P9.3 Command integration: **partial**. Implemented in `mcad-cmd::lispcmd` with tests:
 
@@ -396,9 +396,9 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 
 **Not done:** a live user, so the get functions read from a queue. Re-prompting after a bad answer (the error is returned). `initget` keyword checks, `getkword`, `getcorner`, `getangle`, and entity selection prompts. The drawing command handlers (LINE, CIRCLE and the rest) are not registered on the session by this crate. The host does that, and `draw::Drafter` is not yet wired in as a session handler.
 
-**Needs AutoCAD, unvalidated:** what `command` does with edge cases (a nil answer, a repeated Enter, a point typed as a number) needs comparing with AutoCAD.
+**Needs the reference application, unvalidated:** what `command` does with edge cases (a nil answer, a repeated Enter, a point typed as a number) needs comparing with a reference application.
 
-### P9.4 Visual LISP extensions: **partial**. Implemented in `mcad-lisp::vl` with tests:
+### P9.4 extended LISP extensions: **partial**. Implemented in `mcad-lisp::vl` with tests:
 
 - `vl-*` functions that work on values and text: `vl-consp`, `vl-symbolp`, `vl-stringp`, `vl-list-length`, `vl-position`, `vl-string-search`, `vl-string-position`, `vl-string-trim`, `vl-string-left-trim`, `vl-string-right-trim`, `vl-string->list`, `vl-list->string`, `vl-princ-to-string`, `vl-prin1-to-string`, `vl-filename-base`, `vl-filename-extension`, and `vl-load-com` (does nothing).
 - `vlax-3d-point` (no COM needed). Any other `vla-` or `vlax-` name fails with "COM is not available".
@@ -407,11 +407,11 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 
 **Not done:** COM (`vlax-get`, `vlax-put`, `vlax-invoke`, `vla-*`); the functions that take a function argument (`vl-remove-if`, `vl-sort`, `vl-position` with a predicate), since there are no lambdas yet; `vl-catch-all-apply` and `vl-catch-all-error-p`; and `vl-filename-directory`.
 
-**The corpus is not the P9.4 public-domain corpus.** The five routines were written for this repository and are CC0-1.0 by their author. The exit check needs public-domain AutoLISP routines with recorded licenses, and none are in the repo yet. Its 100% and 90% thresholds are therefore not met in the sense the plan means.
+**The corpus is not the P9.4 public-domain corpus.** The five routines were written for this repository and are CC0-1.0 by their author. The exit check needs public-domain classic CAD LISP routines with recorded licenses, and none are in the repo yet. Its 100% and 90% thresholds are therefore not met in the sense the plan means.
 
-**Needs AutoCAD, unvalidated:** the exact results of `vl-filename-extension` (with or without the dot), `vl-prin1-to-string` escaping, the error text, and `vl-string-search` on edge cases all need checking against AutoCAD.
+**Needs the reference application, unvalidated:** the exact results of `vl-filename-extension` (with or without the dot), `vl-prin1-to-string` escaping, the error text, and `vl-string-search` on edge cases all need checking against a reference application.
 
-**Corpus decision (2026-12-07):** the 5 routines above are project-authored CC0-1.0 and stay in the repo. The P9.4 exit corpus (public-domain AutoLISP with recorded licenses) is still outstanding. It may come from the project owner later, alongside the AutoCAD files. No third-party code has been searched for or added.
+**Corpus decision (2026-12-07):** the 5 routines above are project-authored CC0-1.0 and stay in the repo. The P9.4 exit corpus (public-domain classic CAD LISP with recorded licenses) is still outstanding. It may come from the project owner later, alongside the reference files. No third-party code has been searched for or added.
 
 ### P9.5 DCL: **partial**. Implemented in `mcad-ui::dcl` with tests:
 
@@ -424,7 +424,7 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 
 **Build note:** `mcad-ui` does not build for wasm32 (the existing `Renderer::new` in the window code). CI's wasm job does not include `mcad-ui`, so this was never gated. It is not caused by P9.5.
 
-**Needs AutoCAD, unvalidated:** the DCL grammar as we read it, the key and status rules (for example the implicit `accept` and `cancel` keys), and the dump format are not checked against AutoCAD.
+**Needs the reference application, unvalidated:** the DCL grammar as we read it, the key and status rules (for example the implicit `accept` and `cancel` keys), and the dump format are not checked against a reference application.
 
 ### P9.6 Rust plugin API: **partial**. Implemented in `mcad-plugin` with tests:
 
@@ -437,7 +437,7 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 
 **Not done:** dynamic library loading, the WASM plugin runtime (P9.7), reactors (P9.8), plugin settings, and LISP access to plugins. The API is not yet proven outside this repo, so it may change before it is called stable.
 
-**Needs AutoCAD, unvalidated:** nothing in P9.6 depends on AutoCAD files.
+**Needs the reference application, unvalidated:** nothing in P9.6 depends on reference files.
 
 ## Known issues
 
@@ -461,7 +461,7 @@ PDF underlays are deferred, and no PDF renderer is added for them.
 1. Desktop runtime: whether to add wasmtime (Apache-2.0) for the sandbox. It needs dependency and licence review and a check of CI build time.
 2. Web runtime: whether to use the browser's WebAssembly engine, and how it is reached from the web edition.
 
-**Needs AutoCAD, unvalidated:** nothing in P9.7 depends on AutoCAD files.
+**Needs the reference application, unvalidated:** nothing in P9.7 depends on reference files.
 
 ## Decision: plugin loading (2026-12-07)
 
@@ -476,7 +476,7 @@ Plugins are compiled into the application and registered by the host (`PluginHos
 
 **Not done:** LISP reactors (`vlr-*`), reactors for the drawing's change sets, and reactors that can veto a change. Object events come only from changes made through the hub, so the host must route its changes through it. Callbacks cannot call back into the hub.
 
-**Needs AutoCAD, unvalidated:** the order and the ok flag of the command events need comparing with AutoCAD's reactor behaviour.
+**Needs the reference application, unvalidated:** the order and the ok flag of the command events need comparing with the reference application's reactor behaviour.
 
 ## Phase 9 summary: INCOMPLETE (exit checks outstanding)
 
@@ -497,7 +497,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 
 **Not done (open risk for P10.3):** a boolean. The spike does not attempt one, as the decision needed the topology model first. Booleans need surface-surface intersection and robust classification, and they are the riskiest part of the kernel. Also not done: geometry on edges and faces (curves and surfaces), fillets, chamfers, sweeps, lofts, and SAT I/O.
 
-**Needs AutoCAD, unvalidated:** nothing here depends on AutoCAD files. The SAT data for P10.5 will need the public spec, which the ODA spec fetch did not give us.
+**Needs the reference application, unvalidated:** nothing here depends on reference files. The SAT data for P10.5 will need the public spec, which the ODA spec fetch did not give us.
 
 ### P10.1 B-rep data structure: **partial**. Implemented in `mcad-brep::topo` with tests:
 
@@ -509,7 +509,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 
 **Not done:** curves beyond lines and circles, and surfaces beyond planes, cylinders, cones, spheres and tori (see P10.2); topology edits (add, split, merge, remove), which the booleans and blends will need; and the boolean operations (P10.3). Vertex and face ids are plain indices, not typed handles, which is a choice to revisit before P10.3.
 
-**Needs AutoCAD, unvalidated:** nothing here depends on AutoCAD files.
+**Needs the reference application, unvalidated:** nothing here depends on reference files.
 
 ### P10.2 Primitives and sweeps: **done, with limits** (see below). Implemented in `mcad-brep::primitives` with tests:
 
@@ -535,7 +535,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 
 **Not checked:** self-intersecting polygons are not detected; a non-convex polygon extrudes to a valid body only if it does not cross itself. A self-intersecting revolve or sweep profile is not detected either.
 
-**Needs AutoCAD, unvalidated:** the EXTRUDE, WEDGE, curved, SWEEP and LOFT results against AutoCAD's own output are not compared, since no AutoCAD files are available.
+**Needs the reference application, unvalidated:** the EXTRUDE, WEDGE, curved, SWEEP and LOFT results against the reference application's own output are not compared, since no reference files are available.
 
 ### P10.3 Booleans: **partial**. Implemented in `mcad-brep::boolean` for planar bodies, with tests:
 
@@ -552,7 +552,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - Fuzz-style tests at larger scale, and any performance target. The method is O(faces × planes) with a linear scan for welding, so it is not meant for large models yet.
 - Input orientation is taken from `Body::validate`, which checks closure and orientation of the faces; inverted input is not tested.
 
-**Needs AutoCAD, unvalidated:** nothing here has been compared against AutoCAD's boolean results, since no AutoCAD files are available.
+**Needs the reference application, unvalidated:** nothing here has been compared against the reference application's boolean results, since no reference files are available.
 
 ### P10.4 Edge blends: **partial**. Implemented in `mcad-brep::blend` with tests:
 
@@ -568,15 +568,15 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - The round is a polygon with `segments` sides, so it is exact only in the limit of many sides.
 - Adjacent edges in one call are not tested. Their cutters overlap at the shared vertex.
 
-**Needs AutoCAD, unvalidated:** nothing here has been compared against AutoCAD's CHAMFER or FILLET results, since no AutoCAD files are available.
+**Needs the reference application, unvalidated:** nothing here has been compared against the reference application's CHAMFER or FILLET results, since no reference files are available.
 
-### P10.5 SAT read/write: **INCOMPLETE** (awaiting the SAT spec and AutoCAD files). Not started.
+### P10.5 SAT read/write: **INCOMPLETE** (awaiting the SAT spec and reference files). Not started.
 
 - The SAT format is needed for this milestone, and the only public spec we have access to is the ODA material that the earlier fetch did not return. A search this session found only third-party implementations (a Rust crate's parser source) and unofficial notes of unknown provenance. Reading or porting another project's parser would not be clean-room under the project's rules, so none of it was read or used.
 - Options to unblock: (a) the coordinator or user supplies the SAT specification document (licence-checked before use); (b) build a RustCad-native text format for round trips in the meantime, and label it as not SAT; (c) move on to P10.6 and return to SAT later.
 - Nothing was written for P10.5, and no SAT file has been compared with anything.
 
-**Needs AutoCAD, unvalidated:** SAT interop with AutoCAD or other ACIS readers cannot be checked without AutoCAD files or a reference reader.
+**Needs the reference application, unvalidated:** SAT interop with a reference application or other ACIS readers cannot be checked without reference files or a reference reader.
 
 ### P10.6 3D views and visual styles: **partial**. Implemented in `mcad-render::view3` and `mcad-render::mesh_view` with tests:
 
@@ -595,7 +595,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - Tessellating curved faces (cylinder, cone, sphere, torus) into triangles for display. The renderer takes triangles only.
 - Sections, flatten and mesh editing, which belong to P10.7.
 
-**Needs AutoCAD, unvalidated:** the visual styles have not been compared with AutoCAD's own VSCURRENT or hidden-line output, since no AutoCAD files or reference renders are available.
+**Needs the reference application, unvalidated:** the visual styles have not been compared with the reference application's own VSCURRENT or hidden-line output, since no reference files or reference renders are available.
 
 ### P10.7 Sections, flatten and meshes: **partial**. Implemented in `mcad-brep::section` with tests:
 
@@ -614,12 +614,12 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - Mesh editing beyond flip and translate: no face split, merge, weld as an operation, or edit of a single face.
 - Curved faces: sections and slices work only on triangles, so they need tessellation first.
 
-**Needs AutoCAD, unvalidated:** SECTIONPLANE, FLATTEN and SLICE output has not been compared with AutoCAD's own results, since no AutoCAD files are available.
+**Needs the reference application, unvalidated:** SECTIONPLANE, FLATTEN and SLICE output has not been compared with the reference application's own results, since no reference files are available.
 
 
 ## Phase 10 summary: INCOMPLETE (P10.5 INCOMPLETE; the rest partial)
 
-Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with the limits listed above. P10.5 (SAT read/write) is INCOMPLETE, awaiting the SAT specification and AutoCAD files.
+Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with the limits listed above. P10.5 (SAT read/write) is INCOMPLETE, awaiting the SAT specification and reference files.
 
 ## Phase 11 – Polish and parity: INCOMPLETE (P11.1–P11.7 partial; see the audit at the end of this section)
 
@@ -637,7 +637,7 @@ Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with th
 - The modelling ribbon's BOX and CYLINDER buttons name commands that are not registered yet. A test records this gap.
 - Saving and loading workspaces, which P11.2 (customization) covers.
 
-**Needs outside resources, labelled:** the artwork is ours and needs a design pass. No Autodesk artwork, names or layouts were used or inspected.
+**Needs outside resources, labelled:** the artwork is ours and needs a design pass. No proprietary artwork, names or layouts were used or inspected.
 
 ### P11.2 Customization: **partial**. Aliases only, in `mcad-cmd::customize`, with tests (`tests/customize.rs`):
 
@@ -683,7 +683,7 @@ Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with th
 - Sheet cross-references between sheets and views.
 - Publishing to a real folder. Outputs go into the virtual folder of `mcad-plot::publish`.
 
-**Needs outside resources, labelled:** the sheet set file format is ours. It is not compared with AutoCAD's sheet set files, and AutoCAD sheet set compatibility is unvalidated. That needs real AutoCAD sheet set files, which are not available here.
+**Needs outside resources, labelled:** the sheet set file format is ours. It is not compared with the reference application's sheet set files, and sheet sets compatibility is unvalidated. That needs real sheet sets files, which are not available here.
 
 ### P11.5 Cloud storage: **partial**. Platform trait and model in `mcad-platform::cloud`, with tests (`tests/cloud.rs`, 12 tests, plus unit tests):
 
@@ -720,7 +720,7 @@ Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with th
 ### P11.7 Parity sweep: **partial**. Audit done, and the matrix gate is in place. Matrix gate: `tools/corpus-runner/tests/compat_matrix.rs` (3 tests).
 
 - `docs/COMPATIBILITY.md` was audited row by row against the code and tests. Every row now has a status and cites its tests, and the gate checks that. The `none` rows are the honest gaps.
-- No row is validated against AutoCAD or another reference application. The strongest statuses are `round-trip` (our own corpus) and `edit` (our code, with tests).
+- No row is validated against a reference application or another reference application. The strongest statuses are `round-trip` (our own corpus) and `edit` (our code, with tests).
 - Added rows for the Phase 10 and 11 features that were not in the matrix: SAT, 3D views, customization, palettes, sheet sets, cloud, collaboration, plot pipeline and publish, printing.
 
 **Not done (P11.7 exit not met):** most matrix gaps are still open. The list is below.
@@ -732,7 +732,7 @@ Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with th
 | P11.1 Ribbon and workspaces | partial | Model only. Nothing is drawn, no artwork |
 | P11.2 Customization | partial | Aliases only. No CUI format, no editor UI, alias list importer not checked against real user files |
 | P11.3 Tool palettes | partial | Model only. No drawing, no drag gesture, placeholder block |
-| P11.4 Sheet sets | partial | Model and our text format. No manager window, templates or cross-references. Not compared with AutoCAD sheet sets |
+| P11.4 Sheet sets | partial | Model and our text format. No manager window, templates or cross-references. Not compared with sheet sets |
 | P11.5 Cloud storage | partial | Trait and virtual provider only. No real provider, sign-in or token storage |
 | P11.6 Real-time collaboration | partial | Sync model only (ADR-0014). Not connected to the drawing, no network transport, no conflict UI |
 | P11.7 Parity sweep | partial | Audit and matrix gate done. Matrix gaps remain (see the consolidated list) |
@@ -745,7 +745,7 @@ _Superseded by the final list at the end of this file. Several items below are n
 
 Grouped by what is needed from naahmed09.
 
-**AutoCAD `.dwg` and `.dxf` files (and an AutoCAD or reference application to compare against)**
+**the reference application `.dwg` and `.dxf` files (and an the reference application or reference application to compare against)**
 - Phase 1: a real DXF corpus for the round-trip gate (P1.9) and a binary DXF fixture (P1.8).
 - Phase 2: every DWG milestone, P2.0 to P2.10. The spike, the container and decoders, and the 99%-open gate.
 - Phase 4: DWG writing, P4.2 to P4.7, including the reference validation loop.
@@ -755,7 +755,7 @@ Grouped by what is needed from naahmed09.
 - Phase 8: plot output compared with reference PDFs (P8.1, P8.2, P8.4), the 20-sheet batch on a real drawing (P8.6), CTB and STB files (P8.2).
 - Phase 9: the DCL and plugin items also need reference behaviour.
 - Phase 10: SAT read and write (P10.5), which also needs the SAT spec.
-- Phase 11: sheet sets against AutoCAD sheet-set files (P11.4), alias files from real users (P11.2).
+- Phase 11: sheet sets against a reference application sheet-set files (P11.4), alias files from real users (P11.2).
 
 **Reference renders (ADR-0012 defers these until a reference application is available)**
 - Phase 3: golden images for P3.1 to P3.9.
@@ -809,12 +809,12 @@ Requested after the Phase 11 audit: "do everything you can without my files". Th
 - Entities are stored on layer `0`. The current layer (CLAYER) is not yet read.
 - No prompt window. The command line is a headless session, as before.
 - Polyline bulges can only be typed through the DXF file, not in the PLINE command.
-- Spline fitting is interpolating cubic only. Control-point editing and the AutoCAD spline fit options are not done.
-- Nothing is checked against AutoCAD. The DXF ellipse, spline and polyline encodings follow the public DXF conventions as we read them. They need comparison with real files.
+- Spline fitting is interpolating cubic only. Control-point editing and the the reference application spline fit options are not done.
+- Nothing is checked against a reference application. The DXF ellipse, spline and polyline encodings follow the public DXF conventions as we read them. They need comparison with real files.
 
 ## Engineering item 2: dimensions, leaders and current layer (P11.9, partial, 2026-12-08)
 
-- DIM variables: the model now holds 69 variables (was 20). The 49 added names and their defaults are ours, from the public DXF conventions as we know them. They are not checked against AutoCAD. A test checks the names are unique and each default parses (`crates/mcad-db/tests/dimvars.rs`, 3 tests).
+- DIM variables: the model now holds 69 variables (was 20). The 49 added names and their defaults are ours, from the public DXF conventions as we know them. They are not checked against a reference application. A test checks the names are unique and each default parses (`crates/mcad-db/tests/dimvars.rs`, 3 tests).
 - Commands on the typed command line: DIMLINEAR, DIMALIGNED (points, then the dimension line location), DIMRADIUS and DIMDIAMETER (centre, then a point on the circle), and LEADER (points until Enter). Short aliases DLI, DAL, DRA and DDI. Each command uses the drawing's STANDARD style for arrow size, extension offsets, text gap, text height and precision. Tests: `crates/mcad-cmd/src/dimcmd.rs` (6 tests).
 - The current layer: `Document::current_layer` is used for every entity a draw or dimension command stores. CLAYER sets it, creating the layer record if needed. Entities no longer all land on layer 0.
 
@@ -823,7 +823,7 @@ Requested after the Phase 11 audit: "do everything you can without my files". Th
 - Dimensions are stored as lines and text. The filled arrowhead is stored as its outline, and text loses its rotation. Neither is a model entity.
 - DIMSTYLE editing is not on the command line. The style is always STANDARD.
 - The DIM variables are not read from or written to DXF DIMSTYLE records.
-- Nothing is checked against AutoCAD. Dimension geometry and label formats follow the public conventions as we read them.
+- Nothing is checked against a reference application. Dimension geometry and label formats follow the public conventions as we read them.
 
 ## Engineering item 3: BLOCK from a selection, and block changes in the undo journal (P11.10, partial, 2026-12-08)
 
@@ -835,10 +835,10 @@ Requested after the Phase 11 audit: "do everything you can without my files". Th
 **Not done or limited:**
 - Block definitions and inserts are not saved to or read from DXF files. They last for the session.
 - No attribute prompts on INSERT, no scale or rotation prompts, and no block editor.
-- Source entities are not replaced by the block (BLOCK never deletes them, which is what AutoCAD does by default for BLOCK; the option to delete is not offered).
+- Source entities are not replaced by the block (BLOCK never deletes them, which is what the reference application does by default for BLOCK; the option to delete is not offered).
 - Selection by window uses bounding boxes, so an arc or circle inside a window's box that extends outside it is not selected in some corner cases.
 - INSERT's two undo steps mean UNDO is needed twice to remove a placed block.
-- Nothing is checked against AutoCAD.
+- Nothing is checked against a reference application.
 
 ## Engineering item 4: corner chamfers, hidden-line flatten, and approximate curved booleans (P11.11, partial, 2026-12-08)
 
@@ -850,7 +850,7 @@ Requested after the Phase 11 audit: "do everything you can without my files". Th
 - Vertex blends with curved corners (a spherical patch where round edges meet). Round blends at a corner are sequential round cuts, which is an approximation, not a true vertex blend.
 - Booleans of the exact curved solids from `curved.rs` (cylinders, spheres, tori as B-rep). Only the polygonal prism approximation works. A general tessellator for curved faces is not written.
 - Hidden-line flatten is a sampled test against triangles, so it is O(edges × samples × triangles). It is fine for small models, but not for large ones. It is also orthographic, from +z only, with no view transform.
-- The approximations are our own, and nothing is checked against AutoCAD or another CAD application's output.
+- The approximations are our own, and nothing is checked against a reference application or another CAD application's output.
 
 
 ## Engineering item 5: ribbon, palette, sheet-set and conflict models, and sync wiring (P11.5 and P11.6, partial, 2026-12-08)
@@ -952,7 +952,7 @@ Item 6 (mcad-ui on wasm32) has not started. `winit` is not wasm-ready in the cur
 - **Polyline arcs.** A bulge is drawn as its arc: sampled along the circle through the two ends and the arc's midpoint. Tests: the semicircle bulge sign, and a polyline arc in the outline.
 
 **Not done or limited:**
-- The viewport draws text with the bundled Liberation font, not with a DXF text style. Rotated text is drawn correctly in the view but not checked against AutoCAD.
+- The viewport draws text with the bundled Liberation font, not with a DXF text style. Rotated text is drawn correctly in the view but not checked against a reference application.
 - Arc-length and text-extent picking are approximations (a text is picked at its anchor only).
 - Multi-line text (MTEXT) is still not modelled.
 
@@ -964,9 +964,9 @@ Item 6 (mcad-ui on wasm32) has not started. `winit` is not wasm-ready in the cur
 
 **Not done, and blocked on a decision:**
 - **DXF BLOCK and INSERT persistence.** Block definitions live in `Document.blocks` in `mcad-cmd`, and `mcad-dxf` cannot see them, so they are not saved to or read from DXF. Option A (recommended): move block definitions and dimension styles into database objects (table records or xdata), so the DXF reader and writer carry them. Option B: pass a side struct through the DXF reader and writer. Option B keeps the database unchanged but splits the document in two. This needs a decision before the work starts.
-- **DIMSTYLE command and DXF DIMSTYLE records.** The style table exists (`mcad-cmd` `DimStyles`, with STANDARD), but the command to list, create, set current, and set a variable is not built. `dim_params` still resolves STANDARD. DXF DIMSTYLE group codes are not in the model, so any codes added would come from general DXF knowledge and are unvalidated against AutoCAD. This depends on the persistence decision above.
+- **DIMSTYLE command and DXF DIMSTYLE records.** The style table exists (`mcad-cmd` `DimStyles`, with STANDARD), but the command to list, create, set current, and set a variable is not built. `dim_params` still resolves STANDARD. DXF DIMSTYLE group codes are not in the model, so any codes added would come from general DXF knowledge and are unvalidated against a reference application. This depends on the persistence decision above.
 - **Associative dimensions.** A dimension is not linked to the geometry it measures, so it does not update when that geometry changes. This needs a design decision: store the measured points on the dimension and regenerate it on change (recommended), or keep dimensions as plain geometry.
-- **Not tested against AutoCAD.** Any DXF output for block or dimension records is unvalidated until checked in AutoCAD, which this project cannot run.
+- **Not tested against a reference application.** Any DXF output for block or dimension records is unvalidated until checked in a reference application, which this project cannot run.
 
 ## Batch item 3, continued: blocks, inserts and dimension styles in the database (P11.5, P11.8, 2026-12-08)
 
@@ -987,7 +987,7 @@ Decisions recorded as ADR-0016 (blocks, inserts and dimension styles in the data
 - ~~Block contents are on layer 0 in DXF.~~ Done in the batch below.
 - ATTRIB records and the SEQEND written after an INSERT have no handles. Attribute values of an INSERT nested in a block are not kept.
 - A picked entity inside an insert is picked as a plain entity. Picking the insert itself is not built.
-- **Everything DXF here is unvalidated against AutoCAD.** The group codes for BLOCKS, INSERT, DIMSTYLE and the dimension XRECORD come from general DXF knowledge. The dimension record is an XRECORD marked `MCAD_DIMENSION`, not a DIMENSION entity, so AutoCAD will not draw it. Owner links from drawn entities to that XRECORD may not be accepted by AutoCAD.
+- **Everything DXF here is unvalidated against a reference application.** The group codes for BLOCKS, INSERT, DIMSTYLE and the dimension XRECORD come from general DXF knowledge. The dimension record is an XRECORD marked `MCAD_DIMENSION`, not a DIMENSION entity, so the reference application will not draw it. Owner links from drawn entities to that XRECORD may not be accepted by the reference application.
 
 ## Batch: dimension links, DIMSTYLE codes, block layers, DIMENSION entities (P11.5, P11.8, 2026-12-08)
 
@@ -1004,16 +1004,16 @@ Decision recorded as ADR-0018 (dimensions follow the entities they measure; DIME
 - Only points typed exactly on a grip are anchored. Points typed elsewhere stay free. There is no object snap in the dimension commands yet.
 - An anchor to an erased entity keeps the last point.
 - A leader is not a DXF DIMENSION entity, so its drawn entities stay plain entities in DXF.
-- **Unvalidated against AutoCAD:** every DIMSTYLE group code, the DIMENSION entity and its anonymous block, the owner link from drawn entities to the dimension XRECORD, and the ATTRIB records after an INSERT. The text variables that name a style or a block are written as text, where AutoCAD uses handles. DIMUNIT is written as code 270, from memory.
+- **Unvalidated against a reference application:** every DIMSTYLE group code, the DIMENSION entity and its anonymous block, the owner link from drawn entities to the dimension XRECORD, and the ATTRIB records after an INSERT. The text variables that name a style or a block are written as text, where the reference application uses handles. DIMUNIT is written as code 270, from memory.
 
 ## Final remaining items (2026-12-08, after the dimension batch)
 
 This list replaces the older consolidated list above for current work. Items are grouped by what must be supplied before they can move on.
 
-### Needs AutoCAD (or reference files and output) from you
-- **Validate the DXF output against AutoCAD.** Nothing below has been opened in AutoCAD. Check: BLOCKS and BLOCK_RECORD entries, INSERT with its ATTRIB records and SEQEND, DIMSTYLE records (all 69 group codes, including the parent extended data under `MCAD_DIMSTYLE`), the DIMENSION entity with its `*D` anonymous block, the XRECORD `MCAD_DIMENSION` fallback, and the owner links from drawn entities to dimensions. Also check that the ATTRIB records have handles, which AutoCAD may require.
-- **Confirm the DIMSTYLE group codes.** They come from general DXF knowledge. Text variables that name a style or block (DIMTXSTY, DIMBLK and friends) are written as text where AutoCAD uses handles. DIMUNIT is written as 270 from memory.
-- **Phase 1 to 11 AutoCAD and DWG items** as listed in the older consolidated section: the DXF corpus, DWG decoding and writing, reference behaviour checks, and dimension and leader golden images.
+### Needs the reference application (or reference files and output) from you
+- **Validate the DXF output against a reference application.** Nothing below has been opened in a reference application. Check: BLOCKS and BLOCK_RECORD entries, INSERT with its ATTRIB records and SEQEND, DIMSTYLE records (all 69 group codes, including the parent extended data under `MCAD_DIMSTYLE`), the DIMENSION entity with its `*D` anonymous block, the XRECORD `MCAD_DIMENSION` fallback, and the owner links from drawn entities to dimensions. Also check that the ATTRIB records have handles, which the reference application may require.
+- **Confirm the DIMSTYLE group codes.** They come from general DXF knowledge. Text variables that name a style or block (DIMTXSTY, DIMBLK and friends) are written as text where the reference application uses handles. DIMUNIT is written as 270 from memory.
+- **Phase 1 to 11 the reference application and DWG items** as listed in the older consolidated section: the DXF corpus, DWG decoding and writing, reference behaviour checks, and dimension and leader golden images.
 
 ### Needs your decision
 - **Snap aperture for typed dimension points** is 0.5 drawing units (`dimcmd::DIM_SNAP_APERTURE`). Tell me if you want another value, or a per-drawing setting.
@@ -1037,7 +1037,7 @@ This list replaces the older consolidated list above for current work. Items are
 
 
 ## First real DWG sample (2026-12-08)
-- Supplied by the project owner: `tests/corpus/dwg/drawing-sample-ac1032.dwg` (34,617 bytes originally; SHA-256 `9a250e96…ddc3a` after redaction). Header magic is **AC1032** (AutoCAD 2018 family). Producer build not yet identified. The owner confirmed in the project thread that the file may be stored in this repository. Personal data is redacted: the `$LASTSAVEDBY` name and the user name in the file's path were changed to `naahmed09`, in both the DWG (same byte length) and the DXF export.
+- Supplied by the project owner: `tests/corpus/dwg/drawing-sample-ac1032.dwg` (34,617 bytes originally; SHA-256 `9a250e96…ddc3a` after redaction). Header magic is **AC1032** (2018-format family). Producer build not yet identified. The owner confirmed in the project thread that the file may be stored in this repository. Personal data is redacted: the `$LASTSAVEDBY` name and the user name in the file's path were changed to `naahmed09`, in both the DWG (same byte length) and the DXF export.
 - DXF export of the same drawing: `tests/corpus/dwg/drawing-sample-ac1032-export.dxf` (SHA-256 `32d1c755…83ccf`, redacted the same way). It is AC1032, with four LINE entities and one MTEXT ("NAS"), layer 0 only, inches.
 - **What parses:** `sniff` identifies it as `dwg AC1032`, and `dwg-inspect sniff` exits 0. A unit test covers this against the corpus file. `corpus-runner validate` accepts the new entry, and the manifest now supports the `sha256` key that the schema lists (format checked, not yet verified against file contents).
 - **What does not parse:** nothing beyond the version code. `dwg-inspect dump` and `compare-dxf` still return "unsupported". The DXF export is in the corpus as the reference, so `compare-dxf` has its input once the reader exists. The R2004-family container (P2.3, which covers AC1032), the section map, the object map, classes, header variables and objects are all unimplemented. The reader has no decoding code yet, so there was no reader bug to fix from this file.
@@ -1077,7 +1077,7 @@ Not done, and said so in the command line when used: most Modify and Annotate co
 ## File open and save (2026-12-08)
 - [x] NEW, OPEN, QSAVE/SAVE and SAVEAS work, from the command line, the ribbon, the application menu and Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S. Drawings are read (ASCII and binary DXF) and written (ASCII DXF) through `mcad-dxf`, so layers and all modelled entities round-trip. Unknown objects are kept and counted in the log. The tab shows the file name, with `*` while there are unsaved changes, and NEW and OPEN ask "Save changes?".
 - Web: OPEN shows a file picker; saving downloads the `.dxf`.
-- Native: the file name is typed on the command line, as in AutoCAD with FILEDIA 0. **Not done:** native open and save dialogs (needs a dependency and licence decision), the web File System Access API (save in place without a download), DWG open and save, DXF versions other than the writer's one.
+- Native: the file name is typed on the command line, as in a reference application with FILEDIA 0. **Not done:** native open and save dialogs (needs a dependency and licence decision), the web File System Access API (save in place without a download), DWG open and save, DXF versions other than the writer's one.
 
 ## Hatch, text and annotation commands (2026-12-08)
 - HATCH, MTEXT, TABLE, MLEADER and DIMANGULAR now run from the ribbon, the classic menu and the command line. Each is stored as an `ObjectKind::Annotation` that keeps its inputs and owns the lines and text that draw it (like a dimension, ADR-0017).

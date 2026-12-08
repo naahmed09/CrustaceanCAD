@@ -19,7 +19,7 @@
 //!
 //! Not done: bind naming (`NAME$0$BLOCK`), the xref manager palette, and reading xref
 //! contents (that is the drawing loader's job). Paths and file behaviour on a real
-//! machine are **unvalidated against AutoCAD**, which needs AutoCAD files.
+//! machine are **unvalidated against a reference application**, which needs reference files.
 
 use std::collections::BTreeMap;
 use std::fmt;

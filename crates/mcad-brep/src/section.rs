@@ -9,7 +9,7 @@
 //!
 //! Not done: a plane lying in a face gives a degenerate section (no loop area), open meshes are
 //! sliced as if closed, and hidden-line removal in [`flatten`]. Nothing here is compared with
-//! AutoCAD output.
+//! the reference application output.
 
 use crate::Point3;
 use crate::boolean::{BooleanError, Mesh, Op, boolean, mesh_to_body};

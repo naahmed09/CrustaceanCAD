@@ -52,7 +52,7 @@ fn every_non_none_row_names_its_tests() {
 }
 
 #[test]
-fn no_row_claims_validation_against_autocad() {
+fn no_row_claims_validation_against_reference() {
     // Validation needs real files and reference applications, which the repository does not have.
     for (feature, status, _) in rows() {
         assert!(

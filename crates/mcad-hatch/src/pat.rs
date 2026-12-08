@@ -1,4 +1,4 @@
-//! Parser for AutoCAD `.pat` hatch pattern files (P3.5).
+//! Parser for `.pat` hatch pattern files (P3.5).
 //!
 //! A pattern starts with `*NAME,description`. Each following line describes
 //! one line family: `angle, x, y, dx, dy, dash1, dash2, ...`. `angle` is in

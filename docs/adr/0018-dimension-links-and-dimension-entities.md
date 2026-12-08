@@ -3,7 +3,7 @@
 Status: accepted (2026-12-08)
 
 ## Context
-ADR-0017 made linear dimensions keep their measured points, but a point did not follow the entity it measured. Radius, diameter and leader dimensions were still plain lines and text. In DXF, dimensions were written as XRECORDs, which AutoCAD does not draw as dimensions.
+ADR-0017 made linear dimensions keep their measured points, but a point did not follow the entity it measured. Radius, diameter and leader dimensions were still plain lines and text. In DXF, dimensions were written as XRECORDs, which the reference application does not draw as dimensions.
 
 ## Decision
 - **Anchors.** A dimension record has a list of anchors. An anchor ties one measured point (its slot) to one grip of an entity (`mcad_db::grip_points`). When a measured point is typed exactly on a grip, it is anchored to that grip. After every database change, `Document::record_db_change` moves each anchored point to its grip's new position and regenerates the dimensions that changed. The change and those regenerations are joined into one undo step.
@@ -15,7 +15,7 @@ ADR-0017 made linear dimensions keep their measured points, but a point did not 
 - Moving a line's end moves a linked dimension, and one UNDO reverts both.
 - Only typed points that sit exactly on a grip are linked. Points that are not on a grip stay free, as before.
 - Anchors refer to entity handles. Erasing the entity leaves the dimension at its last point.
-- The DIMENSION entity, its anonymous block and the owner link from drawn entities to the XRECORD are not validated against AutoCAD. AutoCAD may need more of the block structure than is written here.
+- The DIMENSION entity, its anonymous block and the owner link from drawn entities to the XRECORD are not validated against a reference application. the reference application may need more of the block structure than is written here.
 
 ## Alternatives considered
 - **Link by picking entities in the command.** Not built: the command line takes typed points, and snapping is not wired to dimension commands yet. Coincidence with a grip is the link for now.

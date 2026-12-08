@@ -1,5 +1,5 @@
 //! Round trips for block definitions, inserts, dimension styles and linear dimensions (ADR-0016,
-//! ADR-0017). Our own generated documents only. The group codes are not checked against AutoCAD.
+//! ADR-0017). Our own generated documents only. The group codes are not checked against a reference application.
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use std::collections::BTreeMap;

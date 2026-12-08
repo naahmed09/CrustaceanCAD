@@ -1,5 +1,5 @@
 //! The DIM* variable table (P11.9, partial). Names and defaults are ours, from the public DXF
-//! conventions as we know them, and are not checked against AutoCAD.
+//! conventions as we know them, and are not checked against a reference application.
 #![allow(clippy::expect_used, clippy::panic)]
 
 use mcad_db::dimstyle::{DIM_VARS, DimKind, parse_value, var};

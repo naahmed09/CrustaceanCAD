@@ -25,4 +25,4 @@ Block definitions lived in `mcad-cmd` (`Document.blocks`, a `BlockLibrary`) and 
 - **Keep the library as the only store and write it to DXF through a new API.** Rejected: DXF would then depend on the command crate.
 
 ## Unvalidated
-The DXF group codes for BLOCKS, INSERT, DIMSTYLE and DIMENSION are taken from general DXF knowledge. None has been checked against AutoCAD, which this project cannot run.
+The DXF group codes for BLOCKS, INSERT, DIMSTYLE and DIMENSION are taken from general DXF knowledge. None has been checked against a reference application, which this project cannot run.

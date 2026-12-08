@@ -8,4 +8,4 @@ One file per black-box experiment or spec clarification. Each note records:
 4. **Observation**: what we saw, with exact values where possible.
 5. **Conclusion**: what the implementation does because of it.
 
-Only public sources and our own experiments go here. Never record anything taken from decompiled Autodesk binaries or GPL source.
+Only public sources and our own experiments go here. Never record anything taken from decompiled proprietary binaries or GPL source.

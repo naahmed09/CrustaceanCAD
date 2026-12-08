@@ -148,7 +148,7 @@ impl App {
         {
             self.twist_by(f64::from(-d.x) * 0.5);
         }
-        if !self.shell.acad.wheel {
+        if !self.shell.cad.wheel {
             self.nav.drag = None;
             self.nav.wheel_at = None;
             return false;
@@ -212,7 +212,7 @@ impl App {
 
     /// Draws the navigation wheel at the cursor (or where a drag started).
     pub(crate) fn draw_wheel(&self, painter: &egui::Painter, pointer: Option<Pos2>) {
-        if !self.shell.acad.wheel {
+        if !self.shell.cad.wheel {
             return;
         }
         let Some(at) = self.nav.drag.map(|d| d.at).or(self.nav.wheel_at) else {

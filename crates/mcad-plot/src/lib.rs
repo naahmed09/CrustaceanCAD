@@ -14,8 +14,8 @@
 //!
 //! Paper sizes are the usual ISO and US sizes. They are our table, not a device's, and the
 //! plot rules (what fits, the offset origin, rotation) follow the public conventions. They
-//! are **unvalidated against AutoCAD**. Output that matches a reference application needs
-//! AutoCAD files and reference output.
+//! are **unvalidated against a reference application**. Output that matches a reference application needs
+//! reference files and reference output.
 
 pub mod pdf;
 pub mod plotstyle;

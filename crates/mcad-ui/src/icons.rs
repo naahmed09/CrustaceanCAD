@@ -576,7 +576,7 @@ pub fn draw(p: &Painter, r: Rect, name: &str) {
             c.rect((0.4, 0.4), (0.88, 0.88), BLUE);
             c.dot((0.5, 0.5), 0.05, ORANGE);
         }
-        "viewcube" => {
+        "navcube" => {
             c.closed(
                 &[
                     (0.5, 0.1),
