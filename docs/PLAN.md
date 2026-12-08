@@ -644,30 +644,30 @@ Suggestions only. Nothing here is acted on until you approve it.
 ## Checklist
 
 ### Phase 0 – Foundations
-- [ ] P0.1 Workspace skeleton
-- [ ] P0.2 Dependency and license policy
-- [ ] P0.3 CI pipeline
-- [ ] P0.4 Project docs and ADRs
-- [ ] P0.5 Test corpus layout
-- [ ] P0.6 `dwg-inspect` skeleton
-- [ ] P0.7 Platform traits and native empty windows
-- [ ] P0.8 Web edition empty canvas
+- [x] P0.1 Workspace skeleton
+- [x] P0.2 Dependency and license policy
+- [x] P0.3 CI pipeline
+- [x] P0.4 Project docs and ADRs
+- [x] P0.5 Test corpus layout
+- [x] P0.6 `dwg-inspect` skeleton
+- [x] P0.7 Platform traits and native empty windows
+- [x] P0.8 Web edition empty canvas
 
 ### Phase 1 – Geometry + DXF
-- [ ] P1.1 Geometry primitives and robust predicates
-- [ ] P1.2 Analytic curves and polyline bulges
-- [ ] P1.3 NURBS curves
-- [ ] P1.4 Intersections (core set)
-- [ ] P1.5 Document database core
-- [ ] P1.6 Transactions and undo journal
-- [ ] P1.7 DXF ASCII reader
-- [ ] P1.8 DXF binary reader
-- [ ] P1.9 DXF writer (ASCII and binary)
-- [ ] P1.10 Semantic diff, corpus gate and fuzzing
+- [x] P1.1 Geometry primitives and robust predicates
+- [x] P1.2 Analytic curves and polyline bulges
+- [x] P1.3 NURBS curves
+- [x] P1.4 Intersections (core set)
+- [x] P1.5 Document database core
+- [x] P1.6 Transactions and undo journal
+- [x] P1.7 DXF ASCII reader
+- [~] P1.8 DXF binary reader
+- [~] P1.9 DXF writer (ASCII and binary)
+- [~] P1.10 Semantic diff, corpus gate and fuzzing
 
 ### Phase 2 – DWG read
 - [ ] P2.0 R2000 header and object map spike
-- [ ] P2.1 Bit stream primitives
+- [x] P2.1 Bit stream primitives
 - [ ] P2.2 R13–R2000 file structure
 - [ ] P2.3 R2004-family container
 - [ ] P2.4 R2007 container
@@ -679,18 +679,18 @@ Suggestions only. Nothing here is acted on until you approve it.
 - [ ] P2.10 Cross-check tooling and corpus gate
 
 ### Phase 3 – Viewer
-- [ ] P3.1 Render core
-- [ ] P3.2 Regen and spatial index
-- [ ] P3.3 Layers, colors, linetypes, lineweights
-- [ ] P3.4 Text
-- [ ] P3.5 Hatches (display)
-- [ ] P3.6 Blocks, attributes, xrefs
-- [ ] P3.7 Paper space and viewports
-- [ ] P3.8 Images and underlays
-- [ ] P3.9 Viewer app and performance gate
+- [~] P3.1 Render core
+- [~] P3.2 Regen and spatial index
+- [~] P3.3 Layers, colors, linetypes, lineweights
+- [~] P3.4 Text
+- [~] P3.5 Hatches (display)
+- [~] P3.6 Blocks, attributes, xrefs
+- [~] P3.7 Paper space and viewports
+- [~] P3.8 Images and underlays
+- [~] P3.9 Viewer app and performance gate
 
 ### Phase 4 – DWG write
-- [ ] P4.1 Object encoders
+- [~] P4.1 Object encoders
 - [ ] P4.2 R2000 writer
 - [ ] P4.3 R2004-family writer
 - [ ] P4.4 R2007 writer
@@ -699,41 +699,41 @@ Suggestions only. Nothing here is acted on until you approve it.
 - [ ] P4.7 Reference validation loop
 
 ### Phase 5 – 2D drafting
-- [ ] P5.1 Command framework and command line
-- [ ] P5.2 System variables
-- [ ] P5.3 Selection
-- [ ] P5.4 Drafting aids
-- [ ] P5.5 Draw commands
-- [ ] P5.6 Transform modify commands
-- [ ] P5.7 Geometric modify commands
-- [ ] P5.8 Grips, Properties, layer manager
-- [ ] P5.9 Undo and end-to-end floor plan
+- [~] P5.1 Command framework and command line
+- [~] P5.2 System variables
+- [~] P5.3 Selection
+- [~] P5.4 Drafting aids
+- [~] P5.5 Draw commands
+- [~] P5.6 Transform modify commands
+- [~] P5.7 Geometric modify commands
+- [~] P5.8 Grips, Properties, layer manager
+- [~] P5.9 Undo and end-to-end floor plan
 
 ### Phase 6 – Annotation
-- [ ] P6.1 DIMSTYLE model
-- [ ] P6.2 Dimension generation
-- [ ] P6.3 Dimension commands and associativity
-- [ ] P6.4 Leaders and multileaders
-- [ ] P6.5 MTEXT editor
-- [ ] P6.6 Tables
-- [ ] P6.7 Fields
-- [ ] P6.8 Annotative scaling
+- [~] P6.1 DIMSTYLE model
+- [~] P6.2 Dimension generation
+- [~] P6.3 Dimension commands and associativity
+- [~] P6.4 Leaders and multileaders
+- [~] P6.5 MTEXT editor
+- [~] P6.6 Tables
+- [~] P6.7 Fields
+- [~] P6.8 Annotative scaling
 
 ### Phase 7 – Blocks and references
-- [ ] P7.1 Block commands and block editor
-- [ ] P7.2 Attributes
-- [ ] P7.3 Xref manager
-- [ ] P7.4 Clipping and in-place edit
-- [ ] P7.5 Dynamic blocks, stage 1
-- [ ] P7.6 Dynamic blocks, stage 2
+- [~] P7.1 Block commands and block editor
+- [~] P7.2 Attributes
+- [~] P7.3 Xref manager
+- [~] P7.4 Clipping and in-place edit
+- [~] P7.5 Dynamic blocks, stage 1
+- [~] P7.6 Dynamic blocks, stage 2
 
 ### Phase 8 – Plotting and output
-- [ ] P8.1 Plot pipeline and page setups
-- [ ] P8.2 Plot styles
-- [ ] P8.3 PDF export
-- [ ] P8.4 SVG and PNG export
-- [ ] P8.5 System printing
-- [ ] P8.6 Batch publish
+- [~] P8.1 Plot pipeline and page setups
+- [~] P8.2 Plot styles
+- [~] P8.3 PDF export
+- [~] P8.4 SVG and PNG export
+- [~] P8.5 System printing
+- [~] P8.6 Batch publish
 
 ### Phase 9 – Automation
 - [~] P9.1 LISP core: partial (see docs/STATUS.md)
@@ -762,4 +762,4 @@ Suggestions only. Nothing here is acted on until you approve it.
 - [~] P11.4 Sheet sets: partial, model and text format only, no manager window or templates (see docs/STATUS.md)
 - [~] P11.5 Cloud storage: partial, trait and virtual provider only, no real provider or sign-in (see docs/STATUS.md)
 - [~] P11.6 Real-time collaboration: partial, sync model only (ADR-0014), not connected to the drawing or network (see docs/STATUS.md)
-- [ ] P11.7 Parity sweep
+- [~] P11.7 Parity sweep: partial, audit and matrix gate done, most matrix gaps open (see docs/STATUS.md)

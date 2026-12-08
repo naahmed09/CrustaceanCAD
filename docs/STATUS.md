@@ -1,17 +1,19 @@
 # Status
 
-Last updated: 2026-12-06
+Last updated: 2026-12-08 (P11.7 audit)
 
-## Phase 0
+## Phase 0: COMPLETE (CI evidence, 2026-12-08)
+
+CI on `main` passes all nine jobs: gates on Linux, macOS and Windows, empty-window smoke on all three, the wasm32 build, the browser canvas test, and the dependency policy. That meets the Phase 0 exit (CI green, empty windows on macOS, Windows and in the browser).
 
 - [x] P0.1 Workspace skeleton: 15 library crates, 3 app shells, 2 tools. Formatting, clippy (`-D warnings`) and tests pass locally on Linux (25 tests).
 - [x] P0.2 License policy: `deny.toml`, ADR-0005, `docs/LICENSES.md`. `cargo deny check` passes.
-- [~] P0.3 CI: `.github/workflows/ci.yml` written for Linux, macOS, Windows, deny and wasm32. **Not run**: no repository exists yet.
+- [x] P0.3 CI: `.github/workflows/ci.yml` runs on Linux, macOS, Windows, deny and wasm32. Green on `main` (2026-12-08).
 - [x] P0.4 Docs and ADRs: `ARCHITECTURE.md`, `COMPATIBILITY.md`, `format-notes/`, ADRs 0000–0007 and 0009.
 - [x] P0.5 Corpus layout: `tests/corpus/manifest.toml`, two seed DXF files, `corpus-runner validate` (3 unit tests plus parser tests).
 - [x] P0.6 `dwg-inspect`: `sniff` works. `dump`, `diff` and `compare-dxf` return "unsupported". The fuzz target is not yet added (needs `cargo-fuzz` on nightly).
-- [ ] P0.7 Platform traits done (`mcad-platform`). Native windows: in progress; Unicode-3.0 now allowed.
-- [ ] P0.8 Web canvas: **blocked** by the same license question as P0.7.
+- [x] P0.7 Native empty windows: green in CI on Linux, macOS and Windows. Platform traits (`mcad-platform`) exist, with later additions for printing (P8.5) and cloud (P11.5).
+- [x] P0.8 Web canvas: the browser test passes in CI (wasm-pack, headless Chrome).
 
 ## Open decisions for naahmed09
 1. Allow Unicode-3.0 in `deny.toml`? (Needed for winit, wgpu and most of the Rust ecosystem.)
@@ -619,7 +621,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 
 Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with the limits listed above. P10.5 (SAT read/write) is INCOMPLETE, awaiting the SAT specification and AutoCAD files.
 
-## Phase 11 – Polish and parity: IN PROGRESS (P11.1 partial, P11.2 partial, P11.3 partial, P11.4 partial, P11.5 partial, P11.6 partial)
+## Phase 11 – Polish and parity: INCOMPLETE (P11.1–P11.7 partial; see the audit at the end of this section)
 
 ### P11.1 Ribbon and workspaces: **partial**. Model only, in `mcad-ui::ribbon`, `mcad-ui::workspace` and `mcad-ui::theme`, with tests:
 
@@ -714,3 +716,78 @@ Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with th
 - No user interface shows conflicts.
 
 **Needs outside resources, labelled:** multi-user behaviour has been tested only in one process with simulated replicas. Real network latency, disconnects and multi-machine runs have not been tried, and they need separate hardware and a server.
+
+### P11.7 Parity sweep: **partial**. Audit done, and the matrix gate is in place. Matrix gate: `tools/corpus-runner/tests/compat_matrix.rs` (3 tests).
+
+- `docs/COMPATIBILITY.md` was audited row by row against the code and tests. Every row now has a status and cites its tests, and the gate checks that. The `none` rows are the honest gaps.
+- No row is validated against AutoCAD or another reference application. The strongest statuses are `round-trip` (our own corpus) and `edit` (our code, with tests).
+- Added rows for the Phase 10 and 11 features that were not in the matrix: SAT, 3D views, customization, palettes, sheet sets, cloud, collaboration, plot pipeline and publish, printing.
+
+**Not done (P11.7 exit not met):** most matrix gaps are still open. The list is below.
+
+## Phase 11 audit (2026-12-08)
+
+| Milestone | State | Why not complete |
+|---|---|---|
+| P11.1 Ribbon and workspaces | partial | Model only. Nothing is drawn, no artwork |
+| P11.2 Customization | partial | Aliases only. No CUI format, no editor UI, alias list importer not checked against real user files |
+| P11.3 Tool palettes | partial | Model only. No drawing, no drag gesture, placeholder block |
+| P11.4 Sheet sets | partial | Model and our text format. No manager window, templates or cross-references. Not compared with AutoCAD sheet sets |
+| P11.5 Cloud storage | partial | Trait and virtual provider only. No real provider, sign-in or token storage |
+| P11.6 Real-time collaboration | partial | Sync model only (ADR-0014). Not connected to the drawing, no network transport, no conflict UI |
+| P11.7 Parity sweep | partial | Audit and matrix gate done. Matrix gaps remain (see the consolidated list) |
+
+**Phase 11 is INCOMPLETE.** Every milestone is partial, and none of the exit criteria are met in full.
+
+## Consolidated incomplete items (all phases)
+
+Grouped by what is needed from naahmed09.
+
+**AutoCAD `.dwg` and `.dxf` files (and an AutoCAD or reference application to compare against)**
+- Phase 1: a real DXF corpus for the round-trip gate (P1.9) and a binary DXF fixture (P1.8).
+- Phase 2: every DWG milestone, P2.0 to P2.10. The spike, the container and decoders, and the 99%-open gate.
+- Phase 4: DWG writing, P4.2 to P4.7, including the reference validation loop.
+- Phase 5: behaviour checks against a reference application (P5.1, P5.4, P5.5, P5.9).
+- Phase 6: dimension blocks (P6.2, P6.3), leaders (P6.4), tables (P6.6), annotative golden images (P6.8), saved-DWG audit.
+- Phase 7: BEDIT and ATTSYNC results (P7.1, P7.2), a nested xref project (P7.3), clipping results (P7.4), dynamic-block golden images (P7.5, P7.6).
+- Phase 8: plot output compared with reference PDFs (P8.1, P8.2, P8.4), the 20-sheet batch on a real drawing (P8.6), CTB and STB files (P8.2).
+- Phase 9: the DCL and plugin items also need reference behaviour.
+- Phase 10: SAT read and write (P10.5), which also needs the SAT spec.
+- Phase 11: sheet sets against AutoCAD sheet-set files (P11.4), alias files from real users (P11.2).
+
+**Reference renders (ADR-0012 defers these until a reference application is available)**
+- Phase 3: golden images for P3.1 to P3.9.
+- Phase 8: golden comparison of SVG and PNG output (P8.4).
+- Phase 9: DCL golden images (exit 2).
+- Phase 10: 3D golden comparison, which is currently regression baselines only.
+
+**The SAT spec**
+- P10.5 SAT read and write, not started.
+
+**A public-domain LISP corpus**
+- Phase 9 exit 1 (100% and 90% on the public-domain corpus). The repository's corpus is project-authored.
+
+**Hardware**
+- P3.9 performance budgets (100 MB open time, 60 fps at 2 M entities, the 50 MB web no-freeze test) on reference hardware.
+- P11.6 multi-machine and network behaviour of the sync model.
+
+**Accounts, credentials and services**
+- P11.5 real cloud providers (for example, Box, Google Drive, OneDrive, Dropbox) need test accounts and sign-in.
+- P11.6 a sync server or relay, if the network transport is wanted.
+- P8.5 printing needs real printers and the macOS and Windows print systems.
+
+**Decisions (no outside resource needed, but needs your call)**
+- PDF underlays (P3.8): a PDF renderer dependency and its licence.
+- Font stack for TTF and SHX text (P3.4).
+- `unsafe` for a dynamic plugin loader (Phase 9 decision, currently compile-time registration).
+- WASM runtime choice (P9.7).
+- One CPU-hour fuzz run (P1.10, P2.9, Phase 9 exit 3). It needs `cargo-fuzz` on nightly, so it can be run in CI or on a machine you choose.
+
+**Engineering work with no outside input needed**
+- Phase 5 gaps: PLINE, ELLIPSE, SPLINE, POINT, RAY and XLINE need the entity model extended. The typed command line needs to reach the database. Polyline and spline offsets, JOIN, EXPLODE, PEDIT, and exact selection against geometry.
+- Phase 6: all DIM variables, dimension and leader commands, MTEXT editor UI, fields beyond the basic kinds.
+- Phase 7: BLOCK from selected entities, block changes in the undo journal, dynamic-block actions on geometry.
+- Phase 10: corner blends, booleans for curved bodies, a GPU 3D path, near-plane clipping, hidden-line flatten.
+- Phase 11: UI for ribbon, palettes, sheet sets, collaboration conflicts; drawing wired to the sync store.
+- mcad-ui on wasm32 (a gap noted in Phase 0 and 10).
+- Matrix rows still `none` (see COMPATIBILITY.md): polylines, ellipses, splines, rays, xlines, points, MTEXT, hatches as entities, DWG and DXF binary and real corpus gates, CTB and STB, dynamic-block actions beyond stage 2, xrefs and viewports from files.

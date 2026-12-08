@@ -1,43 +1,67 @@
 # Compatibility matrix
 
-Status values: `none`, `read`, `write`, `round-trip`, `edit`. Tests point at the test or corpus entry that proves the status. Every row starts at `none`.
+Audited at P11.7 (2026-12-08). Every status was checked against the code and tests in this repository.
+
+Status values, from weakest to strongest:
+
+- `none`: not implemented. Geometry or a model may exist, but the feature does not work from a file or in the application.
+- `read`: a file is read into the model.
+- `write`: a file is written from the model.
+- `round-trip`: read and write pass on our own corpus or generated files. This says nothing about files from AutoCAD or other producers.
+- `edit`: the feature works in application code with tests. It is not checked against files or a reference application.
+
+**No row is validated against AutoCAD or another reference application.** That needs real `.dwg` and `.dxf` files, reference renders and reference applications (ADR-0012), and none of them are in the repository. A status of `round-trip` or `edit` therefore means "our code does it", not "it matches AutoCAD".
+
+Every row that is not `none` must name its tests in the Tests column. `tools/corpus-runner/tests/compat_matrix.rs` checks that the statuses are valid and that each one has tests.
 
 | Feature | Area | Status | Tests | Notes |
 |---|---|---|---|---|
-| DWG R13–AC1032 read | Files | none | — | Phase 2 |
-| DWG write | Files | none | — | Phase 4 |
-| DXF ASCII read/write | Files | none | — | Phase 1 |
-| DXF binary read/write | Files | none | — | Phase 1 |
-| Round trip, DXF corpus | Files | none | — | Phase 1 exit |
-| PDF / SVG / PNG export | Files | none | — | Phase 8 |
-| Lines, polylines, arcs, circles, ellipses | Drawing model | none | — | Phase 1 (geometry), Phase 5 (commands) |
-| Splines (NURBS) | Drawing model | none | — | Phase 1 |
-| Rays, xlines, points | Drawing model | none | — | Phase 5 |
-| TEXT, MTEXT | Drawing model | none | — | Phase 3 (display), Phase 6 (editor) |
-| Dimensions and DIMSTYLE | Drawing model | none | — | Phase 6 |
-| Leaders and multileaders | Drawing model | none | — | Phase 6 |
-| Hatches (display) | Drawing model | none | — | Phase 3 |
-| Hatches (creation, islands) | Drawing model | none | — | Not in any phase yet; see plan's proposed change 3 |
-| Blocks and attributes | Drawing model | none | — | Phase 3 (display), Phase 7 (editing) |
-| Dynamic blocks | Drawing model | none | — | Phase 7 |
-| Dynamic blocks, stage 1: visibility, linear, flip, rotation, lookup, linear grip | Drawing model | none | `mcad-cmd::dynblock` tests (coordinate golden) | Phase 7 (P7.5). Partial; unvalidated against AutoCAD |
-| Dynamic blocks, stage 2: XY, polar (moves the block), array (MINSERT columns) | Drawing model | none | `mcad-cmd::dynblock` stage 2 tests | Phase 7 (P7.6). Partial; polar differs from AutoCAD's polar action (not modelled) |
+| DWG R13–AC1032 read | Files | none | — | Blocked (Phase 2). P2.1 bit primitives exist in `mcad-dwg::bits`. No container or object decoders. Needs DWG samples and the ODA spec |
+| DWG write | Files | none | — | Blocked (Phase 4). `mcad-dwg::raw::RawBits` only |
+| DXF ASCII read/write | Files | round-trip | `crates/mcad-dxf/tests/roundtrip.rs` | Own writer and reader. Two seed files and generated documents only. Not checked against producer files |
+| DXF binary read/write | Files | round-trip | `crates/mcad-dxf/tests/roundtrip.rs` | Self-consistency only. The 2-byte group code width is assumed, not checked against a real fixture (P1.8) |
+| Round trip, DXF corpus | Files | none | — | The gate needs a real corpus. The repository has two seed files |
+| PDF / SVG / PNG export | Files | write | `crates/mcad-plot/tests` (pdf and raster unit tests) | Paths only. No text, hatches or images. No anti-aliasing. Not compared with reference output |
+| Lines, arcs, circles | Drawing model | round-trip | `crates/mcad-dxf/tests/roundtrip.rs`, `crates/mcad-db` tests | Entity model has LINE, CIRCLE and ARC. Round trip on our own corpus only |
+| Polylines and ellipses | Drawing model | none | — | Geometry exists (`mcad-geom`, P1.2). No entity in the drawing model, so they do not load or save |
+| Splines (NURBS) | Drawing model | none | `crates/mcad-geom` NURBS tests | Geometry only (P1.3). No entity in the drawing model |
+| Rays, xlines, points | Drawing model | none | — | Not in the entity model |
+| TEXT | Drawing model | round-trip | `crates/mcad-dxf/tests/roundtrip.rs` | Entity holds position and string only. No font or height is modelled |
+| MTEXT | Drawing model | none | `crates/mcad-text` tests | Inline-code parser and editor model only (P3.4, P6.5). No MTEXT entity |
+| Dimensions and DIMSTYLE | Drawing model | edit | `crates/mcad-dim` tests, `crates/mcad-db/src/dimstyle.rs` tests | Generation and 20 DIM variables in code. Not stored in drawings. Blocks unvalidated against AutoCAD |
+| Leaders and multileaders | Drawing model | edit | `crates/mcad-dim/src/leader.rs` tests | Generation only. Default sizes are ours |
+| Hatches (display) | Drawing model | edit | `crates/mcad-hatch` tests | Pattern parser and clipped generation. Not drawn in the viewer. Gradient is a marker only |
+| Hatches (creation, islands) | Drawing model | edit | `crates/mcad-hatch` tests | Island pairing in generation only. No hatch entity and no creation command |
+| Blocks and attributes | Drawing model | edit | `crates/mcad-db/src/blocks.rs` tests, `crates/mcad-cmd` blockcmd tests | Transform and MINSERT model. INSERT and ATTRIB are not read from files |
+| Dynamic blocks, stage 1: visibility, linear, flip, rotation, lookup, linear grip | Drawing model | edit | `mcad-cmd::dynblock` tests (coordinate golden) | Model only. Rules follow public conventions, unvalidated against AutoCAD |
+| Dynamic blocks, stage 2: XY, polar (moves the block), array (MINSERT columns) | Drawing model | edit | `mcad-cmd::dynblock` stage 2 tests | Model only. Polar differs from AutoCAD's polar action (not modelled) |
 | Dynamic blocks: polar action with its own grips and geometry | Drawing model | none | — | Not supported yet. Listed so it is not mistaken for done |
 | Dynamic blocks: stretch, move, scale and rotate actions on geometry | Drawing model | none | — | Not supported yet |
 | Dynamic blocks: alignment and other parameter types beyond the ones listed above | Drawing model | none | — | Not supported yet |
 | Dynamic blocks: reading dynamic blocks from a drawing file | Drawing model | none | — | Not supported yet (needs the DWG reader, Phase 2) |
 | Dynamic blocks: authoring palette and block editor UI | Drawing model | none | — | Not supported yet. Authoring checks exist in `DynBlock::validate` |
 | Dynamic blocks: unsupported types round-trip unchanged | Drawing model | none | — | Not supported yet (needs the DWG reader and writer, Phases 2 and 4) |
-| Xrefs | Drawing model | none | — | Phase 3 (display), Phase 7 (manager) |
-| Paper space and viewports | Drawing model | none | — | Phase 3 |
-| Tables, fields | Drawing model | none | — | Phase 6 |
-| 3D solids and surfaces | Drawing model | none | — | Phase 10 (opaque data earlier: Phase 2) |
-| Command line and aliases | Interaction | none | — | Phase 5 |
-| System variables | Interaction | none | — | Phase 5 |
-| Object snaps, tracking, dynamic input | Interaction | none | — | Phase 5 |
-| Grips, selection modes, QSELECT | Interaction | none | — | Phase 5 |
-| Undo and redo | Interaction | none | — | Phase 1 (journal), Phase 5 (UNDO) |
-| AutoLISP / Visual LISP | Scripting | none | — | Phase 9 |
-| DCL dialogs | Scripting | none | — | Phase 9 |
-| Rust and WASM plugins | Scripting | none | — | Phase 9 |
-| CTB / STB plot styles | Plotting | none | — | Phase 8 |
+| Xrefs | Drawing model | edit | `crates/mcad-db/src/xrefmgr.rs` tests, `xref.rs` tests | Search, nesting and clip model with fixtures. No xref loading from files |
+| Paper space and viewports | Drawing model | edit | `crates/mcad-render/src/viewport.rs` tests | Mapping and clipping in code. Layouts and viewports are not read from files |
+| Tables, fields | Drawing model | edit | `crates/mcad-text/src/table.rs`, `field.rs` tests | Model only. No ACAD_TABLE entity, no fields in drawings |
+| 3D solids and surfaces | Drawing model | edit | `crates/mcad-brep/tests` | Planar booleans, blends, sections and curved primitives in code (Phase 10). No SAT or DWG 3D data |
+| SAT read/write | Drawing model | none | — | INCOMPLETE. Awaiting the SAT spec and AutoCAD files |
+| 3D views and visual styles | Drawing model | edit | `crates/mcad-render/tests/view3d.rs` | CPU renderer with hidden-line edges. No GPU path. Golden digests are regression baselines, not reference renders |
+| Command line and aliases | Interaction | edit | `crates/mcad-cmd/tests/customize.rs`, `crates/mcad-cmd` tests | Command framework and alias model. The typed command line does not reach the database yet |
+| System variables | Interaction | edit | `crates/mcad-cmd::sysvar` tests | Five variables. Defaults and ranges are ours |
+| Object snaps, tracking, dynamic input | Interaction | edit | `crates/mcad-cmd::snap` tests | Some snaps only. No tangent, extension, parallel or apparent intersection. No tracking or dynamic input |
+| Grips, selection modes, QSELECT | Interaction | edit | `crates/mcad-cmd::selection`, `manage` tests | Box selection uses bounding boxes, so it is approximate. No QSELECT dialog |
+| Undo and redo | Interaction | edit | `crates/mcad-db/src/txn.rs` tests, proptest | Journal works in the model. UNDO is not wired to the command line |
+| Ribbon and workspaces | Interaction | edit | `crates/mcad-ui` ribbon, workspace and theme tests | Model only. Nothing is drawn |
+| Customization (CUI) | Interaction | edit | `crates/mcad-cmd/tests/customize.rs` | Aliases only. No CUI format, no editor UI |
+| Tool palettes | Interaction | edit | `crates/mcad-ui/tests/palette.rs` | Model only. Drag gesture and drawing not done |
+| Sheet sets | Interaction | edit | `crates/mcad-plot/tests/sheetset.rs` | Our own text format. Not compared with AutoCAD sheet sets. No manager window |
+| Cloud storage | Interaction | edit | `crates/mcad-platform/tests/cloud.rs` | Trait and virtual provider only. No real provider or sign-in |
+| Real-time collaboration | Interaction | edit | `crates/mcad-db/tests/sync.rs` | Last-writer-wins sync model (ADR-0014). Not connected to the drawing or a network |
+| AutoLISP / Visual LISP | Scripting | edit | `crates/mcad-lisp/tests` (core, vl, corpus, fuzz) | Interpreter subset. The public-domain corpus is outstanding |
+| DCL dialogs | Scripting | edit | `crates/mcad-ui/tests/dcl.rs`, `dcl_fuzz.rs`, `golden` | Scripted runs only. No rendering, so no golden images |
+| Rust and WASM plugins | Scripting | edit | `crates/mcad-plugin/tests/plugin.rs`, `wasm.rs` | Rust sample works. WASM runs on the test runtime only. Real runtimes are an open question |
+| CTB / STB plot styles | Plotting | none | — | Our text form only (`mcad-plot::plotstyle`). Binary CTB and STB are not read |
+| Plot pipeline and page setups | Plotting | edit | `crates/mcad-plot` tests | Paper table and fit rules follow public conventions. Not wired to the drawing's layouts |
+| Batch publish | Plotting | edit | `crates/mcad-plot/src/publish.rs` tests | Virtual folder only. No real folder output, no PUBLISH dialog |
+| System printing | Plotting | none | `crates/mcad-platform` (VirtualPrinter) | No edition implements `Printer`. Manual checklist not run |
