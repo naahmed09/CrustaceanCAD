@@ -50,6 +50,21 @@ impl Transform2 {
         Point2::new(a * p.x + c * p.y + e, b * p.x + d * p.y + f)
     }
 
+    /// The uniform scale of the transform: the square root of the absolute determinant. Text
+    /// height is scaled by this.
+    #[must_use]
+    pub fn scale_factor(&self) -> f64 {
+        let [a, b, c, d, _, _] = self.m;
+        (a * d - b * c).abs().sqrt()
+    }
+
+    /// The rotation of the transform in degrees, counter-clockwise, from its x axis.
+    #[must_use]
+    pub fn rotation_deg(&self) -> f64 {
+        let [a, b, _, _, _, _] = self.m;
+        b.atan2(a).to_degrees()
+    }
+
     /// Returns `self` followed by `next`: a point is first transformed by `self`, then by `next`.
     #[must_use]
     pub fn then(&self, next: &Self) -> Self {
@@ -211,6 +226,8 @@ fn expand_into(
                         out.push(Entity::Text {
                             at: cell.apply(*at),
                             value,
+                            height: crate::DEFAULT_TEXT_HEIGHT * cell.scale_factor(),
+                            rotation_deg: cell.rotation_deg(),
                         });
                     }
                 }
@@ -253,9 +270,16 @@ pub fn transform_entity(e: &Entity, t: &Transform2) -> Result<Entity, BlockError
                 end_deg: end_deg + rotation.to_degrees(),
             }
         }
-        Entity::Text { at, value } => Entity::Text {
+        Entity::Text {
+            at,
+            value,
+            height,
+            rotation_deg,
+        } => Entity::Text {
             at: t.apply(*at),
             value: value.clone(),
+            height: height * t.scale_factor(),
+            rotation_deg: rotation_deg + t.rotation_deg(),
         },
         Entity::Point(p) => Entity::Point(t.apply(*p)),
         Entity::Ray { origin, direction } => Entity::Ray {

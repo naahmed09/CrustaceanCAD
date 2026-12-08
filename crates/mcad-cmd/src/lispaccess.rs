@@ -275,7 +275,7 @@ fn object_alist(h: Handle, rec: &ObjectRecord) -> Option<Value> {
                     items.push(pair(50, Value::Real(*start_deg)));
                     items.push(pair(51, Value::Real(*end_deg)));
                 }
-                Entity::Text { at, value } => {
+                Entity::Text { at, value, .. } => {
                     items.push(point_code(10, *at));
                     items.push(pair(1, Value::Str(value.clone())));
                 }
@@ -487,6 +487,8 @@ fn entmake(env: &mut DrawingEnv, args: &[Value]) -> R {
         Some("TEXT") => Entity::Text {
             at: point_of("ENTMAKE", need(10)?)?,
             value: str_of("ENTMAKE", need(1)?)?,
+            height: mcad_db::DEFAULT_TEXT_HEIGHT,
+            rotation_deg: 0.0,
         },
         Some(other) => return Err(custom(format!("ENTMAKE: type {other} is not supported"))),
         None => return Err(custom("ENTMAKE: the list has no (0 . type)")),

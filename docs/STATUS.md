@@ -940,3 +940,16 @@ Item 6 (mcad-ui on wasm32) has not started. `winit` is not wasm-ready in the cur
 - `middle_drag_pans_the_view_and_leaves_the_drawing_alone` checks the view moves by the expected amount and the drawing is unchanged.
 - The grip is now picked from the press origin, not the current pointer position. A drag that has already passed egui's threshold still grabs the grip it started on.
 - Labelled: these tests drive egui's input, not a real pointer on a real display.
+
+## Batch item 2: text height and rotation, rays, xlines and polyline arcs (P11.5, P11.8, 2026-12-08)
+
+- **Model.** `Entity::Text` now has `height` (drawing units, always positive) and `rotation_deg`. `mcad_db::DEFAULT_TEXT_HEIGHT` is 2.5. Block expansion scales the height by the transform's uniform scale and adds its rotation. `Transform2::scale_factor` and `Transform2::rotation_deg` are new.
+- **DXF.** TEXT reads groups 40 and 50 and writes them. Missing values take the defaults. Both codes are marked as consumed, so a read-then-write does not duplicate them. Tests: the round trip in `new_entities.rs` (ASCII, binary and rewrite), and a TEXT record without 40 or 50.
+- **TEXT command.** Asks for the start point, the height (blank for 2.5), the rotation (blank for 0), then the text. Bad answers ask again. Tests in `textcmd.rs`.
+- **Viewport.** Text is drawn at its height in pixels (scaled by the zoom, clamped between 3 and 400) and turned by its rotation about its anchor. Rays and xlines are drawn to the edge of the view. Picking uses the distance to a half-line (ray) or to the infinite line (xline).
+- **Polyline arcs.** A bulge is drawn as its arc: sampled along the circle through the two ends and the arc's midpoint. Tests: the semicircle bulge sign, and a polyline arc in the outline.
+
+**Not done or limited:**
+- The viewport draws text with the bundled Liberation font, not with a DXF text style. Rotated text is drawn correctly in the view but not checked against AutoCAD.
+- Arc-length and text-extent picking are approximations (a text is picked at its anchor only).
+- Multi-line text (MTEXT) is still not modelled.

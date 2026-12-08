@@ -86,9 +86,16 @@ pub fn piece_entities(block: &DimBlock) -> Vec<Entity> {
                     out.push(Entity::Line(LineSeg { a: *p, b: *q }));
                 }
             }
-            Piece::Text { at, value, .. } => out.push(Entity::Text {
+            Piece::Text {
+                at,
+                value,
+                rotation_deg,
+                ..
+            } => out.push(Entity::Text {
                 at: *at,
                 value: value.clone(),
+                height: mcad_db::DEFAULT_TEXT_HEIGHT,
+                rotation_deg: *rotation_deg,
             }),
         }
     }

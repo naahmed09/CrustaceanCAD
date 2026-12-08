@@ -37,6 +37,9 @@ pub enum TableKind {
     AppId,
 }
 
+/// Height used for text that does not give one.
+pub const DEFAULT_TEXT_HEIGHT: f64 = 2.5;
+
 /// Typed entity data. Only the geometry the early phases need; other entity types arrive with
 /// their readers, and unknown ones are kept as [`ObjectKind::Unknown`].
 #[derive(Debug, Clone, PartialEq)]
@@ -55,12 +58,16 @@ pub enum Entity {
         /// End angle as stored in the file, in degrees.
         end_deg: f64,
     },
-    /// TEXT (position and string).
+    /// TEXT: position, string, height and rotation.
     Text {
-        /// Insertion point.
+        /// Insertion point (DXF group codes 10 and 20).
         at: Point2,
-        /// Text contents.
+        /// Text contents (group code 1).
         value: String,
+        /// Text height in drawing units (group code 40). Always positive.
+        height: f64,
+        /// Rotation in degrees, counter-clockwise (group code 50).
+        rotation_deg: f64,
     },
     /// LWPOLYLINE: vertices with bulges, and whether it is closed.
     Polyline(mcad_geom::Polyline2),

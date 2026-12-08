@@ -529,12 +529,26 @@ fn build_text(codes: &[(i32, RawValue)]) -> Option<(Entity, Vec<usize>)> {
         .enumerate()
         .find(|(_, (c, _))| *c == 1)
         .and_then(|(i, (_, v))| str_of(v).map(|s| (i, s)))?;
+    // Height (40) and rotation (50) are optional; a missing height takes the default.
+    let height_code = find_real(codes, 40);
+    let rotation_code = find_real(codes, 50);
+    let height = height_code
+        .map(|(_, h)| h)
+        .filter(|h| *h > 0.0)
+        .unwrap_or(mcad_db::DEFAULT_TEXT_HEIGHT);
+    let rotation_deg = rotation_code.map_or(0.0, |(_, r)| r);
+    // Codes that are modelled here are consumed, so the writer does not emit them twice.
+    let mut consumed = vec![ia, ib, ic];
+    consumed.extend(height_code.map(|(i, _)| i));
+    consumed.extend(rotation_code.map(|(i, _)| i));
     Some((
         Entity::Text {
             at: Point2::new(x, y),
             value,
+            height,
+            rotation_deg,
         },
-        vec![ia, ib, ic],
+        consumed,
     ))
 }
 

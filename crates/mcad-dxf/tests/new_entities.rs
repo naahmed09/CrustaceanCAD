@@ -58,6 +58,12 @@ fn sample() -> Database {
             origin: Point2::new(-2.0, 0.0),
             direction: Vector2 { x: 0.0, y: 1.0 },
         },
+        Entity::Text {
+            at: Point2::new(1.5, -2.0),
+            value: "Plan, level 1".to_string(),
+            height: 3.5,
+            rotation_deg: 30.0,
+        },
     ];
     for g in geometry {
         db.insert(
@@ -122,4 +128,23 @@ fn a_polyline_with_no_vertex_count_is_kept_as_unknown() {
         .filter(|o| matches!(o.kind, ObjectKind::Entity { .. }))
         .count();
     assert_eq!(entities, 0, "a polyline without 90 is not modelled");
+}
+
+#[test]
+fn text_without_height_or_rotation_reads_the_defaults() {
+    let text = "0\r\nSECTION\r\n2\r\nENTITIES\r\n0\r\nTEXT\r\n8\r\n0\r\n10\r\n1.0\r\n20\r\n2.0\r\n1\r\nhi\r\n0\r\nENDSEC\r\n0\r\nEOF\r\n";
+    let doc = read_pairs(&ascii::parse(text).expect("parse")).expect("read");
+    let found = doc.db.objects().find_map(|o| match &o.kind {
+        ObjectKind::Entity {
+            geometry:
+                Entity::Text {
+                    height,
+                    rotation_deg,
+                    ..
+                },
+            ..
+        } => Some((*height, *rotation_deg)),
+        _ => None,
+    });
+    assert_eq!(found, Some((mcad_db::DEFAULT_TEXT_HEIGHT, 0.0)));
 }

@@ -215,9 +215,16 @@ pub fn stretch(entities: &[Entity], window: &Bounds2, dx: f64, dy: f64) -> Vec<E
                 start_deg: *start_deg,
                 end_deg: *end_deg,
             },
-            Entity::Text { at, value } => Entity::Text {
+            Entity::Text {
+                at,
+                value,
+                height,
+                rotation_deg,
+            } => Entity::Text {
                 at: shift(*at),
                 value: value.clone(),
+                height: *height,
+                rotation_deg: *rotation_deg,
             },
             Entity::Point(p) => Entity::Point(shift(*p)),
             Entity::Ray { origin, direction } => Entity::Ray {

@@ -180,9 +180,19 @@ pub fn stretch_grip(entity: &Entity, grip: GripKind, to: Point2) -> Entity {
                 end_deg: *end_deg,
             }
         }
-        (Entity::Text { value, .. }, _) => Entity::Text {
+        (
+            Entity::Text {
+                value,
+                height,
+                rotation_deg,
+                ..
+            },
+            _,
+        ) => Entity::Text {
             at: to,
             value: value.clone(),
+            height: *height,
+            rotation_deg: *rotation_deg,
         },
         _ => entity.clone(),
     }

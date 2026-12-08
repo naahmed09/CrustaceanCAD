@@ -573,21 +573,54 @@ fn draw_entity(
     stroke: egui::Stroke,
 ) {
     match geometry {
-        Entity::Text { at, value } => {
+        Entity::Text {
+            at,
+            value,
+            height,
+            rotation_deg,
+        } => {
             let s = to_screen(view, center, [at.x, at.y]);
-            painter.text(
-                s,
-                egui::Align2::LEFT_BOTTOM,
-                value,
-                egui::FontId::proportional(14.0),
-                stroke.color,
-            );
+            let px = (height * view.px_per_unit).clamp(3.0, 400.0) as f32;
+            let galley =
+                painter.layout_no_wrap(value.clone(), egui::FontId::proportional(px), stroke.color);
+            let mut shape = egui::epaint::TextShape::new(s, galley, stroke.color);
+            // The text sits on its anchor and turns about it; screen y points down, so the angle
+            // is negated.
+            shape.angle = -(*rotation_deg as f32).to_radians();
+            painter.add(egui::Shape::Text(shape));
         }
-        Entity::Point(_) => {
-            if let Some(p) = pick::outline(geometry).first() {
-                let s = to_screen(view, center, *p);
-                painter.line_segment([s - egui::vec2(4.0, 0.0), s + egui::vec2(4.0, 0.0)], stroke);
-                painter.line_segment([s - egui::vec2(0.0, 4.0), s + egui::vec2(0.0, 4.0)], stroke);
+        Entity::Ray { .. } | Entity::Xline { .. } => {
+            // Rays and construction lines run to the edge of the view.
+            let clip = painter.clip_rect();
+            let diag = f64::from(clip.width()).hypot(f64::from(clip.height())) / view.px_per_unit;
+            let (o, d, both) = match geometry {
+                Entity::Ray { origin, direction } => {
+                    ([origin.x, origin.y], [direction.x, direction.y], false)
+                }
+                Entity::Xline { origin, direction } => {
+                    ([origin.x, origin.y], [direction.x, direction.y], true)
+                }
+                _ => return,
+            };
+            let len = d[0].hypot(d[1]);
+            if len > 0.0 {
+                let u = [d[0] / len, d[1] / len];
+                let far = |sign: f64| {
+                    to_screen(
+                        view,
+                        center,
+                        [
+                            o[0] + sign * u[0] * diag * 2.0,
+                            o[1] + sign * u[1] * diag * 2.0,
+                        ],
+                    )
+                };
+                let start = if both {
+                    far(-1.0)
+                } else {
+                    to_screen(view, center, o)
+                };
+                painter.add(egui::Shape::line_segment([start, far(1.0)], stroke));
             }
         }
         _ => {
@@ -876,6 +909,8 @@ mod viewport_tests {
         let mut app = App::new();
         app.submit("TEXT");
         app.submit("3,4");
+        app.submit("");
+        app.submit("");
         app.submit("hello");
         let Some((_, geometry)) = only_entity(&app) else {
             panic!("no text");
@@ -884,7 +919,9 @@ mod viewport_tests {
             geometry,
             Entity::Text {
                 at: Point2::new(3.0, 4.0),
-                value: "hello".to_string()
+                value: "hello".to_string(),
+                height: mcad_db::DEFAULT_TEXT_HEIGHT,
+                rotation_deg: 0.0,
             }
         );
     }

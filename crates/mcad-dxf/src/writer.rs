@@ -166,10 +166,17 @@ fn write_entity(
             push(50, r(*start_deg));
             push(51, r(*end_deg));
         }
-        Entity::Text { at, value } => {
+        Entity::Text {
+            at,
+            value,
+            height,
+            rotation_deg,
+        } => {
             push(10, r(at.x));
             push(20, r(at.y));
+            push(40, r(*height));
             push(1, s(value));
+            push(50, r(*rotation_deg));
         }
         Entity::Polyline(pl) => {
             push(
