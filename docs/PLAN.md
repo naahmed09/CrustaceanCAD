@@ -759,7 +759,7 @@ Suggestions only. Nothing here is acted on until you approve it.
 - [~] P11.1 Ribbon and workspaces: partial, model only, no drawing or artwork (see docs/STATUS.md)
 - [~] P11.2 Customization: partial, aliases only, no CUI format or editor UI (see docs/STATUS.md)
 - [~] P11.3 Tool palettes: partial, model only, no drawing or drag gesture (see docs/STATUS.md)
-- [ ] P11.4 Sheet sets
+- [~] P11.4 Sheet sets: partial, model and text format only, no manager window or templates (see docs/STATUS.md)
 - [ ] P11.5 Cloud storage
 - [ ] P11.6 Real-time collaboration
 - [ ] P11.7 Parity sweep

@@ -21,6 +21,7 @@ pub mod pdf;
 pub mod plotstyle;
 pub mod publish;
 pub mod raster;
+pub mod sheetset;
 
 use mcad_geom::{LineSeg, Point2};
 

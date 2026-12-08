@@ -619,7 +619,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 
 Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with the limits listed above. P10.5 (SAT read/write) is INCOMPLETE, awaiting the SAT specification and AutoCAD files.
 
-## Phase 11 – Polish and parity: IN PROGRESS (P11.1 partial)
+## Phase 11 – Polish and parity: IN PROGRESS (P11.1 partial, P11.2 partial, P11.3 partial, P11.4 partial)
 
 ### P11.1 Ribbon and workspaces: **partial**. Model only, in `mcad-ui::ribbon`, `mcad-ui::workspace` and `mcad-ui::theme`, with tests:
 
@@ -666,3 +666,19 @@ Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with th
 - Saving and loading palettes. P11.2 covers the customization format, and palettes are not in it yet.
 
 **Needs outside resources, labelled:** the palette content is ours. No other product's palettes were used or inspected.
+
+### P11.4 Sheet sets: **partial**. Sheet set model in `mcad-plot::sheetset`, with tests (`tests/sheetset.rs`, 16 tests):
+
+- A sheet set is an ordered list of sheets. Each sheet has a number, a title, a drawing file and a layout name. Add, remove, move, set title and lookup are supported. Sheet numbers are unique without regard to case, and a number cannot hold a character a file name cannot hold. A title cannot contain `|`. Blank drawings, layouts and numbers are refused.
+- Our own text format, with a `# RustCad sheet set v1` header and one `SHEET number | title | drawing | layout` line per sheet. It round-trips exactly. Comments and blank lines are skipped, and each bad line is reported with its line number.
+- `missing_drawings` lists the drawings a set names that are not in the list given, each once, in order of first mention.
+- `publish_list` turns the set into a batch publish list through the P8.6 publish code. Each sheet is named `number - title` (or just the number when the title is blank), and it uses the page setup for its layout. A missing setup is refused. Duplicate output names get `-2`, `-3` and so on, as in `mcad-plot::publish`.
+- Tests: 16 tests, including a publish that writes named outputs with a fake renderer, and a publish where one sheet fails and the rest are still written.
+
+**Not done (P11.4 exit not met):**
+- The sheet set manager window. Nothing is drawn, and there is no window test.
+- Sheet-set templates.
+- Sheet cross-references between sheets and views.
+- Publishing to a real folder. Outputs go into the virtual folder of `mcad-plot::publish`.
+
+**Needs outside resources, labelled:** the sheet set file format is ours. It is not compared with AutoCAD's sheet set files, and AutoCAD sheet set compatibility is unvalidated. That needs real AutoCAD sheet set files, which are not available here.
