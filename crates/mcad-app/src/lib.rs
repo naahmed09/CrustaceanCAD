@@ -34,6 +34,7 @@ mod modify;
 mod nav;
 mod paper;
 pub mod pick;
+mod plot;
 mod track;
 mod vp;
 
@@ -122,6 +123,7 @@ enum Pending {
     Edit2(edit2::Op),
     Mode(&'static str),
     SaveAs,
+    PlotName,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     OpenName,
     ConfirmSave(file::Then),
@@ -350,6 +352,7 @@ impl App {
                         self.pending = Some(Pending::Erase);
                     }
                 }
+                Pending::PlotName => self.plot_input(text),
                 Pending::SaveAs | Pending::OpenName | Pending::ConfirmSave(_) => {
                     self.file_input(p, text);
                 }
@@ -454,7 +457,8 @@ impl App {
             "NEW" | "OPEN" | "QSAVE" | "SAVEAS" | "SAVE" => {
                 self.run_file_command(&resolved);
             }
-            "EXPORT" | "PLOT" | "PUBLISH" | "CLOSE" | "QUIT" | "OPTIONS" | "DWGPROPS" => {
+            "PLOT" | "EXPORT" | "EXPORTPDF" => self.start_plot(),
+            "PUBLISH" | "CLOSE" | "QUIT" | "OPTIONS" | "DWGPROPS" => {
                 self.log.push(format!(
                     "{resolved} needs file access, which this edition does not have yet."
                 ));
