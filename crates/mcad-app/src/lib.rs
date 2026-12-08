@@ -40,6 +40,7 @@ mod pedit;
 pub mod pick;
 mod plot;
 mod track;
+mod units;
 mod vp;
 
 /// The view of the drawing: the world point at the centre of the viewport and the scale.
@@ -79,6 +80,9 @@ pub struct App {
     pub command_line: String,
     /// Lines shown above the command line: what was typed and what the session said.
     pub log: Vec<String>,
+    /// Every failure the command session reported, in order, as it was worded in `log`. Scripts
+    /// and agents read this to tell a failed command from a finished one.
+    pub errors: Vec<String>,
     /// Ops made by local changes, for a transport to send. Drained with [`App::take_outbox`].
     outbox: Vec<Op<Shared>>,
     /// The selected entity, if any.
@@ -135,7 +139,8 @@ enum Pending {
     Inquiry(inquiry::Op),
     Mode(&'static str),
     SaveAs,
-    PlotName,
+    PlotName(plot::Format),
+    Units,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     OpenName,
     ConfirmSave(file::Then),
@@ -192,6 +197,7 @@ impl App {
                 "CrustaceanCAD. Type a command, or click a ribbon button.".to_string(),
                 "Press F1 for help.".to_string(),
             ],
+            errors: Vec::new(),
             outbox: Vec::new(),
             selection: None,
             grip_drag: None,
@@ -304,6 +310,7 @@ impl App {
             Outcome::Ask(prompt) => self.prompt = prompt,
             Outcome::Error(message) => {
                 let line = self.explain_error(&message);
+                self.errors.push(line.clone());
                 self.log.push(line);
                 if self.session.active_command().is_none() {
                     self.prompt.clear();
@@ -367,7 +374,8 @@ impl App {
                         self.pending = Some(Pending::Erase);
                     }
                 }
-                Pending::PlotName => self.plot_input(text),
+                Pending::PlotName(f) => self.plot_input(f, text),
+                Pending::Units => self.units_input(text),
                 Pending::Clip(kind) => {
                     if up.is_empty() {
                         self.finish_clip(kind);
@@ -489,12 +497,15 @@ impl App {
             "TOOLPALETTES" => self.shell.cad.show_palettes = !self.shell.cad.show_palettes,
             "HELP" => self.show_help(),
             "ABOUT" => self.show_about(),
+            "UNITS" => self.start_units(),
             "CLOSE" => self.begin_replace(file::Then::New),
             "QUIT" => self.begin_replace(file::Then::Quit),
             "NEW" | "OPEN" | "QSAVE" | "SAVEAS" | "SAVE" => {
                 self.run_file_command(&resolved);
             }
-            "PLOT" | "EXPORT" | "EXPORTPDF" => self.start_plot(),
+            "PLOT" | "EXPORT" | "EXPORTPDF" => self.start_plot(plot::Format::Pdf),
+            "SVGOUT" => self.start_plot(plot::Format::Svg),
+            "PNGOUT" => self.start_plot(plot::Format::Png),
             "PUBLISH" | "OPTIONS" | "DWGPROPS" => {
                 self.log.push(format!(
                     "{resolved} needs file access, which this edition does not have yet."

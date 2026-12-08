@@ -1104,3 +1104,7 @@ PEDIT works on polylines, and turns a line or arc into one when asked: Close or 
 - Plan-view behaviour for now: they draw, pick and grip at their X and Y, and 2D move, copy and block transforms keep Z. LIST and the LISP entity list show Z. A real 3D view arrives in 3D.2 (see `docs/3D-PLAN.md`).
 - Not done: DWG read/write of 3D lines (DWG keeps them as before), polylines with Z, and Z-aware snaps (3D.4).
 - Tests: `crates/mcad-dxf/tests/entities3d.rs` (ASCII and binary round trip, Z threshold) and a pick/grip test in `mcad-app::pick`.
+
+## Parametric constraints (2026-12-08)
+- [x] `mcad-constraint`: sketch model, 17 constraint kinds (coincident, point on curve, collinear, parallel, perpendicular, horizontal, vertical, equal, fixed, concentric, tangent, symmetric, smooth, and distance, radius, diameter, angle dimensions), expression parameters, Levenberg-Marquardt solver, degrees of freedom, AUTOCONSTRAIN search. ADR-0019. 22 tests.
+- [ ] Commands and database storage, constraint bars, Parameters Manager.

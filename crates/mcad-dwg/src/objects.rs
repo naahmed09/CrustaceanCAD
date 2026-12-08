@@ -8,6 +8,7 @@
 
 use crate::bits::BitReader;
 use crate::error::{DwgError, corrupt};
+use crate::version::Version;
 use std::collections::BTreeMap;
 
 /// Reads `AcDb:Handles`: handle to byte offset inside `AcDb:AcDbObjects`.
@@ -73,6 +74,22 @@ pub struct RawObject<'a> {
     pub string_bits: usize,
     /// Handle stream.
     pub handles: BitReader<'a>,
+    /// File version the object was read as.
+    pub version: Version,
+}
+
+impl RawObject<'_> {
+    /// Reads the next text field: from the string stream (2010 and later) or inline (2004).
+    ///
+    /// # Errors
+    /// [`DwgError::Bits`] when the stream is short.
+    pub fn text(&mut self) -> Result<String, DwgError> {
+        match self.strings.as_mut() {
+            Some(s) => read_tu(s),
+            None if !self.version.has_string_stream() => Ok(self.main.read_tv()?),
+            None => Ok(String::new()),
+        }
+    }
 }
 
 /// Opens the object at byte `offset` of the objects section.
@@ -80,6 +97,21 @@ pub struct RawObject<'a> {
 /// # Errors
 /// [`DwgError::Corrupt`] or [`DwgError::Bits`] when the object header is damaged.
 pub fn open_object(data: &[u8], offset: usize) -> Result<RawObject<'_>, DwgError> {
+    open_object_v(data, offset, Version::R2018)
+}
+
+/// Opens the object at byte `offset`, laid out as `version` stores it.
+///
+/// # Errors
+/// [`DwgError::Corrupt`] or [`DwgError::Bits`] when the object header is damaged.
+pub fn open_object_v(
+    data: &[u8],
+    offset: usize,
+    version: Version,
+) -> Result<RawObject<'_>, DwgError> {
+    if !version.has_string_stream() {
+        return open_object_2004(data, offset, version);
+    }
     let mut r = BitReader::new(data);
     r.seek_bit(offset * 8);
     let size = usize::try_from(r.read_ms()?).map_err(|_| DwgError::Corrupt("size".into()))?;
@@ -136,6 +168,44 @@ pub fn open_object(data: &[u8], offset: usize) -> Result<RawObject<'_>, DwgError
         strings,
         string_bits,
         handles,
+        version,
+    })
+}
+
+/// AC1018 objects: size, type, the size in bits of the data before the handle stream, data, then
+/// handles. Strings are inline. Unverified against a real file.
+fn open_object_2004(
+    data: &[u8],
+    offset: usize,
+    version: Version,
+) -> Result<RawObject<'_>, DwgError> {
+    let mut r = BitReader::new(data);
+    r.seek_bit(offset * 8);
+    let size = usize::try_from(r.read_ms()?).map_err(|_| DwgError::Corrupt("size".into()))?;
+    let start = r.bit_pos();
+    if start + size * 8 > r.len_bits() {
+        return corrupt("object runs past its section");
+    }
+    let kind = match r.read_bb()? {
+        0 => u32::from(r.read_rc()?),
+        1 => u32::from(r.read_rc()?) + 0x1F0,
+        _ => u32::from(r.read_rs()?),
+    };
+    let data_bits = r.read_rl()? as usize;
+    let handle_start = r.bit_pos() + data_bits;
+    if handle_start > start + size * 8 {
+        return corrupt("object data is longer than the object");
+    }
+    let mut handles = BitReader::new(data);
+    handles.seek_bit(handle_start);
+    Ok(RawObject {
+        kind,
+        main: r,
+        main_end: handle_start,
+        strings: None,
+        string_bits: 0,
+        handles,
+        version,
     })
 }
 

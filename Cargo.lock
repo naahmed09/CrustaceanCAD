@@ -374,6 +374,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
+name = "crustacean-cli"
+version = "0.0.0"
+dependencies = [
+ "mcad-app",
+ "mcad-db",
+]
+
+[[package]]
+name = "crustacean-mcp"
+version = "0.0.0"
+dependencies = [
+ "crustacean-cli",
+]
+
+[[package]]
 name = "cursor-icon"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1039,6 +1054,10 @@ dependencies = [
  "mcad-text",
  "proptest",
 ]
+
+[[package]]
+name = "mcad-constraint"
+version = "0.0.0"
 
 [[package]]
 name = "mcad-db"

@@ -16,6 +16,7 @@ pub mod objbuild;
 pub mod objects;
 pub mod raw;
 pub mod read;
+pub mod version;
 pub mod write;
 pub mod write_container;
 
