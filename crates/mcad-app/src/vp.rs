@@ -936,6 +936,26 @@ mod tests {
     }
 
     #[test]
+    fn circle_takes_its_radius_from_the_second_click() {
+        let mut app = App::new();
+        app.submit("C");
+        app.click_world([1.0, 1.0]);
+        app.click_world([4.0, 5.0]);
+        let circles: Vec<_> = app
+            .entities()
+            .into_iter()
+            .filter_map(|(_, e)| match e {
+                Entity::Circle(c) => Some(c),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(circles.len(), 1);
+        assert!((circles[0].radius - 5.0).abs() < 1e-9);
+        assert_eq!((circles[0].center.x, circles[0].center.y), (1.0, 1.0));
+        assert!(app.session.active_command().is_none());
+    }
+
+    #[test]
     fn short_names_run_commands_and_missing_ones_say_so() {
         let mut app = App::new();
         app.submit("L");
