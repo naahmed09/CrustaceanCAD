@@ -909,3 +909,9 @@ Item 6 (mcad-ui on wasm32) has not started. `winit` is not wasm-ready in the cur
 - The native host has not run on macOS or Windows here. CI's empty-window smoke job on each platform will be the first check of the native host there.
 - The browser shell has no GPU canvas host, so the browser test uses the software rasteriser only.
 - Remote changes are undoable locally, as in item 5.
+
+## Engineering item 5 follow-up: fonts (P11.5, 2026-12-08)
+
+- **Fonts are bundled and labels render.** Liberation Sans Regular and Liberation Mono Regular (OFL-1.1, from fonts-liberation2 2.1.5) are in `crates/mcad-ui/assets/fonts/`, with the licence text. `mcad_ui::shell::install_fonts` loads them, and the host and the software rasteriser both call it. The licence exception covers font files only, and it is recorded in docs/adr/0015-font-licence-exception.md and LICENSES.md. `cargo deny` still passes, because no OFL crate was added.
+- **Screenshots regenerated** with the fonts: `/mnt/project-files/screenshots/shell-software-raster.png` and `shell-xvfb-live-window.png`. Labelled unviewed by a person on a real display.
+- This supersedes the "no font is bundled" limit in the item 5 and native host sections above.

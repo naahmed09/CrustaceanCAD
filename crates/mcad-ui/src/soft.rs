@@ -294,6 +294,7 @@ pub fn screenshot(
     background: [u8; 3],
 ) -> Image {
     let ctx = egui::Context::default();
+    crate::shell::install_fonts(&ctx);
     let mut renderer = SoftRenderer::new();
     let mut last: Option<(Vec<egui::epaint::ClippedShape>, f32)> = None;
     for _ in 0..frames.max(1) {

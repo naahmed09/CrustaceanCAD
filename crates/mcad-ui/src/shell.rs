@@ -22,6 +22,36 @@ pub enum ConflictAction {
     Dismiss(usize),
 }
 
+/// Installs the bundled fonts: Liberation Sans for proportional text and Liberation Mono for
+/// monospace. Both are under the SIL Open Font License 1.1, and the licence text is in
+/// `assets/fonts/LICENSE-Liberation-OFL.txt`. Without this, egui has no font and draws no text.
+pub fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "liberation-sans".to_string(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/LiberationSans-Regular.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        "liberation-mono".to_string(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/LiberationMono-Regular.ttf"
+        ))),
+    );
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(0, "liberation-sans".to_string());
+    fonts
+        .families
+        .entry(egui::FontFamily::Monospace)
+        .or_default()
+        .insert(0, "liberation-mono".to_string());
+    ctx.set_fonts(fonts);
+}
+
 /// What an application provides to a host: one function that draws a frame. Hosts (the native
 /// window, or a browser test) call it once per frame with an egui context.
 pub trait ShellApp {

@@ -241,10 +241,12 @@ impl ApplicationHandler for Host {
 /// the event loop fails.
 pub fn run(app: Box<dyn ShellApp>, options: HostOptions) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| format!("event loop: {e}"))?;
+    let egui_ctx = egui::Context::default();
+    crate::shell::install_fonts(&egui_ctx);
     let mut host = Host {
         app,
         options,
-        egui_ctx: egui::Context::default(),
+        egui_ctx,
         window: None,
         input: None,
         gpu: None,
