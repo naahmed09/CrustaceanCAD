@@ -72,7 +72,35 @@ fn sample() -> Database {
         None,
     )
     .expect("mtext");
-    // An annotation without its own DXF entity: its drawn entities go out as plain entities.
+    // Annotations without a DXF entity of their own: kept as records, with their drawn entities
+    // written as plain entities that a reader of this program leaves out.
+    db.insert(
+        ObjectKind::Annotation(Annotation {
+            layer: "T".into(),
+            shape: AnnotShape::Table {
+                at: p(0.0, 0.0),
+                col_widths: vec![10.0, 12.5],
+                row_heights: vec![5.0, 6.0],
+                cells: vec!["a".into(), String::new(), "c d".into(), "\\Pz".into()],
+            },
+        }),
+        None,
+    )
+    .expect("table");
+    db.insert(
+        ObjectKind::Annotation(Annotation {
+            layer: "D".into(),
+            shape: AnnotShape::AngularDim {
+                vertex: p(0.0, 0.0),
+                first: p(10.0, 0.0),
+                second: p(0.0, 10.0),
+                arc_at: p(6.0, 6.0),
+                height: 0.18,
+            },
+        }),
+        None,
+    )
+    .expect("angular");
     let table = db
         .insert(
             ObjectKind::Annotation(Annotation {
@@ -113,31 +141,26 @@ fn annotations(db: &Database) -> Vec<Annotation> {
 
 fn check(db: &Database) {
     let found = annotations(db);
-    assert_eq!(found.len(), 3, "two hatches and one mtext come back");
-    let mut want = annotations(&sample());
-    want.retain(|a| a.shape.has_dxf_entity());
+    let want = annotations(&sample());
+    assert_eq!(found.len(), want.len(), "every annotation comes back");
     for a in &want {
         assert!(found.contains(a), "missing {a:?}");
     }
-    // The hatch's drawn line is not in the file; the leader's line is, as a plain line.
-    let lines: Vec<_> = db
+    // The drawn entities are in the file as plain entities, but a reader of this program leaves
+    // them out, since each record draws them again.
+    let drawn = db
         .objects()
-        .filter_map(|r| match &r.kind {
-            ObjectKind::Entity {
-                geometry: Entity::Line(l),
-                ..
-            } => Some(*l),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0].b, p(5.0, 5.0));
+        .filter(|r| matches!(r.kind, ObjectKind::Entity { .. }))
+        .count();
+    assert_eq!(drawn, 0);
 }
 
 #[test]
 fn hatch_and_mtext_round_trip_in_ascii() {
     let text = write_ascii(&sample());
     assert!(text.contains("AcDbHatch") && text.contains("AcDbMText"));
+    // A program that does not know the records still gets the plain geometry.
+    assert!(text.matches("\r\nLINE\r\n").count() >= 1);
     let doc = read_pairs(&ascii::parse(&text).expect("parse")).expect("read");
     check(&doc.db);
     assert_eq!(doc.report.unknown_objects, 0);
@@ -172,4 +195,36 @@ fn a_hatch_with_edge_path_boundaries_is_read() {
     let odd = read_pairs(&ascii::parse(&make("MYPATTERN")).expect("parse")).expect("read");
     assert!(annotations(&odd.db).is_empty());
     assert_eq!(odd.report.unknown_objects, 1);
+}
+
+#[test]
+fn a_table_whose_record_is_missing_stays_as_plain_entities() {
+    let text = write_ascii(&sample());
+    // Drop every XRECORD (and so every annotation record): the tagged entities must stay.
+    let mut pairs = ascii::parse(&text).expect("parse");
+    pairs.retain(|p| {
+        !(p.code == 2 && matches!(&p.value, mcad_db::RawValue::Str(v) if v == "MCAD_ANNOTATION"))
+    });
+    let doc = read_pairs(&pairs).expect("read");
+    // With the marker gone the records are plain XRECORDs, so no annotation is restored and the
+    // entities that drew the leader stay in the drawing.
+    assert!(
+        annotations(&doc.db)
+            .iter()
+            .all(|a| a.shape.has_dxf_entity())
+    );
+    let lines = doc
+        .db
+        .objects()
+        .filter(|r| {
+            matches!(
+                &r.kind,
+                ObjectKind::Entity {
+                    geometry: Entity::Line(_),
+                    ..
+                }
+            )
+        })
+        .count();
+    assert!(lines >= 1);
 }

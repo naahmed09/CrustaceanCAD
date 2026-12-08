@@ -7,12 +7,12 @@
 //!
 //! The get functions (`getpoint`, `getstring`, `getint`, `getreal`, `getdist`) do not read a
 //! user. They take the next text from `DrawingEnv::inputs`, and an empty queue is an error.
-//! `ESC` in the queue gives nil, as Esc does in AutoCAD.
+//! `ESC` in the queue gives nil, as Esc does in a reference application.
 //!
 //! Not done: a live user; re-prompting after a bad answer (the error is returned instead);
 //! keyword checks from `initget`; `getkword`, `getcorner`, `getangle` and entity selection
 //! prompts; and the drawing command handlers, which the host registers on the session.
-//! Whether `command` matches AutoCAD on edge cases is unconfirmed.
+//! Whether `command` matches the reference application on edge cases is unconfirmed.
 
 use std::cell::RefCell;
 use std::rc::Rc;

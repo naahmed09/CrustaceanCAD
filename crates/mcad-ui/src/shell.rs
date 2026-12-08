@@ -86,7 +86,7 @@ pub struct ShellState {
     /// Screen rectangles of the conflict action buttons drawn in the last frame.
     pub action_rects: Vec<(ConflictAction, egui::Rect)>,
     /// State of the drafting workspace chrome (menus, toggles, tabs).
-    pub acad: crate::acad::AcadState,
+    pub cad: crate::cad::CadState,
     /// Where the open drop-down should appear.
     pub popup_anchor: Option<egui::Pos2>,
 }

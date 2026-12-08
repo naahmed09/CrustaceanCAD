@@ -1,4 +1,4 @@
-//! Visual LISP functions (P9.4).
+//! extended LISP functions (P9.4).
 
 use mcad_lisp::{Interp, LispError, Value};
 

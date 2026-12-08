@@ -156,7 +156,7 @@ pub fn read_entity_header(obj: &mut RawObject<'_>) -> Result<EntityHeader, DwgEr
 pub struct LayerRecord {
     /// Layer name.
     pub name: String,
-    /// AutoCAD colour index, 0 when the layer colour is not an index.
+    /// DXF colour index (ACI), 0 when the layer colour is not an index.
     pub color: i16,
     /// The layer's flag word as stored. Bit meanings are not validated yet.
     pub flags: u16,

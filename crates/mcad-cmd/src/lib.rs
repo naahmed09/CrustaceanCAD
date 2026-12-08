@@ -13,6 +13,7 @@
 )]
 
 pub mod annotcmd;
+pub mod annotedit;
 pub mod annotgeom;
 pub mod blockcmd;
 pub mod blockedit;

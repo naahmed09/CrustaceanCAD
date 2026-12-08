@@ -1,7 +1,7 @@
 //! Plot styles: colour-dependent (CTB) and named (STB) styles, colour mapping, screening and
 //! lineweights (P8.2, partial).
 //!
-//! A [`PlotStyle`] maps a colour key to a [`StyleEntry`]. A CTB style is keyed by AutoCAD
+//! A [`PlotStyle`] maps a colour key to a [`StyleEntry`]. A CTB style is keyed by the reference application
 //! colour index (1 to 255). An STB style is keyed by name. The text form is our own
 //! line-based reading of the public description of these styles:
 //!
@@ -16,8 +16,8 @@
 //! - `lineweight W` sets the lineweight in millimetres.
 //!
 //! The mapping and the defaults (screening blends towards white, a default lineweight of
-//! 0.25 mm) are our rules. Real CTB and STB files are **unvalidated against AutoCAD**, and
-//! checking them needs AutoCAD files and reference output.
+//! 0.25 mm) are our rules. Real CTB and STB files are **unvalidated against a reference application**, and
+//! checking them needs reference files and reference output.
 //!
 //! Not done: the binary CTB and STB files, the plot style manager, the end and join styles,
 //! and the lineweight-to-pen mapping of a particular plotter.
@@ -30,7 +30,7 @@ pub const DEFAULT_LINEWEIGHT_MM: f64 = 0.25;
 /// Whether a style is keyed by colour index or by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StyleKind {
-    /// Colour-dependent: keyed by AutoCAD colour index.
+    /// Colour-dependent: keyed by DXF colour index (ACI).
     Ctb,
     /// Named: keyed by name.
     Stb,
@@ -39,7 +39,7 @@ pub enum StyleKind {
 /// The key of a style entry.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum StyleKey {
-    /// An AutoCAD colour index, 1 to 255.
+    /// An DXF colour index (ACI), 1 to 255.
     Aci(u8),
     /// A style name.
     Name(String),
@@ -252,7 +252,7 @@ impl PlotStyle {
         out
     }
 
-    /// The entry for an AutoCAD colour index, or the default entry if none is set.
+    /// The entry for an DXF colour index (ACI), or the default entry if none is set.
     #[must_use]
     pub fn entry_for_aci(&self, aci: u8) -> StyleEntry {
         self.entries
@@ -273,7 +273,7 @@ impl PlotStyle {
         (blend(base.0), blend(base.1), blend(base.2))
     }
 
-    /// The lineweight in millimetres for an AutoCAD colour index.
+    /// The lineweight in millimetres for an DXF colour index (ACI).
     #[must_use]
     pub fn lineweight_mm(&self, aci: u8) -> f64 {
         self.entry_for_aci(aci)

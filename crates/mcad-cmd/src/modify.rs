@@ -157,7 +157,7 @@ pub fn erase(entities: &[Entity], remove: &[usize]) -> Vec<Entity> {
 }
 
 /// ARRAY (rectangular): `rows` by `cols` copies, spaced `row_step` and `col_step` apart.
-/// The first copy is the original, as in AutoCAD.
+/// The first copy is the original, as in a reference application.
 ///
 /// # Errors
 /// See [`move_entities`].
