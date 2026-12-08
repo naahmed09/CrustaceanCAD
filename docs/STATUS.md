@@ -484,7 +484,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - Exit 3 (one CPU-hour fuzz of the reader and parser): property tests exist, and the one-hour fuzz run is not done.
 - Exit 4 (a sample Rust plugin and a sample WASM plugin on desktop and web): the Rust sample exists; the WASM sample runs only on the test runtime, and the real runtimes are open questions.
 
-## Phase 10 – 3D: INCOMPLETE (P10.0 partial, P10.3 partial)
+## Phase 10 – 3D: INCOMPLETE (P10.0 partial, P10.3 partial, P10.4 partial)
 
 ### P10.0 Kernel spike and decision: **partial**. Decision in ADR-0013; spike in `mcad-brep` with tests:
 
@@ -551,4 +551,20 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - Input orientation is taken from `Body::validate`, which checks closure and orientation of the faces; inverted input is not tested.
 
 **Needs AutoCAD, unvalidated:** nothing here has been compared against AutoCAD's boolean results, since no AutoCAD files are available.
+
+### P10.4 Edge blends: **partial**. Implemented in `mcad-brep::blend` with tests:
+
+- `blend(body, edges, kind)` with `Blend::Chamfer { distance }` or `Blend::Round { radius, segments }`. Each edge is a pair of vertex indices of a planar `Body`, and the result is a closed `Mesh`.
+- Method: for each edge, a cutter prism is built along it. Its cross-section is the corner the blend removes: a triangle for a chamfer, and the corner outside a polygonal arc tangent to both faces for a round. The cutter runs past both ends by half the edge length. The cutters are subtracted in turn with the P10.3 boolean, and the result is turned back into a body between cuts.
+- Refused: a pair that is not an edge between two faces (`NoSuchEdge`), a concave edge (`Concave`, because a blend there adds material), and bad parameters.
+- Tests: 7 tests (`tests/blend.rs`). A chamfer on a box edge removes d²/2 times its length. A 16-side round on a box edge removes r²(1 − π/4) times its length, within 1.5%. Two non-adjacent edges remove both prisms. A concave edge of an L prism and a non-edge pair are refused. A property test over random boxes checks the chamfer volume.
+
+**Not done (P10.4 exit not met):**
+- Corner blends where three or more edges meet. The blend ends flat at each vertex, so it is correct for the edge itself and not for the corner.
+- Chains of tangent edges, which would need the blends to meet each other.
+- Concave edges (add-material blends), variable radius, setback, and blends on curved faces.
+- The round is a polygon with `segments` sides, so it is exact only in the limit of many sides.
+- Adjacent edges in one call are not tested. Their cutters overlap at the shared vertex.
+
+**Needs AutoCAD, unvalidated:** nothing here has been compared against AutoCAD's CHAMFER or FILLET results, since no AutoCAD files are available.
 

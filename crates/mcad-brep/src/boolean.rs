@@ -549,3 +549,31 @@ fn diagonal(body: &Body) -> f64 {
     }
     (0..3).map(|k| (hi[k] - lo[k]).powi(2)).sum::<f64>().sqrt()
 }
+
+/// Turns a closed triangle set back into a body, welding corners within `tol`, so that further
+/// booleans and blends can use it as an input.
+///
+/// # Errors
+///
+/// Returns [`BooleanError::Degenerate`] when a triangle repeats a corner after welding.
+pub fn mesh_to_body(mesh: &Mesh, tol: f64) -> Result<Body, BooleanError> {
+    let mut vertices: Vec<Point3> = Vec::new();
+    let mut faces: Vec<Vec<usize>> = Vec::with_capacity(mesh.triangles.len());
+    for t in &mesh.triangles {
+        let mut ids = [0usize; 3];
+        for (slot, &p) in ids.iter_mut().zip(t.iter()) {
+            *slot = match vertices.iter().position(|q| dist(*q, p) <= tol) {
+                Some(i) => i,
+                None => {
+                    vertices.push(p);
+                    vertices.len() - 1
+                }
+            };
+        }
+        if ids[0] == ids[1] || ids[1] == ids[2] || ids[2] == ids[0] {
+            return Err(BooleanError::Degenerate("triangle"));
+        }
+        faces.push(ids.to_vec());
+    }
+    Ok(Body { vertices, faces })
+}

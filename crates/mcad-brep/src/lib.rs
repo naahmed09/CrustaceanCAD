@@ -16,6 +16,7 @@
 
 use std::collections::BTreeMap;
 
+pub mod blend;
 pub mod boolean;
 pub mod curved;
 pub mod primitives;
@@ -53,6 +54,14 @@ impl Point3 {
 
     fn dot(self, o: Point3) -> f64 {
         self.x * o.x + self.y * o.y + self.z * o.z
+    }
+
+    fn add(self, o: Point3) -> Point3 {
+        Point3::new(self.x + o.x, self.y + o.y, self.z + o.z)
+    }
+
+    fn scale(self, k: f64) -> Point3 {
+        Point3::new(self.x * k, self.y * k, self.z * k)
     }
 }
 
