@@ -40,6 +40,7 @@ mod pedit;
 pub mod pick;
 mod plot;
 mod track;
+mod units;
 mod vp;
 
 /// The view of the drawing: the world point at the centre of the viewport and the scale.
@@ -136,6 +137,7 @@ enum Pending {
     Mode(&'static str),
     SaveAs,
     PlotName(plot::Format),
+    Units,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     OpenName,
     ConfirmSave(file::Then),
@@ -368,6 +370,7 @@ impl App {
                     }
                 }
                 Pending::PlotName(f) => self.plot_input(f, text),
+                Pending::Units => self.units_input(text),
                 Pending::Clip(kind) => {
                     if up.is_empty() {
                         self.finish_clip(kind);
@@ -489,6 +492,7 @@ impl App {
             "TOOLPALETTES" => self.shell.cad.show_palettes = !self.shell.cad.show_palettes,
             "HELP" => self.show_help(),
             "ABOUT" => self.show_about(),
+            "UNITS" => self.start_units(),
             "CLOSE" => self.begin_replace(file::Then::New),
             "QUIT" => self.begin_replace(file::Then::Quit),
             "NEW" | "OPEN" | "QSAVE" | "SAVEAS" | "SAVE" => {
