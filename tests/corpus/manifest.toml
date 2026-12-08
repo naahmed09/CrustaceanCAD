@@ -21,7 +21,7 @@ expected = "opens"
 tags = ["seed", "line"]
 
 # Owner-supplied sample from the project owner. Header magic AC1032
-# (AutoCAD 2018+ family). Producer build not yet identified. Personal data
+# (2018-format+ family). Producer build not yet identified. Personal data
 # redacted: the $LASTSAVEDBY name and the user name in the file's paths were
 # replaced with naahmed09, so the hash is of the redacted file, not the
 # original upload.
@@ -29,7 +29,7 @@ tags = ["seed", "line"]
 path = "dwg/drawing-sample-ac1032.dwg"
 format = "dwg"
 version = "AC1032"
-producer = "unknown AutoCAD-family application (header AC1032); not yet identified"
+producer = "unknown the reference application-family application (header AC1032); not yet identified"
 source = "supplied by the project owner in the project thread (2026-12-08), redacted in the repository"
 license = "owner-supplied sample; owner confirmed in the project thread (2026-12-08) that it may be stored in this repository"
 expected = "opens"
@@ -43,7 +43,7 @@ tags = ["dwg", "ac1032", "owner-sample", "redacted"]
 path = "dwg/drawing-sample-ac1032-export.dxf"
 format = "dxf-ascii"
 version = "AC1032"
-producer = "unknown AutoCAD-family application (header AC1032); same drawing as drawing-sample-ac1032.dwg"
+producer = "unknown the reference application-family application (header AC1032); same drawing as drawing-sample-ac1032.dwg"
 source = "exported by the project owner from drawing-sample-ac1032.dwg (2026-12-08), redacted in the repository"
 license = "owner-supplied sample; owner confirmed in the project thread (2026-12-08) that it may be stored in this repository"
 expected = "opens"

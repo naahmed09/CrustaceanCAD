@@ -1,11 +1,11 @@
-//! Visual LISP functions (P9.4, partial): the `vl-*` functions that work on values and text, and
+//! extended LISP functions (P9.4, partial): the `vl-*` functions that work on values and text, and
 //! a `vlax-` subset that needs no COM (`vlax-3d-point`). Any other `vla-` or `vlax-` name fails
 //! with a clear error, because COM is not available.
 //!
 //! Not done: the functions that take a function argument (`vl-remove-if`, `vl-sort`,
 //! `vl-position` with a predicate), since there are no lambdas yet; `vl-catch-all-apply` and
 //! `vl-catch-all-error-p`; COM (`vlax-get`, `vlax-put`, `vlax-invoke`, `vla-*`); and the
-//! filename directory function. Names and results are unconfirmed against AutoCAD.
+//! filename directory function. Names and results are unconfirmed against a reference application.
 
 use crate::builtins::values_equal;
 use crate::value::Value;
@@ -13,7 +13,7 @@ use crate::{LispError, arity, type_err};
 
 type R = Result<Value, LispError>;
 
-/// Calls the Visual LISP function `name`, or returns `None` if there is no such function.
+/// Calls the extended LISP function `name`, or returns `None` if there is no such function.
 pub(crate) fn apply(name: &str, args: &[Value]) -> Option<R> {
     let result = match name {
         "VL-CONSP" => {
@@ -162,7 +162,7 @@ fn string_position(name: &str, args: &[Value]) -> R {
 }
 
 /// Trims characters from either end. The form with two arguments is `(chars string)`, as in
-/// AutoLISP. The one-argument form trims whitespace.
+/// classic CAD LISP. The one-argument form trims whitespace.
 fn trim(name: &str, args: &[Value], left: bool, right: bool) -> R {
     let (s, chars): (&str, Option<&str>) = match args {
         [s] => (text(name, s)?, None),

@@ -1,4 +1,4 @@
-//! Writes a [`Database`] as an AC1032 DWG file. **Not yet checked in AutoCAD.**
+//! Writes a [`Database`] as an AC1032 DWG file. **Not yet checked in a reference application.**
 //!
 //! The file is built from a template: the structural objects of the corpus sample (table
 //! controls, dictionaries, standard styles, header variables) are kept, the sample's own
@@ -741,7 +741,7 @@ mod tests {
     use super::*;
     use mcad_geom::{LineSeg, Point2};
 
-    /// AutoCAD's LINE record in the sample and ours decode to the same entity, layer and handle.
+    /// the reference application's LINE record in the sample and ours decode to the same entity, layer and handle.
     /// The records need not be byte-identical: `DD` fields have several valid forms.
     #[test]
     fn line_encoding_matches_the_sample_semantically() {

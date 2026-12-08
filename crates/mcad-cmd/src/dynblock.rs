@@ -17,7 +17,7 @@
 //! Golden tests compare coordinates, not images. Actions, the block editor's parameter
 //! palette, and stage 2 parameters (polar, XY, alignment, array) are not done (P7.6).
 //! The parameter rules follow the public conventions and are **unvalidated against
-//! AutoCAD**. Checking them needs AutoCAD files.
+//! the reference application**. Checking them needs reference files.
 
 use std::collections::BTreeMap;
 

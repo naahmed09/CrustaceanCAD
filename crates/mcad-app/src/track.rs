@@ -210,7 +210,7 @@ impl App {
     /// Snaps a point to the grid when snap mode is on: rectangular, or isometric when
     /// isometric drafting is on.
     pub(crate) fn grid_snap(&self, p: [f64; 2]) -> [f64; 2] {
-        let a = &self.shell.acad;
+        let a = &self.shell.cad;
         if !a.snap {
             return p;
         }
@@ -225,7 +225,7 @@ impl App {
     /// Directions of the tracking lines: the isometric axes, or multiples of the polar
     /// increment when polar is on, or horizontal and vertical.
     pub(crate) fn track_angles(&self) -> Vec<f64> {
-        let a = &self.shell.acad;
+        let a = &self.shell.cad;
         if a.iso {
             let [u, v] = a.draft.iso_axes();
             return vec![u, v, 90.0];
@@ -241,7 +241,7 @@ impl App {
 
     /// The tracking result for a cursor position, when object snap tracking is on.
     pub(crate) fn tracked(&self, world: [f64; 2]) -> Option<([f64; 2], Vec<Guide>)> {
-        if !(self.shell.acad.otrack && self.shell.acad.osnap) {
+        if !(self.shell.cad.otrack && self.shell.cad.osnap) {
             return None;
         }
         let tol = 6.0 / self.view.px_per_unit;
@@ -270,7 +270,7 @@ impl App {
     /// The entity a click selects. With selection cycling on, clicking again on the same spot
     /// moves to the next overlapping object and says which one it picked.
     pub(crate) fn pick_for_click(&mut self, p: [f64; 2], tol: f64) -> Option<Handle> {
-        if !self.shell.acad.selcycle {
+        if !self.shell.cad.selcycle {
             self.track.cycle = None;
             return self.pick(p, tol);
         }
@@ -418,19 +418,19 @@ mod tests {
             px_per_unit: 20.0,
             twist: 0.0,
         };
-        app.shell.acad.snap = true;
+        app.shell.cad.snap = true;
         let at = screen(&app, [3.1, 2.9]);
         assert_eq!(app.resolve_point(center(), at, false).0, [3.0, 3.0]);
-        app.shell.acad.draft.snap_spacing = 2.0;
+        app.shell.cad.draft.snap_spacing = 2.0;
         assert_eq!(app.resolve_point(center(), at, false).0, [4.0, 2.0]);
     }
 
     #[test]
     fn isometric_snap_changes_where_points_land() {
         let mut app = App::new();
-        app.shell.acad.snap = true;
-        app.shell.acad.iso = true;
-        app.shell.acad.draft.snap_spacing = 1.0;
+        app.shell.cad.snap = true;
+        app.shell.cad.iso = true;
+        app.shell.cad.draft.snap_spacing = 1.0;
         let at = screen(&app, [0.9, 0.55]);
         let (p, _) = app.resolve_point(center(), at, false);
         // (cos 30, sin 30) is one step along the first axis of the Top plane.
@@ -441,8 +441,8 @@ mod tests {
     #[test]
     fn polar_increment_is_configurable() {
         let mut app = App::new();
-        app.shell.acad.polar = true;
-        app.shell.acad.draft.polar_increment = 45.0;
+        app.shell.cad.polar = true;
+        app.shell.cad.draft.polar_increment = 45.0;
         app.last_point = Some([0.0, 0.0]);
         let at = screen(&app, [10.0, 9.7]);
         let (p, _) = app.resolve_point(center(), at, false);
@@ -452,8 +452,8 @@ mod tests {
     #[test]
     fn tracking_pulls_the_cursor_onto_an_acquired_line() {
         let mut app = App::new();
-        app.shell.acad.otrack = true;
-        app.shell.acad.osnap = true;
+        app.shell.cad.otrack = true;
+        app.shell.cad.osnap = true;
         app.track.acquired.push([4.0, 4.0]);
         let at = screen(&app, [9.0, 4.1]);
         let (p, _) = app.resolve_point(center(), at, false);
@@ -462,7 +462,7 @@ mod tests {
             "{p:?}"
         );
         // With tracking off the point is left alone.
-        app.shell.acad.otrack = false;
+        app.shell.cad.otrack = false;
         let (q, _) = app.resolve_point(center(), at, false);
         assert!((q[1] - 4.1).abs() < 0.05);
     }
@@ -472,7 +472,7 @@ mod tests {
         let mut app = App::new();
         app.add_entity(line((0.0, 0.0), (10.0, 0.0)));
         app.add_entity(line((2.0, 0.0), (8.0, 0.0)));
-        app.shell.acad.selcycle = true;
+        app.shell.cad.selcycle = true;
         app.click_world([5.0, 0.0]);
         let first = app.selection;
         app.click_world([5.0, 0.0]);
@@ -481,7 +481,7 @@ mod tests {
         app.click_world([5.0, 0.0]);
         assert_eq!(app.selection, first);
         // Off, a click always takes the same object.
-        app.shell.acad.selcycle = false;
+        app.shell.cad.selcycle = false;
         app.click_world([5.0, 0.0]);
         let a = app.selection;
         app.click_world([5.0, 0.0]);
@@ -492,7 +492,7 @@ mod tests {
     fn dsettings_opens_the_settings_window() {
         let mut app = App::new();
         app.submit("DSETTINGS");
-        assert!(app.shell.acad.draft.open);
-        assert_eq!(app.shell.acad.draft.snap_text, "0.5");
+        assert!(app.shell.cad.draft.open);
+        assert_eq!(app.shell.cad.draft.snap_text, "0.5");
     }
 }

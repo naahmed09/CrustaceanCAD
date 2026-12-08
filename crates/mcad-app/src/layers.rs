@@ -385,7 +385,7 @@ impl App {
             BYLAYER_WEIGHT => lx.lineweight,
             n => n,
         };
-        let width = if self.shell.acad.lweight && weight >= 0 {
+        let width = if self.shell.cad.lweight && weight >= 0 {
             (1.0 + f32::from(weight) / 100.0 * 2.0).max(1.0)
         } else {
             1.2
@@ -712,8 +712,8 @@ impl App {
             .document()
             .map_or_else(|| "0".to_string(), |d| d.current_layer.clone());
         let sel = self.sel_info();
-        self.shell.acad.layer_names = rows.iter().map(|r| r.name.clone()).collect();
-        let p = &mut self.shell.acad.props;
+        self.shell.cad.layer_names = rows.iter().map(|r| r.name.clone()).collect();
+        let p = &mut self.shell.cad.props;
         p.layers = rows;
         p.current_layer = current;
         p.sel = sel;
@@ -754,14 +754,14 @@ impl App {
 
     /// Applies what the user changed in the layer and property windows.
     pub(crate) fn apply_ui_edits(&mut self) {
-        let edits = self.shell.acad.props.take_edits();
+        let edits = self.shell.cad.props.take_edits();
         for e in edits {
             match e {
                 UiEdit::Layer(name, change) => self.apply_layer_change(&name, change),
                 UiEdit::NewLayer => {
                     let n = self.new_layer_name();
                     self.edit_db(|doc| Self::make_layer_record(doc, &n, 7));
-                    self.shell.acad.props.highlighted = Some(n);
+                    self.shell.cad.props.highlighted = Some(n);
                 }
                 UiEdit::DeleteLayer(n) => self.delete_layer(&n),
                 UiEdit::SetCurrent(n) => {
@@ -771,7 +771,7 @@ impl App {
                 UiEdit::SetColor(c) => {
                     let sel = self.editable_selection();
                     if sel.is_empty() {
-                        self.shell.acad.props.current.color = c;
+                        self.shell.cad.props.current.color = c;
                     } else {
                         self.change_entities(&sel, |_, x| with_color(x, c));
                     }
@@ -779,7 +779,7 @@ impl App {
                 UiEdit::SetLinetype(n) => {
                     let sel = self.editable_selection();
                     if sel.is_empty() {
-                        self.shell.acad.props.current.linetype = n;
+                        self.shell.cad.props.current.linetype = n;
                     } else {
                         self.change_entities(&sel, |_, x| with_linetype(x, &n));
                     }
@@ -787,7 +787,7 @@ impl App {
                 UiEdit::SetLineweight(w) => {
                     let sel = self.editable_selection();
                     if sel.is_empty() {
-                        self.shell.acad.props.current.lineweight = w;
+                        self.shell.cad.props.current.lineweight = w;
                     } else {
                         self.change_entities(&sel, |_, x| with_lineweight(x, w));
                     }
@@ -821,8 +821,8 @@ impl App {
             LayerChange::Lineweight(w) => self.lay.extra.entry(key).or_default().lineweight = w,
             LayerChange::Rename(new) => {
                 self.rename_layer(name, &new);
-                if self.shell.acad.props.highlighted.as_deref() == Some(name) {
-                    self.shell.acad.props.highlighted = Some(new);
+                if self.shell.cad.props.highlighted.as_deref() == Some(name) {
+                    self.shell.cad.props.highlighted = Some(new);
                 }
             }
         }
@@ -831,7 +831,7 @@ impl App {
     /// Gives entities added since the last call the current colour, linetype and lineweight, when
     /// those are not ByLayer. The change joins the step that added them.
     pub(crate) fn stamp_new_entities(&mut self) {
-        let cur = self.shell.acad.props.current.clone();
+        let cur = self.shell.cad.props.current.clone();
         let Some(doc) = self.session.document() else {
             return;
         };
@@ -897,13 +897,13 @@ impl App {
     pub(crate) fn run_layer_command(&mut self, name: &str) -> bool {
         match name {
             "LAYER" | "LAYERCLOSE" => {
-                let open = name == "LAYER" && !self.shell.acad.props.show_manager;
-                self.shell.acad.props.show_manager = open;
+                let open = name == "LAYER" && !self.shell.cad.props.show_manager;
+                self.shell.cad.props.show_manager = open;
             }
-            "PROPERTIES" => self.shell.acad.props.show_props = true,
-            "PROPERTIESCLOSE" => self.shell.acad.props.show_props = false,
+            "PROPERTIES" => self.shell.cad.props.show_props = true,
+            "PROPERTIESCLOSE" => self.shell.cad.props.show_props = false,
             "COLOR" | "COLOUR" => {
-                self.shell.acad.props.color_dialog = Some(lu::ColorTarget::Object);
+                self.shell.cad.props.color_dialog = Some(lu::ColorTarget::Object);
             }
             "LAYERP" => match self.lay.prev.clone() {
                 Some(p) => {
@@ -1389,9 +1389,9 @@ mod tests {
         let mut app = line_app();
         let h = only(&app);
         app.set_selected(vec![h]);
-        app.shell.acad.props.edits.push(UiEdit::SetColor(1));
+        app.shell.cad.props.edits.push(UiEdit::SetColor(1));
         app.shell
-            .acad
+            .cad
             .props
             .edits
             .push(UiEdit::SetLinetype("DASHED".to_string()));
@@ -1409,7 +1409,7 @@ mod tests {
     #[test]
     fn new_objects_take_the_current_color() {
         let mut app = App::new();
-        app.shell.acad.props.edits.push(UiEdit::SetColor(3));
+        app.shell.cad.props.edits.push(UiEdit::SetColor(3));
         app.apply_ui_edits();
         app.submit("LINE");
         app.submit("0,0");
@@ -1424,13 +1424,13 @@ mod tests {
     #[test]
     fn new_layer_rename_and_delete() {
         let mut app = line_app();
-        app.shell.acad.props.edits.push(UiEdit::NewLayer);
+        app.shell.cad.props.edits.push(UiEdit::NewLayer);
         app.apply_ui_edits();
         assert!(app.layer_names().contains(&"Layer1".to_string()));
         app.apply_layer_change("Layer1", LayerChange::Rename("Walls".to_string()));
         assert!(app.layer_names().contains(&"Walls".to_string()));
         app.shell
-            .acad
+            .cad
             .props
             .edits
             .push(UiEdit::SetCurrent("Walls".to_string()));
@@ -1441,7 +1441,7 @@ mod tests {
             "current layer stays"
         );
         app.shell
-            .acad
+            .cad
             .props
             .edits
             .push(UiEdit::SetCurrent("0".to_string()));
@@ -1494,7 +1494,7 @@ mod tests {
             .find(|e| *e != a)
             .expect("second");
         app.set_selected(vec![b]);
-        app.shell.acad.props.edits.push(UiEdit::SetColor(2));
+        app.shell.cad.props.edits.push(UiEdit::SetColor(2));
         app.apply_ui_edits();
         app.set_selected(Vec::new());
         app.submit("MATCHPROP");

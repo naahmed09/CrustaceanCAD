@@ -92,7 +92,11 @@ fn comparison_and_logic() {
     assert_eq!(run("(and 1 nil 3)"), Ok(Value::Nil));
     assert_eq!(run("(or nil 3)"), Ok(Value::Int(3)));
     assert_eq!(run("(not nil)"), Ok(sym("T")));
-    assert_eq!(run("(not 0)"), Ok(Value::Nil), "zero is true in AutoLISP");
+    assert_eq!(
+        run("(not 0)"),
+        Ok(Value::Nil),
+        "zero is true in classic CAD LISP"
+    );
 }
 
 #[test]

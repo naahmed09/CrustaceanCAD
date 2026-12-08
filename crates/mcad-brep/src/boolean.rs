@@ -11,7 +11,7 @@
 //! checked, but it is not yet rebuilt as shared topology. Curved faces are not supported.
 //!
 //! Not done: curved faces, tangent and near-degenerate contacts beyond the tolerance, and
-//! rebuilding the result as a [`crate::topo::Solid`]. Nothing here is compared with AutoCAD.
+//! rebuilding the result as a [`crate::topo::Solid`]. Nothing here is compared with a reference application.
 
 use std::collections::HashMap;
 use std::fmt;

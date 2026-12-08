@@ -1,4 +1,4 @@
-//! Parser for simple AutoCAD `.lin` linetype files (P3.3).
+//! Parser for simple `.lin` linetype files (P3.3).
 //!
 //! Supported: `*NAME,description` headers followed by a pattern line with dash
 //! lengths. Positive values are dashes, negative values are gaps, and zero is a

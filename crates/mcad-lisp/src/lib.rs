@@ -1,9 +1,9 @@
-//! mcad-lisp: the AutoLISP-style LISP core (P9.1, partial).
+//! mcad-lisp: the LISP-style core (P9.1, partial).
 //!
 //! What is here: a reader (atoms, strings, quotes, comments), an evaluator with dynamic scope,
 //! `defun` with locals, the common special forms, arithmetic, comparison, logic, list and string
-//! functions, `princ`, and a `*error*` hook. Behaviour follows the public AutoLISP language as we
-//! understand it. Nothing is checked against AutoCAD yet.
+//! functions, `princ`, and a `*error*` hook. Behaviour follows the public classic CAD LISP language as we
+//! understand it. Nothing is checked against a reference application yet.
 //!
 //! Not done: dotted pairs, `lambda`, `eval`, `apply`, the `vl-*` and `vlax-*` extensions, the
 //! `command` and drawing functions, and file I/O (P9.2 to P9.4).

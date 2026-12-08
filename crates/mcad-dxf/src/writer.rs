@@ -216,7 +216,12 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
                 extra,
             } => {
                 let owner = rec.owner.filter(|o| !annotations.contains_key(o));
-                write_entity(&mut push, rec.handle, owner, geometry, layer, extra);
+                let mut tagged = extra.clone();
+                if let Some(a) = rec.owner.filter(|o| annotations.contains_key(o)) {
+                    tagged.push((1001, RawValue::Str(ANNOTATION_APP.to_string())));
+                    tagged.push((1000, RawValue::Str(format!("{a}"))));
+                }
+                write_entity(&mut push, rec.handle, owner, geometry, layer, &tagged);
             }
             ObjectKind::Annotation(a) => write_annotation(&mut push, rec.handle, a),
             ObjectKind::Insert { spec, layer } => {
@@ -280,6 +285,9 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
                     push(340, s(&format!("{}", a.entity)));
                     push(91, RawValue::Int(i64::try_from(a.grip).unwrap_or(0)));
                 }
+            }
+            ObjectKind::Annotation(a) if !a.shape.has_dxf_entity() => {
+                write_annotation_record(&mut push, rec.handle, a);
             }
             ObjectKind::Unknown { class, raw } => {
                 push(0, s(class));
@@ -377,6 +385,15 @@ fn write_dimension_entity(
 
 /// The text that marks a dimension record in the OBJECTS section.
 pub const DIMENSION_MARKER: &str = "MCAD_DIMENSION";
+
+/// Marks the XRECORD that keeps a table, multileader or angular dimension, so a reader of this
+/// program gets back the editable annotation and not just the lines and text that draw it.
+pub const ANNOTATION_MARKER: &str = "MCAD_ANNOTATION";
+
+/// The extended-data application name on the plain entities that draw such an annotation. The
+/// value (group 1000) is the handle of the annotation record, so a reader that restores the
+/// record can leave them out and draw them again.
+pub const ANNOTATION_APP: &str = "MCAD_ANNOT";
 
 /// Takes the next fresh handle.
 fn take_fresh(fresh: &mut u64) -> Handle {
@@ -765,5 +782,80 @@ fn write_annotation(push: &mut impl FnMut(i32, RawValue), handle: Handle, a: &An
             push(1, s(&last));
         }
         _ => {}
+    }
+}
+
+/// Writes the XRECORD for an annotation that has no DXF entity of its own (table, multileader,
+/// angular dimension). HATCH and MTEXT are entities and need none.
+fn write_annotation_record(push: &mut impl FnMut(i32, RawValue), handle: Handle, a: &Annotation) {
+    let s = |t: &str| RawValue::Str(t.to_string());
+    let r = RawValue::Real;
+    let pt = |push: &mut dyn FnMut(i32, RawValue), c: i32, p: &mcad_geom::Point2| {
+        push(c, RawValue::Real(p.x));
+        push(c + 10, RawValue::Real(p.y));
+    };
+    let kind = match &a.shape {
+        AnnotShape::Table { .. } => 1,
+        AnnotShape::MLeader { .. } => 2,
+        AnnotShape::AngularDim { .. } => 3,
+        AnnotShape::Hatch { .. } | AnnotShape::MText { .. } => return,
+    };
+    push(0, s("XRECORD"));
+    push(5, s(&format!("{handle}")));
+    push(100, s("AcDbXrecord"));
+    push(2, s(ANNOTATION_MARKER));
+    push(8, s(&a.layer));
+    push(70, RawValue::Int(kind));
+    match &a.shape {
+        AnnotShape::Table {
+            at,
+            col_widths,
+            row_heights,
+            cells,
+        } => {
+            pt(push, 10, at);
+            push(
+                90,
+                RawValue::Int(i64::try_from(col_widths.len()).unwrap_or(0)),
+            );
+            push(
+                91,
+                RawValue::Int(i64::try_from(row_heights.len()).unwrap_or(0)),
+            );
+            for w in col_widths {
+                push(40, r(*w));
+            }
+            for h in row_heights {
+                push(41, r(*h));
+            }
+            for c in cells {
+                push(1, s(c));
+            }
+        }
+        AnnotShape::MLeader {
+            arrow,
+            landing,
+            text,
+            height,
+        } => {
+            pt(push, 10, arrow);
+            pt(push, 11, landing);
+            push(40, r(*height));
+            push(1, s(text));
+        }
+        AnnotShape::AngularDim {
+            vertex,
+            first,
+            second,
+            arc_at,
+            height,
+        } => {
+            pt(push, 10, vertex);
+            pt(push, 11, first);
+            pt(push, 12, second);
+            pt(push, 13, arc_at);
+            push(40, r(*height));
+        }
+        AnnotShape::Hatch { .. } | AnnotShape::MText { .. } => {}
     }
 }

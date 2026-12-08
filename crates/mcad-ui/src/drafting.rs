@@ -5,7 +5,7 @@
 //! This is the state and the widgets. The drawing area reads the values from [`DraftSettings`]
 //! when it snaps, draws the grid and constrains the cursor.
 
-use crate::acad::AcadState;
+use crate::cad::CadState;
 use egui::{Context, Ui};
 
 /// Display units for the coordinate readout.
@@ -213,7 +213,7 @@ impl DraftSettings {
 
 /// Switches workspace: the drafting workspace keeps the ribbon and hides the menu bar, the
 /// classic one adds the menu bar and tool palettes, and the minimal one collapses the ribbon.
-pub fn set_workspace(a: &mut AcadState, index: usize) {
+pub fn set_workspace(a: &mut CadState, index: usize) {
     let index = index.min(WORKSPACES.len() - 1);
     a.draft.workspace = index;
     match index {
@@ -240,7 +240,7 @@ pub fn set_workspace(a: &mut AcadState, index: usize) {
 }
 
 /// Switches between Model and the last layout used, as the MODEL button does.
-pub fn toggle_space(a: &mut AcadState) {
+pub fn toggle_space(a: &mut CadState) {
     if a.layout == 0 {
         a.layout = a.draft.last_layout.clamp(1, a.layouts.len().max(1));
     } else {
@@ -251,7 +251,7 @@ pub fn toggle_space(a: &mut AcadState) {
 
 /// Fills a status bar drop-down. `kind` is `scale`, `units`, `ws` or `custom`. Returns true when
 /// the user chose something and the drop-down should close.
-pub fn status_popup(ui: &mut Ui, kind: &str, a: &mut AcadState) -> bool {
+pub fn status_popup(ui: &mut Ui, kind: &str, a: &mut CadState) -> bool {
     let mut done = false;
     match kind {
         "scale" => {
@@ -305,7 +305,7 @@ fn parse_positive(s: &str) -> Option<f64> {
 }
 
 /// Draws the Drafting Settings window when it is open.
-pub fn settings_window(ctx: &Context, a: &mut AcadState) {
+pub fn settings_window(ctx: &Context, a: &mut CadState) {
     if !a.draft.open {
         return;
     }
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn workspace_switch_changes_chrome() {
-        let mut a = AcadState::default();
+        let mut a = CadState::default();
         set_workspace(&mut a, 1);
         assert!(a.menubar && a.show_palettes);
         set_workspace(&mut a, 2);

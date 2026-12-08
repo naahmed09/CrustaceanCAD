@@ -1,6 +1,6 @@
 //! The evaluator: special forms, user functions (`defun`) and the `*error*` hook.
 //!
-//! Variables are dynamically scoped, as in AutoLISP: a function sees the locals of the functions
+//! Variables are dynamically scoped, as in classic CAD LISP: a function sees the locals of the functions
 //! that called it. Globals are the variables set outside any function.
 
 use std::collections::HashMap;

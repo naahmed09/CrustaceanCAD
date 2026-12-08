@@ -14,7 +14,7 @@
 //!
 //! Not done: the sheet set manager window, sheet-set templates, sheet cross-references, and
 //! publishing to a real folder (the virtual folder of [`crate::publish`] is used). Nothing here
-//! is compared with AutoCAD's sheet set files.
+//! is compared with the reference application's sheet set files.
 
 use std::collections::BTreeMap;
 use std::fmt;
