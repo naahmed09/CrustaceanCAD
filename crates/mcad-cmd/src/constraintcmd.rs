@@ -17,8 +17,26 @@ use crate::constraints::{Model, Ref, commit, load};
 use crate::draw::parse_point;
 use crate::{Outcome, Session};
 
-/// How far from a point or curve a typed point may be and still pick it, in drawing units.
+/// How far from a point or curve a typed point may be and still pick it, in drawing units, until
+/// the application sets another with [`set_pick_aperture`].
 pub const PICK_APERTURE: f64 = 1.0;
+
+thread_local! {
+    static APERTURE: std::cell::Cell<f64> = const { std::cell::Cell::new(PICK_APERTURE) };
+}
+
+/// Sets how far from an object a typed point may be and still pick it. The application calls
+/// this each frame with a few pixels' worth of drawing units, so a click picks what is under it
+/// at any zoom.
+pub fn set_pick_aperture(units: f64) {
+    if units.is_finite() && units > 0.0 {
+        APERTURE.with(|a| a.set(units));
+    }
+}
+
+fn aperture() -> f64 {
+    APERTURE.with(std::cell::Cell::get)
+}
 
 /// What a prompt wants picked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -481,7 +499,7 @@ fn nearest_grip(db: &Database, p: Point2) -> Option<Ref> {
     for (h, e) in constrainable(db) {
         for (i, g) in mcad_db::grip_points(e).into_iter().enumerate() {
             let d = dist(p, g);
-            if d <= PICK_APERTURE && best.is_none_or(|(b, _)| d < b) {
+            if d <= aperture() && best.is_none_or(|(b, _)| d < b) {
                 best = Some((
                     d,
                     Ref {
@@ -507,7 +525,7 @@ fn nearest_object(db: &Database, p: Point2, want: Want) -> Option<Ref> {
             continue;
         }
         if let Some(d) = distance_to(e, p) {
-            if d <= PICK_APERTURE && best.is_none_or(|(b, _)| d < b) {
+            if d <= aperture() && best.is_none_or(|(b, _)| d < b) {
                 best = Some((
                     d,
                     Ref {
@@ -801,77 +819,107 @@ fn valid_name(n: &str) -> bool {
         && !n.eq_ignore_ascii_case("pi")
 }
 
-/// The parameter table as text lines: user parameters, then dimension names.
+/// One row of the Parameters Manager.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParamRow {
+    /// The parameter name.
+    pub name: String,
+    /// The expression, or the number for a dimension without one.
+    pub expr: String,
+    /// The value, when the expressions resolve.
+    pub value: Option<f64>,
+    /// What the parameter is: `None` for a user parameter, else the dimension's kind.
+    pub dimension: Option<String>,
+}
+
+/// The parameters of a drawing: user parameters first, then dimensions.
 #[must_use]
-pub fn parameter_lines(m: &Model) -> Vec<String> {
+pub fn parameter_rows(db: &Database) -> Vec<ParamRow> {
+    let m = load(db, &[]);
     let values = m.sketch.parameter_values().unwrap_or_default();
     let value_of = |n: &str| {
         values
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(n))
-            .map_or_else(|| "?".to_string(), |(_, v)| format!("{v:.4}"))
+            .map(|(_, v)| *v)
     };
-    let mut out = Vec::new();
-    for (n, e) in &m.sketch.params {
-        out.push(format!("{n} = {e}  ({})", value_of(n)));
-    }
+    let mut out: Vec<ParamRow> = m
+        .sketch
+        .params
+        .iter()
+        .map(|(n, e)| ParamRow {
+            name: n.clone(),
+            expr: e.clone(),
+            value: value_of(n),
+            dimension: None,
+        })
+        .collect();
     for c in m.sketch.constraints() {
         if let Some(d) = c.dim() {
-            out.push(format!(
-                "{} = {}  ({})  [{}]",
-                d.name,
-                d.expr.clone().unwrap_or_else(|| format!("{:.4}", d.value)),
-                value_of(&d.name),
-                c.label()
-            ));
+            out.push(ParamRow {
+                name: d.name.clone(),
+                expr: d.expr.clone().unwrap_or_else(|| format!("{}", d.value)),
+                value: value_of(&d.name),
+                dimension: Some(c.label().to_string()),
+            });
         }
     }
     out
+}
+
+/// Applies one parameter edit (`name=expression` or `DELETE name`) to the drawing: the
+/// geometry is solved again and stored, as one undo step. Nothing is stored when it fails.
+///
+/// # Errors
+/// What is wrong with the edit, or why the constraints cannot hold with it.
+pub fn edit_in_document(doc: &mut crate::Document, text: &str) -> Result<(), String> {
+    let mut m = load(&doc.db, &[]);
+    edit_parameter(&mut m, text)?;
+    m.sketch.solve().map_err(|e| e.to_string())?;
+    commit(doc, &m)?;
+    doc.record_db_change();
+    Ok(())
 }
 
 fn parameters(s: &mut Session, text: &str) -> Outcome {
     let Some(doc) = s.document() else {
         return Outcome::Error("no drawing is open".to_string());
     };
-    let mut m = load(&doc.db, &[]);
+    let again = "Enter name=expression, DELETE name, or press Enter to close:";
     if s.is_starting() {
-        let lines = parameter_lines(&m);
-        if lines.is_empty() {
+        let rows = parameter_rows(&doc.db);
+        if rows.is_empty() {
             s.note("No parameters.");
         }
-        for l in lines {
-            s.note(&l);
+        for r in rows {
+            s.note(&parameter_line(&r));
         }
-        return Outcome::Ask(
-            "Enter name=expression, DELETE name, or press Enter to close:".to_string(),
-        );
+        return Outcome::Ask(again.to_string());
     }
     if text.is_empty() {
         return Outcome::Done;
     }
-    let result = edit_parameter(&mut m, text);
-    if let Err(e) = result {
-        return Outcome::Ask(format!(
-            "{e}. Enter name=expression, DELETE name, or press Enter:"
-        ));
-    }
-    if let Err(e) = m.sketch.solve() {
-        return Outcome::Ask(format!(
-            "{e}. Enter name=expression, DELETE name, or press Enter:"
-        ));
-    }
-    let lines = parameter_lines(&m);
     let Some(doc) = s.document_mut() else {
         return Outcome::Error("no drawing is open".to_string());
     };
-    if let Err(e) = commit(doc, &m) {
-        return Outcome::Error(e);
+    if let Err(e) = edit_in_document(doc, text) {
+        return Outcome::Ask(format!("{e}. {again}"));
     }
-    doc.record_db_change();
-    for l in lines {
-        s.note(&l);
+    let rows = parameter_rows(&doc.db);
+    for r in rows {
+        s.note(&parameter_line(&r));
     }
-    Outcome::Ask("Enter name=expression, DELETE name, or press Enter to close:".to_string())
+    Outcome::Ask(again.to_string())
+}
+
+fn parameter_line(r: &ParamRow) -> String {
+    let value = r
+        .value
+        .map_or_else(|| "?".to_string(), |v| format!("{v:.4}"));
+    match &r.dimension {
+        Some(k) => format!("{} = {}  ({value})  [{k}]", r.name, r.expr),
+        None => format!("{} = {}  ({value})", r.name, r.expr),
+    }
 }
 
 /// Applies one typed edit to the parameters of a model.
@@ -936,6 +984,7 @@ pub fn install(session: &mut Session) {
         });
     }
     session.register("PARAMETERS", parameters);
+    session.register("-PARAMETERS", parameters);
     for (alias, target) in [
         ("DELCON", "DELCONSTRAINT"),
         ("PARAM", "PARAMETERS"),

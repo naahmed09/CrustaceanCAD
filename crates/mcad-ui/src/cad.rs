@@ -229,6 +229,10 @@ const PARAMETRIC: &[PanelSpec] = &[
         "Manage",
         "L|Delete Constraints|DELCONSTRAINT|erase;S|Parameters Manager|PARAMETERS|list",
     ),
+    (
+        "Constraint Bars",
+        "L|Show All|SHOWCONSTRAINTS|props;S|Hide All|HIDECONSTRAINTS|props;S|Toggle|CONSTRAINTBAR|props",
+    ),
 ];
 
 const VIEW: &[PanelSpec] = &[
