@@ -119,6 +119,40 @@ impl App {
         }
     }
 
+    /// Puts a small sample drawing on the screen: a 10 by 8 room, a door swing and a circle. Each
+    /// entity is one undo step, so `U` removes them. The web edition calls this so the page shows
+    /// geometry at once, and the view is set to frame it.
+    pub fn load_sample_drawing(&mut self) {
+        let p = Point2::new;
+        let walls = [
+            (p(0.0, 0.0), p(10.0, 0.0)),
+            (p(10.0, 0.0), p(10.0, 8.0)),
+            (p(10.0, 8.0), p(0.0, 8.0)),
+            (p(0.0, 8.0), p(0.0, 0.0)),
+        ];
+        for (a, b) in walls {
+            self.add_entity(Entity::Line(mcad_geom::LineSeg { a, b }));
+        }
+        self.add_entity(Entity::Arc {
+            arc: mcad_geom::Arc2 {
+                center: p(0.0, 0.0),
+                radius: 1.0,
+                start: 0.0,
+                end: std::f64::consts::FRAC_PI_2,
+            },
+            start_deg: 0.0,
+            end_deg: 90.0,
+        });
+        self.add_entity(Entity::Circle(mcad_geom::Circle2 {
+            center: p(6.0, 4.0),
+            radius: 1.5,
+        }));
+        self.view = View {
+            center: [5.0, 4.0],
+            px_per_unit: 40.0,
+        };
+    }
+
     /// The drawing.
     #[must_use]
     pub fn document(&self) -> Option<&Document> {
@@ -484,8 +518,10 @@ impl App {
                 self.view.px_per_unit = (self.view.px_per_unit * factor).clamp(0.5, 5000.0);
             }
         }
-        // Middle-button drag pans the view.
-        if response.dragged_by(egui::PointerButton::Middle) {
+        // Middle-button or right-button drag pans the view.
+        if response.dragged_by(egui::PointerButton::Middle)
+            || response.dragged_by(egui::PointerButton::Secondary)
+        {
             let d = response.drag_delta();
             let ppu = self.view.px_per_unit;
             self.view.center[0] -= f64::from(d.x) / ppu;

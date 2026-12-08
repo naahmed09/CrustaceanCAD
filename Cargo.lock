@@ -1165,6 +1165,8 @@ name = "mcad-web"
 version = "0.0.0"
 dependencies = [
  "console_error_panic_hook",
+ "egui",
+ "egui-wgpu",
  "mcad-app",
  "mcad-render",
  "mcad-ui",

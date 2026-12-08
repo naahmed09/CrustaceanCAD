@@ -1048,3 +1048,20 @@ This list replaces the older consolidated list above for current work. Items are
   - Per-version tests for AC1012/AC1014/AC1015/AC1021/AC1024/AC1027 need their own samples.
 - **Still needed from the owner:** a DXF export of this drawing (same application, same save), and ideally further DWG files from other versions and producers. Confirmation that the file may live in the repository would also help.
 - Phase 2 remains **not started** in the checklist. No P2 item is marked done.
+
+## Web edition shows the shell (2026-12-08)
+The GitHub Pages build used to draw a blank canvas. It now draws the full shell from `mcad_app::App`: ribbon, palettes, sheet list, conflicts panel, command line, and a viewport with a sample room (lines, door arc, circle).
+
+What works in the browser, checked in headless Chromium through Playwright on SwiftShader WebGL2 (this sandbox has no GPU):
+- The page loads with no uncaught errors, and the shell renders at 2x pixel density.
+- Mouse wheel zooms the viewport; right or middle drag pans it.
+- Typing reaches the command line (keyboard events are mapped to egui text and key events).
+- The surface is clamped to the device's maximum texture size, keeping the aspect ratio, so large windows draw at lower resolution rather than failing.
+
+Limits, stated plainly:
+- Touch and pen input are not wired. Only mouse events are.
+- No clipboard (Ctrl+C/V), IME, or cursor shapes in the browser.
+- The sample drawing is loaded on every page load. Each entity is an undo step.
+- The wasm-bindgen browser test (`apps/mcad-web/tests/web.rs`, `draws_the_shell_in_the_browser`) was not run here: the local ChromeDriver (147) does not match Chrome 158, so `wasm-pack test` could not start a session. CI's browser job runs it on its own Chrome.
+- The GPU path could not be checked on real hardware. WebGPU is absent in this sandbox, so the shell ran on WebGL2.
+- Not verified: Safari and Firefox, and the 60 fps target.
