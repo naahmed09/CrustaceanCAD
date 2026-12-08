@@ -561,3 +561,33 @@ mod tests {
         assert_eq!(a.selected_handles().len(), 1);
     }
 }
+
+#[cfg(test)]
+mod variant_tests {
+    use super::*;
+
+    #[test]
+    fn circle_and_arc_variants_run_from_the_app() {
+        let mut a = App::new();
+        for line in [
+            "_CIRCLE3P",
+            "1,0",
+            "0,1",
+            "-1,0",
+            "_ARCSCE",
+            "1,0",
+            "0,0",
+            "0,2",
+        ] {
+            a.submit(line);
+        }
+        assert_eq!(a.entities().len(), 2, "{:?}", a.log);
+        assert!(
+            !a.log
+                .iter()
+                .any(|l| l.contains("not available") || l.contains("Unknown")),
+            "{:?}",
+            a.log
+        );
+    }
+}

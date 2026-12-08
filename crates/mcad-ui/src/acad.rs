@@ -357,16 +357,16 @@ fn alternates(cmd: &str) -> &'static [(&'static str, &'static str)] {
     match cmd {
         "CIRCLE" => &[
             ("Center, Radius", "CIRCLE"),
-            ("Center, Diameter", "CIRCLE"),
-            ("2-Point", "CIRCLE"),
-            ("3-Point", "CIRCLE"),
+            ("Center, Diameter", "_CIRCLED"),
+            ("2-Point", "_CIRCLE2P"),
+            ("3-Point", "_CIRCLE3P"),
             ("Tan, Tan, Radius", "CIRCLE"),
         ],
         "ARC" => &[
             ("3-Point", "ARC"),
-            ("Start, Center, End", "ARC"),
-            ("Start, End, Radius", "ARC"),
-            ("Center, Start, End", "ARC"),
+            ("Start, Center, End", "_ARCSCE"),
+            ("Start, End, Radius", "_ARCSER"),
+            ("Center, Start, End", "_ARCCSE"),
         ],
         "TRIM" => &[("Trim", "TRIM"), ("Extend", "EXTEND")],
         "FILLET" => &[

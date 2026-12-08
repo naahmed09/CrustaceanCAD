@@ -28,6 +28,48 @@ pub enum Step {
     Error(String),
 }
 
+/// The circle and arc variants that take their points in a fixed order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Variant {
+    /// Circle from two diameter end points.
+    Circle2P,
+    /// Circle through three points.
+    Circle3P,
+    /// Arc: start, centre, end.
+    ArcSce,
+    /// Arc: centre, start, end.
+    ArcCse,
+    /// Arc: start, end, radius (a negative radius gives the major arc).
+    ArcSer,
+}
+
+impl Variant {
+    fn prompt(self, n: usize) -> &'static str {
+        match (self, n) {
+            (Self::Circle2P, 0) => "Specify first end point of circle's diameter:",
+            (Self::Circle2P, _) => "Specify second end point of circle's diameter:",
+            (Self::Circle3P, 0) => "Specify first point on circle:",
+            (Self::Circle3P, 1) => "Specify second point on circle:",
+            (Self::Circle3P, _) => "Specify third point on circle:",
+            (Self::ArcSce | Self::ArcSer, 0) => "Specify start point of arc:",
+            (Self::ArcSce, 1) => "Specify center point of arc:",
+            (Self::ArcSce, _) => "Specify end point of arc:",
+            (Self::ArcCse, 0) => "Specify center point of arc:",
+            (Self::ArcCse, 1) => "Specify start point of arc:",
+            (Self::ArcCse, _) => "Specify end point of arc:",
+            (Self::ArcSer, 1) => "Specify end point of arc:",
+            (Self::ArcSer, _) => "Specify radius of arc:",
+        }
+    }
+
+    fn count(self) -> usize {
+        match self {
+            Self::Circle2P => 2,
+            _ => 3,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum State {
     Idle,
@@ -56,6 +98,11 @@ enum State {
         diameter: bool,
     },
     Arc {
+        points: Vec<Point2>,
+    },
+    /// A circle or arc variant from a drop-down: its points so far.
+    Variant {
+        kind: Variant,
         points: Vec<Point2>,
     },
     Rectang {
@@ -167,6 +214,30 @@ impl Drafter {
                 diameter: false,
             },
             "ARC" | "A" => State::Arc { points: Vec::new() },
+            "_CIRCLE2P" => State::Variant {
+                kind: Variant::Circle2P,
+                points: Vec::new(),
+            },
+            "_CIRCLE3P" => State::Variant {
+                kind: Variant::Circle3P,
+                points: Vec::new(),
+            },
+            "_CIRCLED" => State::Circle {
+                center: None,
+                diameter: true,
+            },
+            "_ARCSCE" => State::Variant {
+                kind: Variant::ArcSce,
+                points: Vec::new(),
+            },
+            "_ARCCSE" => State::Variant {
+                kind: Variant::ArcCse,
+                points: Vec::new(),
+            },
+            "_ARCSER" => State::Variant {
+                kind: Variant::ArcSer,
+                points: Vec::new(),
+            },
             "RECTANG" | "REC" => State::Rectang { first: None },
             "POLYGON" | "POL" => State::PolygonSides,
             "POINT" | "PO" => State::Point,
@@ -211,10 +282,16 @@ impl Drafter {
             State::Spline { .. } => "Specify next point, Enter to finish:".to_string(),
             State::Line { prev: None, .. } => "Specify first point:".to_string(),
             State::Line { .. } => "Specify next point or [Undo]:".to_string(),
-            State::Circle { center: None, .. } => "Specify center point for circle:".to_string(),
+            State::Circle { center: None, .. } => {
+                "Specify center point for circle or [3P/2P]:".to_string()
+            }
             State::Circle { diameter: true, .. } => "Specify diameter of circle:".to_string(),
             State::Circle { .. } => "Specify radius of circle or [Diameter]:".to_string(),
+            State::Arc { points } if points.is_empty() => {
+                "Specify start point of arc or [Center]:".to_string()
+            }
             State::Arc { points } => format!("Specify point {} on arc:", points.len() + 1),
+            State::Variant { kind, points } => kind.prompt(points.len()).to_string(),
             State::Rectang { first: None } => "Specify first corner point:".to_string(),
             State::Rectang { .. } => "Specify other corner point:".to_string(),
             State::PolygonSides => "Enter number of sides <4>:".to_string(),
@@ -246,6 +323,7 @@ impl Drafter {
             State::Line { prev, first, count } => self.line_input(text, prev, first, count, last),
             State::Circle { center, diameter } => self.circle_input(text, center, diameter, last),
             State::Arc { points } => self.arc_input(text, points, last),
+            State::Variant { kind, points } => self.variant_input(text, kind, points, last),
             State::Rectang { first } => self.rectang_input(text, first, last),
             State::PolygonSides => {
                 let n = if text.is_empty() {
@@ -615,6 +693,18 @@ impl Drafter {
     ) -> Step {
         match center {
             None => match parse_point(text, last) {
+                _ if text.eq_ignore_ascii_case("3P") || text.eq_ignore_ascii_case("2P") => {
+                    let kind = if text.eq_ignore_ascii_case("3P") {
+                        Variant::Circle3P
+                    } else {
+                        Variant::Circle2P
+                    };
+                    self.state = State::Variant {
+                        kind,
+                        points: Vec::new(),
+                    };
+                    Step::Ask(self.prompt())
+                }
                 Some(c) => {
                     self.last_point = Some(c);
                     self.state = State::Circle {
@@ -656,6 +746,13 @@ impl Drafter {
     }
 
     fn arc_input(&mut self, text: &str, mut points: Vec<Point2>, last: Option<Point2>) -> Step {
+        if points.is_empty() && text.eq_ignore_ascii_case("C") {
+            self.state = State::Variant {
+                kind: Variant::ArcCse,
+                points,
+            };
+            return Step::Ask(self.prompt());
+        }
         let Some(p) = parse_point(text, last) else {
             return Step::Error("expected a point".to_string());
         };
@@ -693,6 +790,107 @@ impl Drafter {
         self.last_point = Some(*c);
         self.state = State::Idle;
         Step::Done
+    }
+
+    fn variant_input(
+        &mut self,
+        text: &str,
+        kind: Variant,
+        mut points: Vec<Point2>,
+        last: Option<Point2>,
+    ) -> Step {
+        if let (Variant::ArcSer, [s, e]) = (kind, points.as_slice()) {
+            let (s, e) = (*s, *e);
+            let r = match text.parse::<f64>() {
+                Ok(r) if r != 0.0 && r.is_finite() => r,
+                _ => match parse_point(text, last) {
+                    Some(q) => (q.x - e.x).hypot(q.y - e.y),
+                    None => return Step::Error("expected a radius".to_string()),
+                },
+            };
+            let (dx, dy) = (e.x - s.x, e.y - s.y);
+            let d = dx.hypot(dy);
+            let half = d / 2.0;
+            if d < 1e-12 || r.abs() < half - 1e-12 {
+                self.state = State::Idle;
+                return Step::Error("the radius is too small for those end points".to_string());
+            }
+            let h = (r * r - half * half).max(0.0).sqrt();
+            // The minor arc runs counter-clockwise from start to end with its centre on the
+            // left of that direction; a negative radius takes the other side.
+            let side = if r > 0.0 { 1.0 } else { -1.0 };
+            let center = Point2::new(
+                (s.x + e.x) / 2.0 - dy / d * h * side,
+                (s.y + e.y) / 2.0 + dx / d * h * side,
+            );
+            self.push_arc(center, r.abs(), s, e);
+            self.last_point = Some(e);
+            self.state = State::Idle;
+            return Step::Done;
+        }
+        let Some(p) = parse_point(text, last) else {
+            return Step::Error("expected a point".to_string());
+        };
+        points.push(p);
+        self.last_point = Some(p);
+        if points.len() < kind.count() {
+            self.state = State::Variant { kind, points };
+            return Step::Ask(self.prompt());
+        }
+        if kind == Variant::ArcSer {
+            self.state = State::Variant { kind, points };
+            return Step::Ask(self.prompt());
+        }
+        self.state = State::Idle;
+        match (kind, points.as_slice()) {
+            (Variant::Circle2P, [a, b]) => {
+                let r = (b.x - a.x).hypot(b.y - a.y) / 2.0;
+                if r <= 0.0 {
+                    return Step::Error("the two points are the same".to_string());
+                }
+                self.entities.push(Entity::Circle(Circle2 {
+                    center: Point2::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0),
+                    radius: r,
+                }));
+            }
+            (Variant::Circle3P, [a, b, c]) => match circumcircle(*a, *b, *c) {
+                Some((center, radius)) => {
+                    self.entities
+                        .push(Entity::Circle(Circle2 { center, radius }));
+                }
+                None => return Step::Error("the three points are on one line".to_string()),
+            },
+            (Variant::ArcSce, [s, c, e]) | (Variant::ArcCse, [c, s, e]) => {
+                let radius = (s.x - c.x).hypot(s.y - c.y);
+                if radius <= 0.0 {
+                    return Step::Error("the start point is at the center".to_string());
+                }
+                self.push_arc(*c, radius, *s, *e);
+            }
+            _ => {}
+        }
+        Step::Done
+    }
+
+    /// Adds the counter-clockwise arc about `center` from the direction of `s` to the direction
+    /// of `e`.
+    fn push_arc(&mut self, center: Point2, radius: f64, s: Point2, e: Point2) {
+        let ang = |q: Point2| normalize((q.y - center.y).atan2(q.x - center.x));
+        let start = ang(s);
+        let mut end = ang(e);
+        if end <= start {
+            end += TAU;
+        }
+        self.entities.push(Entity::Arc {
+            arc: Arc2 {
+                center,
+                radius,
+                start,
+                end,
+            },
+            start_deg: start.to_degrees(),
+            end_deg: end.to_degrees(),
+        });
     }
 
     fn rectang_input(&mut self, text: &str, first: Option<Point2>, last: Option<Point2>) -> Step {
@@ -884,5 +1082,50 @@ mod tests {
         assert!(matches!(d.input("0,0"), Step::Ask(_)));
         assert!(matches!(d.input("-3"), Step::Error(_)));
         assert_eq!(d.input("3"), Step::Done);
+    }
+
+    #[test]
+    fn circle_and_arc_variants_draw_the_expected_shapes() {
+        let mut d = Drafter::new();
+        run(&mut d, "_CIRCLE2P", &["0,0", "4,0"]);
+        match d.entities[0] {
+            Entity::Circle(c) => {
+                assert!((c.radius - 2.0).abs() < 1e-9 && (c.center.x - 2.0).abs() < 1e-9)
+            }
+            _ => panic!("circle"),
+        }
+        let mut d = Drafter::new();
+        run(&mut d, "CIRCLE", &["3P", "1,0", "0,1", "-1,0"]);
+        match d.entities[0] {
+            Entity::Circle(c) => assert!((c.radius - 1.0).abs() < 1e-9),
+            _ => panic!("circle"),
+        }
+        let mut d = Drafter::new();
+        run(&mut d, "_ARCSCE", &["1,0", "0,0", "0,5"]);
+        match d.entities[0] {
+            Entity::Arc { arc, .. } => {
+                assert!((arc.radius - 1.0).abs() < 1e-9);
+                assert!((arc.end - arc.start - PI / 2.0).abs() < 1e-9);
+            }
+            _ => panic!("arc"),
+        }
+        let mut d = Drafter::new();
+        run(&mut d, "ARC", &["C", "0,0", "1,0", "0,1"]);
+        assert_eq!(d.entities.len(), 1);
+        let mut d = Drafter::new();
+        run(&mut d, "_ARCSER", &["1,0", "0,1", "1"]);
+        match d.entities[0] {
+            Entity::Arc { arc, .. } => {
+                assert!(arc.center.x.abs() < 1e-9 && arc.center.y.abs() < 1e-9);
+                assert!((arc.sweep() - PI / 2.0).abs() < 1e-9);
+            }
+            _ => panic!("arc"),
+        }
+        let mut d = Drafter::new();
+        run(&mut d, "_ARCSER", &["1,0", "0,1", "-1"]);
+        match d.entities[0] {
+            Entity::Arc { arc, .. } => assert!((arc.sweep() - 1.5 * PI).abs() < 1e-9),
+            _ => panic!("arc"),
+        }
     }
 }
