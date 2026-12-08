@@ -27,6 +27,7 @@ use mcad_ui::ribbon::drafting_ribbon;
 use mcad_ui::shell::{self, ConflictAction, ShellState};
 
 pub mod pick;
+mod vp;
 
 /// The view of the drawing: the world point at the centre of the viewport and the scale.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -69,6 +70,29 @@ pub struct App {
     grip_drag: Option<GripDrag>,
     /// Screen rectangle of the viewport, from the last frame. Hosts and tests use it to aim pointer events.
     pub viewport_rect: Option<egui::Rect>,
+    /// Every selected entity. `selection` is the last one chosen.
+    selected: Vec<Handle>,
+    /// Corner where a selection window started, in screen points.
+    window_start: Option<egui::Pos2>,
+    /// The last point given to the running command, for the rubber band, ortho and polar.
+    last_point: Option<[f64; 2]>,
+    /// The prompt of the running command, shown on the command line.
+    pub prompt: String,
+    /// A command the application itself runs (ZOOM, ERASE, and the mode toggles).
+    pending: Option<Pending>,
+    /// Shift was held on the last frame.
+    shift_held: bool,
+    /// The right button was clicked in the viewport while a command ran: it means Enter.
+    right_click_enter: bool,
+    styled: bool,
+}
+
+/// Commands the application runs itself, because the command session does not have them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Pending {
+    Zoom,
+    Erase,
+    Mode(&'static str),
 }
 
 impl Default for App {
@@ -84,6 +108,9 @@ impl App {
         let mut session = Session::new();
         mcad_cmd::dbcmd::install(&mut session);
         session.attach_document(Database::new());
+        for (alias, target) in mcad_ui::acad::ALIASES {
+            session.alias(alias, target);
+        }
         let mut sheets = SheetSet::new();
         // Sheet rows are demonstration data until a sheet set is opened from a file.
         let _ = sheets.add("A-101", "Plan", "LEVEL1.DWG", "A1");
@@ -103,6 +130,7 @@ impl App {
             ribbon: drafting_ribbon(),
             palettes: default_palettes(),
             sheet_lines,
+            active_tab: 0,
             ..ShellState::default()
         };
         Self {
@@ -111,11 +139,22 @@ impl App {
             shell,
             view: View::default(),
             command_line: String::new(),
-            log: vec!["RustCad. Type a command, or click a ribbon button.".to_string()],
+            log: vec![
+                "RustCad. Type a command, or click a ribbon button.".to_string(),
+                "Press F1 for help.".to_string(),
+            ],
             outbox: Vec::new(),
             selection: None,
             grip_drag: None,
             viewport_rect: None,
+            selected: Vec::new(),
+            window_start: None,
+            last_point: None,
+            prompt: String::new(),
+            pending: None,
+            shift_held: false,
+            right_click_enter: false,
+            styled: false,
         }
     }
 
@@ -168,21 +207,182 @@ impl App {
     /// while a command is waiting for input, because an empty line ends most commands.
     pub fn submit(&mut self, line: &str) {
         let trimmed = line.trim();
-        if trimmed.is_empty() && self.session.active_command().is_none() {
+        let idle = self.session.active_command().is_none() && self.pending.is_none();
+        if trimmed.is_empty() && idle && self.session.last_command().is_none() {
             return;
         }
         if trimmed.eq_ignore_ascii_case("SYNCDEMO") {
-            self.log.push("> SYNCDEMO".to_string());
+            self.log.push("Command: SYNCDEMO".to_string());
             self.demo_conflict();
             return;
         }
-        self.log.push(format!("> {trimmed}"));
+        // "ZOOM E" and "CLAYER name" typed in one line are two inputs.
+        if idle {
+            if let Some((first, rest)) = trimmed.split_once(' ') {
+                if matches!(first.to_ascii_uppercase().as_str(), "ZOOM" | "Z" | "CLAYER") {
+                    self.submit(first);
+                    self.submit(rest.trim());
+                    return;
+                }
+            }
+        }
+        let echo = if self.prompt.is_empty() {
+            format!("Command: {trimmed}")
+        } else {
+            format!("{} {trimmed}", self.prompt)
+        };
+        self.log.push(echo);
+        if self.run_app_command(trimmed) {
+            return;
+        }
         match self.session.input(trimmed) {
-            Outcome::Done | Outcome::Cancelled => {}
-            Outcome::Ask(prompt) => self.log.push(prompt),
-            Outcome::Error(message) => self.log.push(message),
+            Outcome::Done | Outcome::Cancelled => {
+                self.prompt.clear();
+                self.last_point = None;
+            }
+            Outcome::Ask(prompt) => self.prompt = prompt,
+            Outcome::Error(message) => {
+                let line = self.explain_error(&message);
+                self.log.push(line);
+                if self.session.active_command().is_none() {
+                    self.prompt.clear();
+                    self.last_point = None;
+                }
+            }
         }
         self.after_change();
+    }
+
+    /// Words for an error from the command session. A command that exists in the ribbon but is
+    /// not built yet says so, instead of claiming it does not exist.
+    fn explain_error(&self, message: &str) -> String {
+        if let Some(name) = message.strip_prefix("no handler for ") {
+            return format!("{} is not available in this edition yet.", name.trim());
+        }
+        let Some(name) = message.strip_prefix("unknown command ") else {
+            return message.to_string();
+        };
+        let up = name.trim().to_ascii_uppercase();
+        let target = mcad_ui::acad::ALIASES
+            .iter()
+            .find(|(a, _)| *a == up)
+            .map_or(up.clone(), |(_, t)| (*t).to_string());
+        if mcad_ui::acad::ribbon_commands().contains(&target) || target != up {
+            format!("{target} is not available in this edition yet.")
+        } else {
+            format!("Unknown command \"{name}\".  Press F1 for help.")
+        }
+    }
+
+    /// Commands the application runs itself. Returns true when `text` was one.
+    fn run_app_command(&mut self, text: &str) -> bool {
+        let up = text.to_ascii_uppercase();
+        if let Some(p) = self.pending.take() {
+            match p {
+                Pending::Zoom => {
+                    self.prompt.clear();
+                    match up.as_str() {
+                        "E" | "EXTENTS" | "A" | "ALL" | "O" => self.zoom_extents(),
+                        "" => {}
+                        _ => {
+                            let n = up.trim_end_matches('X');
+                            if let Ok(f) = n.parse::<f64>() {
+                                if f > 0.0 {
+                                    self.view.px_per_unit =
+                                        (self.view.px_per_unit * f).clamp(0.5, 5000.0);
+                                }
+                            } else {
+                                self.log.push("Option not available yet. Use E, A, or a scale factor such as 2X.".to_string());
+                            }
+                        }
+                    }
+                }
+                Pending::Erase => {
+                    if up.is_empty() {
+                        self.prompt.clear();
+                        self.delete_selection();
+                    } else {
+                        self.pending = Some(Pending::Erase);
+                    }
+                }
+                Pending::Mode(name) => {
+                    self.prompt.clear();
+                    let a = &mut self.shell.acad;
+                    let flag = match name {
+                        "ORTHO" => &mut a.ortho,
+                        "POLAR" => &mut a.polar,
+                        "GRID" => &mut a.grid,
+                        "SNAP" => &mut a.snap,
+                        _ => &mut a.osnap,
+                    };
+                    match up.as_str() {
+                        "ON" => *flag = true,
+                        "OFF" => *flag = false,
+                        _ => *flag = !*flag,
+                    }
+                }
+            }
+            return true;
+        }
+        if self.session.active_command().is_some() {
+            return false;
+        }
+        let resolved = mcad_ui::acad::ALIASES
+            .iter()
+            .find(|(a, _)| *a == up)
+            .map_or(up.clone(), |(_, t)| (*t).to_string());
+        match resolved.as_str() {
+            "ZOOM" => {
+                self.prompt = "Specify corner of window, enter a scale factor (nX or nXP), or [All/Center/Dynamic/Extents/Previous/Scale/Window/Object] <real time>:".to_string();
+                self.pending = Some(Pending::Zoom);
+            }
+            "PAN" => {
+                self.shell.acad.pan_mode = true;
+                self.log
+                    .push("Drag with the left button to pan. Press Esc to exit.".to_string());
+            }
+            "ERASE" => {
+                if self.selected_handles().is_empty() {
+                    self.prompt = "Select objects:".to_string();
+                    self.pending = Some(Pending::Erase);
+                } else {
+                    let n = self.selected_handles().len();
+                    self.log.push(format!("{n} found"));
+                    self.delete_selection();
+                }
+            }
+            "AI_SELALL" => {
+                self.select_all();
+                let n = self.selected_handles().len();
+                self.log.push(format!("{n} found"));
+            }
+            "REGEN" | "REGENALL" => self.log.push("Regenerating model.".to_string()),
+            "ORTHO" | "POLAR" | "GRID" | "SNAP" | "OSNAP" => {
+                let name: &'static str = match resolved.as_str() {
+                    "ORTHO" => "ORTHO",
+                    "POLAR" => "POLAR",
+                    "GRID" => "GRID",
+                    "SNAP" => "SNAP",
+                    _ => "OSNAP",
+                };
+                self.prompt = "Enter mode [ON/OFF]:".to_string();
+                self.pending = Some(Pending::Mode(name));
+            }
+            "MENUBAR" => self.shell.acad.menubar = !self.shell.acad.menubar,
+            "COMMANDLINE" => self.shell.acad.show_cmdline = true,
+            "TOOLPALETTES" => self.shell.acad.show_palettes = !self.shell.acad.show_palettes,
+            "HELP" => self
+                .log
+                .push("Help is not available in this edition yet.".to_string()),
+            "NEW" | "OPEN" | "QSAVE" | "SAVEAS" | "SAVE" | "EXPORT" | "PLOT" | "PUBLISH"
+            | "CLOSE" | "QUIT" | "OPTIONS" | "DWGPROPS" => {
+                self.log.push(format!(
+                    "{resolved} needs file access, which this edition does not have yet."
+                ));
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// Publishes local changes and refreshes the conflicts panel.
@@ -258,9 +458,25 @@ impl App {
             }
         } else if self.session.active_command().is_some() {
             self.submit(&format!("{x:.4},{y:.4}"));
+            self.last_point = self.session.active_command().is_some().then_some(point);
         } else {
             let tol = PICK_RADIUS_PX / self.view.px_per_unit;
-            self.selection = self.pick(point, tol);
+            let hit = self.pick(point, tol);
+            let mut set = if self.shift_held || self.pending == Some(Pending::Erase) {
+                self.selected_handles()
+            } else {
+                Vec::new()
+            };
+            if let Some(h) = hit {
+                if self.shift_held && set.contains(&h) {
+                    set.retain(|x| *x != h);
+                } else if !set.contains(&h) {
+                    set.push(h);
+                }
+            } else if !self.shift_held && self.pending.is_none() {
+                set.clear();
+            }
+            self.set_selected(set);
         }
     }
 
@@ -431,16 +647,21 @@ impl App {
             .map(|(_, h)| h)
     }
 
-    /// Erases the selected entity as one undo step.
+    /// Erases the selected entities as one undo step each.
     pub fn delete_selection(&mut self) {
-        let Some(h) = self.selection.take() else {
+        let handles = self.selected_handles();
+        self.selection = None;
+        self.selected.clear();
+        if handles.is_empty() {
             return;
-        };
+        }
         if let Some(doc) = self.session.document_mut() {
-            let mut txn = Transaction::new();
-            if txn.erase(&mut doc.db, h).is_ok() {
-                txn.commit(&mut doc.history);
-                doc.record_db_change();
+            for h in handles {
+                let mut txn = Transaction::new();
+                if txn.erase(&mut doc.db, h).is_ok() {
+                    txn.commit(&mut doc.history);
+                    doc.record_db_change();
+                }
             }
         }
         self.after_change();
@@ -480,127 +701,26 @@ impl App {
 
     /// Starts a grip drag if the pointer is on a grip of the selected entity.
     fn start_grip_drag(&mut self, center: egui::Pos2, pos: egui::Pos2) {
-        let Some(h) = self.selection else {
-            return;
-        };
-        let Some(geometry) = self.document().and_then(|d| match &d.db.get(h)?.kind {
-            ObjectKind::Entity { geometry, .. } => Some(geometry.clone()),
-            _ => None,
-        }) else {
-            return;
-        };
-        for (i, g) in pick::grips(&geometry).into_iter().enumerate() {
-            let s = to_screen(&self.view, center, g);
-            if s.distance(pos) <= GRIP_RADIUS_PX {
-                self.grip_drag = Some(GripDrag {
-                    handle: h,
-                    grip: i,
-                    original: geometry,
-                    current: g,
-                });
-                return;
-            }
-        }
-    }
-
-    /// Draws the drawing into the viewport. Returns the world point of a click, if any.
-    fn draw_viewport(&mut self, ui: &mut egui::Ui) -> Option<[f64; 2]> {
-        let (response, painter) =
-            ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
-        let rect = response.rect;
-        let center = rect.center();
-        self.viewport_rect = Some(rect);
-
-        if response.hovered() {
-            let d = ui.input(|i| i.smooth_scroll_delta.y);
-            if d != 0.0 {
-                let factor = (1.0 + f64::from(d) * 0.002).clamp(0.5, 2.0);
-                self.view.px_per_unit = (self.view.px_per_unit * factor).clamp(0.5, 5000.0);
-            }
-        }
-        // Middle-button or right-button drag pans the view.
-        if response.dragged_by(egui::PointerButton::Middle)
-            || response.dragged_by(egui::PointerButton::Secondary)
-        {
-            let d = response.drag_delta();
-            let ppu = self.view.px_per_unit;
-            self.view.center[0] -= f64::from(d.x) / ppu;
-            self.view.center[1] += f64::from(d.y) / ppu;
-        }
-        // A primary drag that starts on a grip of the selection moves that grip.
-        if response.drag_started_by(egui::PointerButton::Primary)
-            && self.session.active_command().is_none()
-            && self.shell.armed.is_none()
-        {
-            // The press origin, not the current pointer, decides which grip is grabbed: by the time
-            // egui reports the drag, the pointer has moved past the threshold.
-            if let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
-                self.start_grip_drag(center, origin);
-            }
-        }
-        if response.dragged_by(egui::PointerButton::Primary) {
-            if let (Some(d), Some(pos)) = (self.grip_drag.as_mut(), response.interact_pointer_pos())
-            {
-                d.current = to_world(&self.view, center, pos);
-            }
-        }
-        if response.drag_stopped_by(egui::PointerButton::Primary) {
-            self.finish_grip_drag();
-        }
-
-        painter.rect_filled(rect, 0.0, egui::Color32::from_gray(24));
-        let view = self.view;
-        let stroke = egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(220, 220, 220));
-        let picked = egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(255, 200, 60));
-        let preview = egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(90, 200, 255));
-        let grip_color = egui::Color32::from_rgb(90, 160, 255);
-
-        if let Some(doc) = self.session.document() {
-            for o in doc.db.objects() {
-                let ObjectKind::Entity { geometry, .. } = &o.kind else {
-                    continue;
-                };
-                let is_selected = self.selection == Some(o.handle);
-                let dragging = self.grip_drag.as_ref().filter(|d| d.handle == o.handle);
-                if let Some(d) = dragging {
-                    // While dragging, show the original faintly and the moved entity as a preview.
-                    draw_entity(&painter, &view, center, &d.original, stroke);
-                    if let Some(moved) = pick::move_grip(&d.original, d.grip, d.current) {
-                        draw_entity(&painter, &view, center, &moved, preview);
-                    }
-                } else {
-                    draw_entity(
-                        &painter,
-                        &view,
-                        center,
-                        geometry,
-                        if is_selected { picked } else { stroke },
-                    );
-                }
-            }
-            if let Some(h) = self.selection {
-                if let Some(geometry) = doc.db.get(h).and_then(|r| match &r.kind {
-                    ObjectKind::Entity { geometry, .. } => Some(geometry),
-                    _ => None,
-                }) {
-                    for g in pick::grips(geometry) {
-                        let s = to_screen(&view, center, g);
-                        painter.rect_filled(
-                            egui::Rect::from_center_size(s, egui::vec2(6.0, 6.0)),
-                            0.0,
-                            grip_color,
-                        );
-                    }
+        for h in self.selected_handles() {
+            let Some(geometry) = self.document().and_then(|d| match &d.db.get(h)?.kind {
+                ObjectKind::Entity { geometry, .. } => Some(geometry.clone()),
+                _ => None,
+            }) else {
+                continue;
+            };
+            for (i, g) in pick::grips(&geometry).into_iter().enumerate() {
+                let s = to_screen(&self.view, center, g);
+                if s.distance(pos) <= GRIP_RADIUS_PX {
+                    self.grip_drag = Some(GripDrag {
+                        handle: h,
+                        grip: i,
+                        original: geometry,
+                        current: g,
+                    });
+                    return;
                 }
             }
         }
-
-        if response.clicked() {
-            return response
-                .interact_pointer_pos()
-                .map(|p| to_world(&self.view, center, p));
-        }
-        None
     }
 }
 
@@ -612,6 +732,7 @@ fn draw_entity(
     center: egui::Pos2,
     geometry: &Entity,
     stroke: egui::Stroke,
+    dashed: bool,
 ) {
     match geometry {
         Entity::Text {
@@ -669,7 +790,11 @@ fn draw_entity(
             if pts.len() >= 2 {
                 let screen: Vec<egui::Pos2> =
                     pts.iter().map(|p| to_screen(view, center, *p)).collect();
-                painter.add(egui::Shape::line(screen, stroke));
+                if dashed {
+                    painter.extend(egui::Shape::dashed_line(&screen, stroke, 6.0, 4.0));
+                } else {
+                    painter.add(egui::Shape::line(screen, stroke));
+                }
             }
         }
     }
@@ -694,40 +819,114 @@ pub fn run(smoke: bool) -> Result<(), String> {
 
 impl mcad_ui::shell::ShellApp for App {
     fn ui(&mut self, ctx: &egui::Context) {
-        shell::draw(ctx, &mut self.shell);
-
-        let typing = ctx.wants_keyboard_input();
-        if !typing && ctx.input(|i| i.key_pressed(egui::Key::Delete)) {
+        use mcad_ui::acad;
+        if !self.styled {
+            acad::apply_style(ctx);
+            self.styled = true;
+        }
+        // Typing anywhere goes to the command line, as in other drafting programs.
+        let typing_now = ctx.wants_keyboard_input();
+        if !typing_now
+            && ctx.input(|i| {
+                i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Text(t) if !t.trim().is_empty()))
+            })
+        {
+            ctx.memory_mut(|m| m.request_focus(acad::command_input_id()));
+        }
+        // Function keys toggle the drafting modes.
+        for key in [
+            egui::Key::F3,
+            egui::Key::F7,
+            egui::Key::F8,
+            egui::Key::F9,
+            egui::Key::F10,
+            egui::Key::F11,
+            egui::Key::F12,
+        ] {
+            if ctx.input(|i| i.key_pressed(key)) {
+                if let Some(line) = self.shell.acad.function_key(key) {
+                    self.log.push(line);
+                }
+            }
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)) {
+            self.submit("UNDO");
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y)) {
+            self.submit("REDO");
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
+            self.select_all();
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if !self.command_line.is_empty() {
+                self.command_line.clear();
+            } else if self.session.active_command().is_some() {
+                self.submit("ESC");
+            } else {
+                self.pending = None;
+                self.prompt.clear();
+                self.selection = None;
+                self.selected.clear();
+                self.grip_drag = None;
+                self.window_start = None;
+                self.shell.acad.pan_mode = false;
+            }
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Delete))
+            && (!ctx.wants_keyboard_input() || self.command_line.is_empty())
+        {
             self.delete_selection();
         }
-        if !typing
-            && self.session.active_command().is_none()
-            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+
+        let note_lines: Vec<String> = std::mem::take(&mut self.shell.acad.notes);
+        self.log.extend(note_lines);
+        self.shell.acad.current_layer = self
+            .document()
+            .map_or_else(|| "0".to_string(), |d| d.current_layer.clone());
+        if !self
+            .shell
+            .acad
+            .layer_names
+            .contains(&self.shell.acad.current_layer)
         {
-            self.selection = None;
-            self.grip_drag = None;
+            let cur = self.shell.acad.current_layer.clone();
+            self.shell.acad.layer_names.push(cur);
         }
 
-        let mut typed: Option<String> = None;
-        egui::TopBottomPanel::bottom("mcad_command_line").show(ctx, |ui| {
-            let start = self.log.len().saturating_sub(4);
-            for line in self.log.iter().skip(start) {
-                ui.monospace(line);
-            }
-            let edit = egui::TextEdit::singleline(&mut self.command_line)
-                .hint_text("Command")
-                .desired_width(f32::INFINITY);
-            let response = ui.add(edit);
-            if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                typed = Some(std::mem::take(&mut self.command_line));
-                response.request_focus();
-            }
-        });
+        acad::top(ctx, &mut self.shell, "RustCad");
+        acad::status_bar(ctx, &mut self.shell);
+        let mut typed = acad::command_line(
+            ctx,
+            &mut self.shell,
+            &self.log,
+            &mut self.command_line,
+            &self.prompt,
+        );
+        // Space acts as Enter, except while text is being typed.
+        if self.command_line.ends_with(' ') && !self.prompt.to_ascii_lowercase().contains("text") {
+            let t = std::mem::take(&mut self.command_line);
+            typed = Some(t.trim().to_string());
+        }
+        if !self.shell.conflicts.rows().is_empty() {
+            shell::draw_conflicts(ctx, &mut self.shell);
+        }
+        if self.shell.acad.show_palettes {
+            shell::draw_palettes(ctx, &mut self.shell);
+        }
 
         let mut clicked: Option<[f64; 2]> = None;
-        egui::CentralPanel::default().show(ctx, |ui| {
-            clicked = self.draw_viewport(ui);
-        });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(acad::VIEWPORT))
+            .show(ctx, |ui| {
+                if self.shell.acad.active_doc == 0 {
+                    acad::start_page(ui, &mut self.shell);
+                } else {
+                    clicked = self.draw_viewport(ui);
+                }
+            });
 
         for command in self.shell.take_commands() {
             self.submit(&command);
@@ -738,6 +937,9 @@ impl mcad_ui::shell::ShellApp for App {
         }
         if let Some(line) = typed {
             self.submit(&line);
+        }
+        if std::mem::take(&mut self.right_click_enter) {
+            self.submit("");
         }
         if let Some(point) = clicked {
             self.click_world(point);
@@ -764,7 +966,7 @@ mod tests {
         let mut app = App::new();
         run(&mut app, &["LINE", "0,0", "10,0", ""]);
         assert_eq!(entity_count(&app), 1);
-        assert!(app.log.iter().any(|l| l.starts_with("> LINE")));
+        assert!(app.log.iter().any(|l| l.starts_with("Command: LINE")));
     }
 
     #[test]
@@ -780,8 +982,9 @@ mod tests {
     #[test]
     fn an_empty_line_is_ignored_when_no_command_waits() {
         let mut app = App::new();
+        let before = app.log.len();
         app.submit("   ");
-        assert_eq!(app.log.len(), 1);
+        assert_eq!(app.log.len(), before);
     }
 
     #[test]
@@ -819,7 +1022,7 @@ mod tests {
         // Draw tool 0 is LINE: the drop gives the command, then the point, then a point to end.
         app.click_world([0.0, 0.0]);
         assert!(app.shell.armed.is_none());
-        assert!(app.log.iter().any(|l| l.starts_with("> LINE")));
+        assert!(app.log.iter().any(|l| l.starts_with("Command: LINE")));
     }
 
     #[test]

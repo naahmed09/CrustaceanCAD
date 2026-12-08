@@ -326,6 +326,50 @@ pub fn screenshot(
     )
 }
 
+/// Like [`screenshot`], but feeds each frame its own input events, so a pointer position or a
+/// held button can be shown. The last frame is the one drawn.
+pub fn screenshot_with_input(
+    mut ui: impl FnMut(&egui::Context),
+    width: f32,
+    height: f32,
+    pixels_per_point: f32,
+    frames: Vec<Vec<egui::Event>>,
+    background: [u8; 3],
+) -> Image {
+    let ctx = egui::Context::default();
+    crate::shell::install_fonts(&ctx);
+    let mut renderer = SoftRenderer::new();
+    let mut last: Option<Vec<egui::epaint::ClippedShape>> = None;
+    for events in frames {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, height),
+            )),
+            events,
+            ..egui::RawInput::default()
+        };
+        let output = ctx.run(raw, |c| ui(c));
+        renderer.apply_textures(&output.textures_delta);
+        last = Some(output.shapes);
+    }
+    let Some(shapes) = last else {
+        return Image {
+            width: 0,
+            height: 0,
+            rgba: Vec::new(),
+        };
+    };
+    let prims = ctx.tessellate(shapes, pixels_per_point);
+    renderer.paint(
+        &prims,
+        (width * pixels_per_point).round() as usize,
+        (height * pixels_per_point).round() as usize,
+        pixels_per_point,
+        background,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

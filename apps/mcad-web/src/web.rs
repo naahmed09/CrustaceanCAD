@@ -76,6 +76,15 @@ impl Host {
             .native_pixels_per_point = Some(ppp);
 
         let out = self.egui_ctx.run(raw, |ctx| self.app.ui(ctx));
+        // The drawing area hides the system cursor and draws its own cross-hair.
+        let cursor = match out.platform_output.cursor_icon {
+            egui::CursorIcon::None => "none",
+            egui::CursorIcon::PointingHand => "pointer",
+            egui::CursorIcon::Text => "text",
+            egui::CursorIcon::Grab => "grab",
+            _ => "default",
+        };
+        let _ = self.canvas.style().set_property("cursor", cursor);
         let prims = self.egui_ctx.tessellate(out.shapes, ppp);
         let device = self.renderer.device();
         let queue = self.renderer.queue();
@@ -364,6 +373,18 @@ fn map_key(name: &str) -> Option<Key> {
         "End" => Key::End,
         "PageUp" => Key::PageUp,
         "PageDown" => Key::PageDown,
+        "F1" => Key::F1,
+        "F2" => Key::F2,
+        "F3" => Key::F3,
+        "F4" => Key::F4,
+        "F5" => Key::F5,
+        "F6" => Key::F6,
+        "F7" => Key::F7,
+        "F8" => Key::F8,
+        "F9" => Key::F9,
+        "F10" => Key::F10,
+        "F11" => Key::F11,
+        "F12" => Key::F12,
         other if other.chars().count() == 1 => Key::from_name(&other.to_uppercase())?,
         _ => return None,
     })
