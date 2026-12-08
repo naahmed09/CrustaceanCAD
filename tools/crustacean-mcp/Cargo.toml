@@ -1,0 +1,21 @@
+[package]
+name = "crustacean-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "crustacean_mcp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "crustacean-mcp"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+crustacean-cli = { path = "../crustacean-cli" }

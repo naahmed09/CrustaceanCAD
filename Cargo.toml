@@ -25,6 +25,7 @@ members = [
     "tools/dwg-inspect",
     "tools/corpus-runner",
     "tools/crustacean-cli",
+    "tools/crustacean-mcp",
 ]
 
 [workspace.package]
