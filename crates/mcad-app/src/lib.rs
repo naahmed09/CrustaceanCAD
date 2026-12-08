@@ -26,6 +26,7 @@ use mcad_ui::palette::{default_palettes, drop_tool};
 use mcad_ui::ribbon::drafting_ribbon;
 use mcad_ui::shell::{self, ConflictAction, ShellState};
 
+mod modify;
 pub mod pick;
 mod vp;
 
@@ -88,10 +89,11 @@ pub struct App {
 }
 
 /// Commands the application runs itself, because the command session does not have them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 enum Pending {
     Zoom,
     Erase,
+    Modify(modify::Op),
     Mode(&'static str),
 }
 
@@ -305,6 +307,7 @@ impl App {
                         self.pending = Some(Pending::Erase);
                     }
                 }
+                Pending::Modify(op) => self.modify_input(op, text),
                 Pending::Mode(name) => {
                     self.prompt.clear();
                     let a = &mut self.shell.acad;
@@ -349,6 +352,11 @@ impl App {
                     let n = self.selected_handles().len();
                     self.log.push(format!("{n} found"));
                     self.delete_selection();
+                }
+            }
+            "MOVE" | "COPY" | "ROTATE" | "SCALE" | "MIRROR" => {
+                if let Some(kind) = modify::Kind::from_name(&resolved) {
+                    self.start_modify(kind);
                 }
             }
             "AI_SELALL" => {
@@ -459,10 +467,16 @@ impl App {
         } else if self.session.active_command().is_some() {
             self.submit(&format!("{x:.4},{y:.4}"));
             self.last_point = self.session.active_command().is_some().then_some(point);
+        } else if matches!(&self.pending, Some(Pending::Modify(op)) if op.stage != modify::Stage::Select)
+        {
+            self.submit(&format!("{x:.4},{y:.4}"));
+            if self.pending.is_some() {
+                self.last_point = self.last_point.or(Some(point));
+            }
         } else {
             let tol = PICK_RADIUS_PX / self.view.px_per_unit;
             let hit = self.pick(point, tol);
-            let mut set = if self.shift_held || self.pending == Some(Pending::Erase) {
+            let mut set = if self.shift_held || self.pending.is_some() {
                 self.selected_handles()
             } else {
                 Vec::new()
