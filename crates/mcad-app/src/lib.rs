@@ -1069,6 +1069,7 @@ impl mcad_ui::shell::ShellApp for App {
                 self.submit("ESC");
             } else {
                 self.pending = None;
+                self.last_point = None;
                 self.prompt.clear();
                 self.selection = None;
                 self.selected.clear();
