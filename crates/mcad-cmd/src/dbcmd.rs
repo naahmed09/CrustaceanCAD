@@ -17,9 +17,24 @@ use crate::undo::add_entities;
 use crate::{Outcome, Session};
 
 /// The draw commands by full name.
-pub const DRAW_COMMANDS: [&str; 11] = [
-    "LINE", "CIRCLE", "ARC", "RECTANG", "POLYGON", "POINT", "RAY", "XLINE", "PLINE", "ELLIPSE",
+pub const DRAW_COMMANDS: [&str; 17] = [
+    "LINE",
+    "CIRCLE",
+    "ARC",
+    "RECTANG",
+    "POLYGON",
+    "POINT",
+    "RAY",
+    "XLINE",
+    "PLINE",
+    "ELLIPSE",
     "SPLINE",
+    "_CIRCLE2P",
+    "_CIRCLE3P",
+    "_CIRCLED",
+    "_ARCSCE",
+    "_ARCCSE",
+    "_ARCSER",
 ];
 
 /// The short names for the draw commands, as in the default `.pgp` file.
