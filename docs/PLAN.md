@@ -756,7 +756,7 @@ Suggestions only. Nothing here is acted on until you approve it.
 - [~] P10.7 Sections, flatten, meshes: partial, no hidden-line flatten or face editing (see docs/STATUS.md)
 
 ### Phase 11 – Polish and parity
-- [ ] P11.1 Ribbon and workspaces
+- [~] P11.1 Ribbon and workspaces: partial, model only, no drawing or artwork (see docs/STATUS.md)
 - [ ] P11.2 Customization
 - [ ] P11.3 Tool palettes
 - [ ] P11.4 Sheet sets

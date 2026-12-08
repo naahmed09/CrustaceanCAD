@@ -11,6 +11,9 @@ use winit::window::{Window, WindowId};
 
 pub mod dcl;
 pub mod panels;
+pub mod ribbon;
+pub mod theme;
+pub mod workspace;
 
 /// Crate identifier, used by smoke tests and diagnostics.
 pub const CRATE_NAME: &str = "mcad-ui";

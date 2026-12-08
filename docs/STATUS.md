@@ -614,3 +614,25 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 
 **Needs AutoCAD, unvalidated:** SECTIONPLANE, FLATTEN and SLICE output has not been compared with AutoCAD's own results, since no AutoCAD files are available.
 
+
+## Phase 10 summary: INCOMPLETE (P10.5 INCOMPLETE; the rest partial)
+
+Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with the limits listed above. P10.5 (SAT read/write) is INCOMPLETE, awaiting the SAT specification and AutoCAD files.
+
+## Phase 11 – Polish and parity: IN PROGRESS (P11.1 partial)
+
+### P11.1 Ribbon and workspaces: **partial**. Model only, in `mcad-ui::ribbon`, `mcad-ui::workspace` and `mcad-ui::theme`, with tests:
+
+- Ribbon: tabs, panels and buttons, where each button names a command and an icon key. The drafting ribbon uses only commands that the code registers today (LINE, CIRCLE, ARC, MOVE, COPY, ROTATE, SCALE, MIRROR, TEXT, LAYER, BLOCK, INSERT). `unknown_commands` reports any command not in a given list.
+- Workspaces: `WorkspaceSet` with a default set of Drafting (light theme) and Modelling (dark theme). It switches by name, without regard to case, and remembers the previous workspace for `switch_back`. It refuses an empty set, a blank name, a duplicate name and an unknown name, and a refused switch changes nothing.
+- Themes: `LIGHT` and `DARK`, our own palettes, not matched to any other product. The WCAG contrast ratio is computed, and the tests require at least 4.5:1 for text on the panel and 3:1 for the accent.
+- Artwork: the icons are identifiers only. Nothing is copied from another product, and no icon image exists yet.
+- Tests: 12 tests (`tests/workspace.rs`).
+
+**Not done (P11.1 exit not met):**
+- Drawing the ribbon and the workspace switcher. Nothing is rendered, and no window test exists.
+- The icon artwork itself.
+- The modelling ribbon's BOX and CYLINDER buttons name commands that are not registered yet. A test records this gap.
+- Saving and loading workspaces, which P11.2 (customization) covers.
+
+**Needs outside resources, labelled:** the artwork is ours and needs a design pass. No Autodesk artwork, names or layouts were used or inspected.
