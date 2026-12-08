@@ -85,6 +85,10 @@ pub struct ShellState {
     pub tool_rects: Vec<((String, usize), egui::Rect)>,
     /// Screen rectangles of the conflict action buttons drawn in the last frame.
     pub action_rects: Vec<(ConflictAction, egui::Rect)>,
+    /// State of the drafting workspace chrome (menus, toggles, tabs).
+    pub acad: crate::acad::AcadState,
+    /// Where the open drop-down should appear.
+    pub popup_anchor: Option<egui::Pos2>,
 }
 
 impl ShellState {
@@ -145,6 +149,19 @@ pub fn draw(ctx: &egui::Context, st: &mut ShellState) {
         });
     });
 
+    draw_palettes(ctx, st);
+    egui::SidePanel::right("mcad_sheets").show(ctx, |ui| {
+        ui.strong("Sheet set");
+        for (sheet, status) in &st.sheet_lines {
+            ui.label(format!("{sheet}: {status}"));
+        }
+    });
+
+    draw_conflicts(ctx, st);
+}
+
+/// Draws the tool palettes panel on the left and records armed tools.
+pub fn draw_palettes(ctx: &egui::Context, st: &mut ShellState) {
     egui::SidePanel::left("mcad_palettes").show(ctx, |ui| {
         let names: Vec<String> = st.palettes.names().iter().map(|s| s.to_string()).collect();
         for name in names {
@@ -164,14 +181,10 @@ pub fn draw(ctx: &egui::Context, st: &mut ShellState) {
             ui.separator();
         }
     });
+}
 
-    egui::SidePanel::right("mcad_sheets").show(ctx, |ui| {
-        ui.strong("Sheet set");
-        for (sheet, status) in &st.sheet_lines {
-            ui.label(format!("{sheet}: {status}"));
-        }
-    });
-
+/// Draws the conflicts panel along the bottom.
+pub fn draw_conflicts(ctx: &egui::Context, st: &mut ShellState) {
     egui::TopBottomPanel::bottom("mcad_conflicts").show(ctx, |ui| {
         ui.label(st.conflicts.summary());
         let rows: Vec<ConflictLine> = st.conflicts.rows().to_vec();

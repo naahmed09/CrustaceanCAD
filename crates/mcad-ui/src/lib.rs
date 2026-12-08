@@ -11,10 +11,12 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
 
+pub mod acad;
 pub mod conflicts;
 pub mod dcl;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod host;
+pub mod icons;
 pub mod layout;
 pub mod palette;
 pub mod panels;
