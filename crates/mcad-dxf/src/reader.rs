@@ -3,7 +3,7 @@
 //! written back. Problems are recorded in the [`ReadReport`]; reading never panics.
 
 use crate::pairs::Pair;
-use crate::writer::DIMENSION_MARKER;
+use crate::writer::{ANNOTATION_APP, ANNOTATION_MARKER, DIMENSION_MARKER};
 use mcad_db::dimstyle::{self, Anchor, DimKind, DimRecord, DimShape, DimStyle, DimValue};
 use mcad_db::{AnnotShape, Annotation};
 use mcad_db::{
@@ -61,12 +61,13 @@ pub fn read_pairs(pairs: &[Pair]) -> Result<Document, ReadError> {
     let mut report = ReadReport::default();
     let parts = sections(pairs);
     let claimed = claimed_dimensions(&parts);
+    let annotations = claimed_annotations(&parts);
     for (name, body) in parts {
         match name.as_str() {
             "HEADER" => read_header(&mut db, body, &mut report),
             "TABLES" => read_tables(&mut db, body, &mut report)?,
             "BLOCKS" => read_blocks(&mut db, body, &mut report, &claimed)?,
-            "ENTITIES" => read_entities(&mut db, body, &mut report, &claimed)?,
+            "ENTITIES" => read_entities(&mut db, body, &mut report, &claimed, &annotations)?,
             "OBJECTS" => read_objects(&mut db, body, &mut report)?,
             other => report.skipped_sections.push(other.to_string()),
         }
@@ -384,11 +385,16 @@ fn read_entities(
     body: &[Pair],
     report: &mut ReadReport,
     claimed: &BTreeSet<Handle>,
+    annotations: &BTreeSet<Handle>,
 ) -> Result<(), ReadError> {
     let recs = records(body);
     let mut i = 0;
     while let Some((kind, rec)) = recs.get(i) {
         i += 1;
+        // The plain entities that draw a restored annotation are drawn again from its record.
+        if annotation_child_of(rec).is_some_and(|h| annotations.contains(&h)) {
+            continue;
+        }
         // A DIMENSION whose record is in the file is restored from that record.
         if kind == "DIMENSION"
             && rec
@@ -1047,9 +1053,10 @@ fn read_objects(
                 }
                 ObjectKind::Dictionary(map)
             }
-            "XRECORD" => match dimension_of(&codes) {
-                Some(record) => ObjectKind::Dimension(record),
-                None => ObjectKind::Xrecord(codes),
+            "XRECORD" => match (dimension_of(&codes), annotation_record_of(&codes)) {
+                (Some(record), _) => ObjectKind::Dimension(record),
+                (None, Some(a)) => ObjectKind::Annotation(a),
+                (None, None) => ObjectKind::Xrecord(codes),
             },
             _ => {
                 report.unknown_objects += 1;
@@ -1245,4 +1252,118 @@ fn annotation_of(kind: &str, codes: &[(i32, RawValue)]) -> Option<AnnotShape> {
         }
         _ => None,
     }
+}
+
+/// The handles of annotation records in OBJECTS.
+fn claimed_annotations(parts: &[(String, &[Pair])]) -> BTreeSet<Handle> {
+    let mut out = BTreeSet::new();
+    for (name, body) in parts {
+        if name != "OBJECTS" {
+            continue;
+        }
+        for (kind, rec) in records(body) {
+            let marked = kind == "XRECORD"
+                && rec
+                    .iter()
+                    .any(|p| p.code == 2 && is_str(&p.value, ANNOTATION_MARKER));
+            if let (true, Some(h)) = (
+                marked,
+                rec.iter()
+                    .find(|p| p.code == 5)
+                    .and_then(|p| handle_of(&p.value)),
+            ) {
+                out.insert(h);
+            }
+        }
+    }
+    out
+}
+
+/// The annotation record an entity's extended data says it draws, if it says so.
+fn annotation_child_of(rec: &[Pair]) -> Option<Handle> {
+    let at = rec
+        .iter()
+        .position(|p| p.code == 1001 && is_str(&p.value, ANNOTATION_APP))?;
+    rec.get(at + 1)
+        .filter(|p| p.code == 1000)
+        .and_then(|p| handle_of(&p.value))
+}
+
+/// A table, multileader or angular dimension from its XRECORD.
+fn annotation_record_of(codes: &[(i32, RawValue)]) -> Option<Annotation> {
+    if !codes
+        .iter()
+        .any(|(c, v)| *c == 2 && is_str(v, ANNOTATION_MARKER))
+    {
+        return None;
+    }
+    let layer = str_code(codes, 8).unwrap_or_else(|| "0".to_string());
+    let kind = codes.iter().find_map(|(c, v)| match (c, v) {
+        (70, RawValue::Int(k)) => Some(*k),
+        _ => None,
+    })?;
+    let reals = |code: i32| -> Vec<f64> {
+        codes
+            .iter()
+            .filter(|(c, _)| *c == code)
+            .filter_map(|(_, v)| real_of(v))
+            .collect()
+    };
+    let point = |code: i32| -> Option<Point2> {
+        Some(Point2::new(
+            *reals(code).first()?,
+            *reals(code + 10).first()?,
+        ))
+    };
+    let height = reals(40).first().copied().filter(|h| *h > 0.0);
+    let shape = match kind {
+        1 => {
+            let cols = usize::try_from(int_code(codes, 90)?).ok()?;
+            let rows = usize::try_from(int_code(codes, 91)?).ok()?;
+            let widths = reals(40);
+            let heights = reals(41);
+            let cells: Vec<String> = codes
+                .iter()
+                .filter(|(c, _)| *c == 1)
+                .filter_map(|(_, v)| str_of(v))
+                .collect();
+            if cols == 0
+                || rows == 0
+                || widths.len() != cols
+                || heights.len() != rows
+                || cells.len() != cols * rows
+                || widths.iter().chain(&heights).any(|v| *v <= 0.0)
+            {
+                return None;
+            }
+            AnnotShape::Table {
+                at: point(10)?,
+                col_widths: widths,
+                row_heights: heights,
+                cells,
+            }
+        }
+        2 => AnnotShape::MLeader {
+            arrow: point(10)?,
+            landing: point(11)?,
+            text: str_code(codes, 1).unwrap_or_default(),
+            height: height?,
+        },
+        3 => AnnotShape::AngularDim {
+            vertex: point(10)?,
+            first: point(11)?,
+            second: point(12)?,
+            arc_at: point(13)?,
+            height: height?,
+        },
+        _ => return None,
+    };
+    Some(Annotation { layer, shape })
+}
+
+fn int_code(codes: &[(i32, RawValue)], code: i32) -> Option<i64> {
+    codes.iter().find_map(|(c, v)| match (c, v) {
+        (c, RawValue::Int(i)) if *c == code => Some(*i),
+        _ => None,
+    })
 }
