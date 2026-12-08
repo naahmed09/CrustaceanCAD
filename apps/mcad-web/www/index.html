@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RustCad</title>
+  <title>CrustaceanCAD</title>
   <style>
     html,body{margin:0;height:100%;overflow:hidden;background:#17191f}
     canvas{width:100vw;height:100vh;display:block;touch-action:none;outline:none}
@@ -18,7 +18,7 @@
     init().catch((e) => {
       const p = document.createElement("pre");
       p.id = "mcad-error";
-      p.textContent = "RustCad could not start: " + String(e);
+      p.textContent = "CrustaceanCAD could not start: " + String(e);
       document.body.appendChild(p);
     });
   </script>

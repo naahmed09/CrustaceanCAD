@@ -573,7 +573,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 ### P10.5 SAT read/write: **INCOMPLETE** (awaiting the SAT spec and reference files). Not started.
 
 - The SAT format is needed for this milestone, and the only public spec we have access to is the ODA material that the earlier fetch did not return. A search this session found only third-party implementations (a Rust crate's parser source) and unofficial notes of unknown provenance. Reading or porting another project's parser would not be clean-room under the project's rules, so none of it was read or used.
-- Options to unblock: (a) the coordinator or user supplies the SAT specification document (licence-checked before use); (b) build a RustCad-native text format for round trips in the meantime, and label it as not SAT; (c) move on to P10.6 and return to SAT later.
+- Options to unblock: (a) the coordinator or user supplies the SAT specification document (licence-checked before use); (b) build a CrustaceanCAD-native text format for round trips in the meantime, and label it as not SAT; (c) move on to P10.6 and return to SAT later.
 - Nothing was written for P10.5, and no SAT file has been compared with anything.
 
 **Needs the reference application, unvalidated:** SAT interop with a reference application or other ACIS readers cannot be checked without reference files or a reference reader.
@@ -641,7 +641,7 @@ Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with th
 
 ### P11.2 Customization: **partial**. Aliases only, in `mcad-cmd::customize`, with tests (`tests/customize.rs`):
 
-- Our own text format, with a `# RustCad customization v1` header and one `ALIAS name command` line per alias, written in alias order. It round-trips exactly, and a property test checks that over random customizations.
+- Our own text format, with a `# CrustaceanCAD customization v1` header and one `ALIAS name command` line per alias, written in alias order. It round-trips exactly, and a property test checks that over random customizations.
 - The editor: `add_alias` and `remove_alias`, and `resolve`, which is case-insensitive. An alias must be 1 to 16 characters, start with a letter, and use only letters, digits and `_`. It must point at a known command, and it may not be the name of a command, because that would hide the command.
 - Import of an alias list of `ALIAS, COMMAND` lines, with `;` comments and an optional `*` before the command. Each bad line is reported with its number and the rest are still read.
 - Tests: 11 tests. Sample files are written for this project. No user's alias files were available to test with.
@@ -672,7 +672,7 @@ Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with th
 ### P11.4 Sheet sets: **partial**. Sheet set model in `mcad-plot::sheetset`, with tests (`tests/sheetset.rs`, 16 tests):
 
 - A sheet set is an ordered list of sheets. Each sheet has a number, a title, a drawing file and a layout name. Add, remove, move, set title and lookup are supported. Sheet numbers are unique without regard to case, and a number cannot hold a character a file name cannot hold. A title cannot contain `|`. Blank drawings, layouts and numbers are refused.
-- Our own text format, with a `# RustCad sheet set v1` header and one `SHEET number | title | drawing | layout` line per sheet. It round-trips exactly. Comments and blank lines are skipped, and each bad line is reported with its line number.
+- Our own text format, with a `# CrustaceanCAD sheet set v1` header and one `SHEET number | title | drawing | layout` line per sheet. It round-trips exactly. Comments and blank lines are skipped, and each bad line is reported with its line number.
 - `missing_drawings` lists the drawings a set names that are not in the list given, each once, in order of first mention.
 - `publish_list` turns the set into a batch publish list through the P8.6 publish code. Each sheet is named `number - title` (or just the number when the title is blank), and it uses the page setup for its layout. A missing setup is refused. Duplicate output names get `-2`, `-3` and so on, as in `mcad-plot::publish`.
 - Tests: 16 tests, including a publish that writes named outputs with a fake renderer, and a publish where one sheet fails and the rest are still written.
