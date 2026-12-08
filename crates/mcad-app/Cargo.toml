@@ -15,6 +15,7 @@ mcad-cmd = { path = "../mcad-cmd" }
 mcad-db = { path = "../mcad-db" }
 mcad-dxf = { path = "../mcad-dxf" }
 mcad-geom = { path = "../mcad-geom" }
+mcad-render = { path = "../mcad-render" }
 mcad-plot = { path = "../mcad-plot" }
 mcad-ui = { path = "../mcad-ui" }
 

@@ -14,11 +14,13 @@ use winit::window::{Window, WindowId};
 pub mod acad;
 pub mod conflicts;
 pub mod dcl;
+pub mod drafting;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod host;
 pub mod icons;
 pub mod layers_ui;
 pub mod layout;
+pub mod nav;
 pub mod palette;
 pub mod panels;
 pub mod ribbon;

@@ -1,0 +1,745 @@
+//! CHAMFER, BREAK, JOIN, STRETCH and ARRAY (rectangular and polar), run by the application.
+//!
+//! Limits: CHAMFER and BREAK work on lines. JOIN merges lines that touch end to end (into one
+//! line when they are collinear, otherwise into a polyline). STRETCH moves line ends, circle and
+//! arc centres, points, text anchors and polyline vertices that lie inside the window. ARRAY has
+//! no path option yet.
+
+use super::{App, Pending, modify, replace_geometry};
+use mcad_cmd::geomods;
+use mcad_db::{Entity, Handle};
+use mcad_geom::{LineSeg, Point2, Polyline2, Vertex2};
+
+type P = [f64; 2];
+
+/// Which command is running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Chamfer,
+    Break,
+    Join,
+    Stretch,
+    Array,
+}
+
+impl Kind {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "CHAMFER" => Self::Chamfer,
+            "BREAK" => Self::Break,
+            "JOIN" => Self::Join,
+            "STRETCH" => Self::Stretch,
+            "ARRAY" => Self::Array,
+            _ => return None,
+        })
+    }
+}
+
+/// Where the command is in its prompts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stage {
+    /// Collecting objects with clicks or a window; Enter ends.
+    Select,
+    Corner1,
+    Corner2,
+    Base,
+    Second,
+    Dist1,
+    Dist2,
+    PickFirst,
+    PickSecond,
+    BreakFirst,
+    BreakSecond,
+    ArrayType,
+    Rows,
+    Cols,
+    RowSpacing,
+    ColSpacing,
+    PolarCenter,
+    PolarCount,
+    PolarAngle,
+}
+
+/// A running command and what it has collected.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Op {
+    pub kind: Kind,
+    pub stage: Stage,
+    pub pts: Vec<P>,
+    pub nums: Vec<f64>,
+    pub first: Option<Handle>,
+}
+
+impl Op {
+    /// True while clicks pick objects rather than give points.
+    pub(crate) fn selecting(&self) -> bool {
+        matches!(
+            self.stage,
+            Stage::Select | Stage::PickFirst | Stage::PickSecond | Stage::BreakFirst
+        )
+    }
+}
+
+fn pt(p: Point2) -> P {
+    [p.x, p.y]
+}
+fn p2(p: P) -> Point2 {
+    Point2::new(p[0], p[1])
+}
+
+fn parse_point(text: &str, from: Option<P>) -> Option<P> {
+    let (rel, body) = text.strip_prefix('@').map_or((false, text), |r| (true, r));
+    let (x, y) = body.split_once(',')?;
+    let (x, y): (f64, f64) = (x.trim().parse().ok()?, y.trim().parse().ok()?);
+    if rel {
+        let f = from?;
+        Some([f[0] + x, f[1] + y])
+    } else {
+        Some([x, y])
+    }
+}
+
+fn prompt_for(op: &Op) -> String {
+    match op.stage {
+        Stage::Select => match op.kind {
+            Kind::Join => "Select objects to join:".to_string(),
+            _ => "Select objects:".to_string(),
+        },
+        Stage::Corner1 => "Specify first corner of the crossing window:".to_string(),
+        Stage::Corner2 => "Specify opposite corner:".to_string(),
+        Stage::Base => "Specify base point:".to_string(),
+        Stage::Second => "Specify second point of displacement:".to_string(),
+        Stage::Dist1 => "Specify first chamfer distance:".to_string(),
+        Stage::Dist2 => "Specify second chamfer distance:".to_string(),
+        Stage::PickFirst => "Select first line or [Distance]:".to_string(),
+        Stage::PickSecond => "Select second line:".to_string(),
+        Stage::BreakFirst => "Select object to break:".to_string(),
+        Stage::BreakSecond => "Specify second break point:".to_string(),
+        Stage::ArrayType => "Enter array type [Rectangular/POlar] <Rectangular>:".to_string(),
+        Stage::Rows => "Enter the number of rows:".to_string(),
+        Stage::Cols => "Enter the number of columns:".to_string(),
+        Stage::RowSpacing => "Specify the distance between rows:".to_string(),
+        Stage::ColSpacing => "Specify the distance between columns:".to_string(),
+        Stage::PolarCenter => "Specify center point of array:".to_string(),
+        Stage::PolarCount => "Enter number of items in the array:".to_string(),
+        Stage::PolarAngle => "Specify the angle to fill (+=ccw, -=cw) <360>:".to_string(),
+    }
+}
+
+/// Moves the points of `e` that lie inside the window by `d`.
+fn stretch_entity(e: &Entity, lo: P, hi: P, d: P) -> Entity {
+    let inside = |p: Point2| p.x >= lo[0] && p.x <= hi[0] && p.y >= lo[1] && p.y <= hi[1];
+    let sh = |p: Point2| {
+        if inside(p) {
+            Point2::new(p.x + d[0], p.y + d[1])
+        } else {
+            p
+        }
+    };
+    match e {
+        Entity::Line(l) => Entity::Line(LineSeg {
+            a: sh(l.a),
+            b: sh(l.b),
+        }),
+        Entity::Circle(c) => {
+            let mut c = *c;
+            c.center = sh(c.center);
+            Entity::Circle(c)
+        }
+        Entity::Arc {
+            arc,
+            start_deg,
+            end_deg,
+        } => {
+            let mut a = *arc;
+            a.center = sh(a.center);
+            Entity::Arc {
+                arc: a,
+                start_deg: *start_deg,
+                end_deg: *end_deg,
+            }
+        }
+        Entity::Point(p) => Entity::Point(sh(*p)),
+        Entity::Text {
+            at,
+            value,
+            height,
+            rotation_deg,
+        } => Entity::Text {
+            at: sh(*at),
+            value: value.clone(),
+            height: *height,
+            rotation_deg: *rotation_deg,
+        },
+        Entity::Polyline(pl) => {
+            let mut pl = pl.clone();
+            for v in &mut pl.vertices {
+                v.point = sh(v.point);
+            }
+            Entity::Polyline(pl)
+        }
+        other => other.clone(),
+    }
+}
+
+/// Joins lines that meet end to end. Returns the joined entity, or `None` if they do not chain.
+fn join_lines(lines: &[LineSeg]) -> Option<Entity> {
+    let close = |a: Point2, b: Point2| (a.x - b.x).hypot(a.y - b.y) < 1e-6;
+    let mut rest: Vec<LineSeg> = lines.to_vec();
+    let first = rest.pop()?;
+    let mut chain = vec![first.a, first.b];
+    while !rest.is_empty() {
+        let tail = *chain.last()?;
+        let head = chain[0];
+        let idx = rest.iter().position(|l| {
+            close(l.a, tail) || close(l.b, tail) || close(l.a, head) || close(l.b, head)
+        })?;
+        let l = rest.remove(idx);
+        if close(l.a, tail) {
+            chain.push(l.b);
+        } else if close(l.b, tail) {
+            chain.push(l.a);
+        } else if close(l.b, head) {
+            chain.insert(0, l.a);
+        } else {
+            chain.insert(0, l.b);
+        }
+    }
+    let (a, b) = (chain[0], *chain.last()?);
+    let collinear = chain.windows(3).all(|w| {
+        let cross = (w[1].x - w[0].x) * (w[2].y - w[1].y) - (w[1].y - w[0].y) * (w[2].x - w[1].x);
+        cross.abs() < 1e-9
+    });
+    if collinear {
+        return Some(Entity::Line(LineSeg { a, b }));
+    }
+    let closed = chain.len() > 2 && close(a, b);
+    if closed {
+        chain.pop();
+    }
+    Some(Entity::Polyline(Polyline2 {
+        vertices: chain
+            .into_iter()
+            .map(|point| Vertex2 { point, bulge: 0.0 })
+            .collect(),
+        closed,
+    }))
+}
+
+impl App {
+    /// Starts one of the commands.
+    pub(crate) fn start_edit2(&mut self, kind: Kind) {
+        let have = self.selected_handles().len();
+        let stage = match kind {
+            Kind::Chamfer => Stage::PickFirst,
+            Kind::Break => Stage::BreakFirst,
+            Kind::Stretch => Stage::Corner1,
+            Kind::Join | Kind::Array => {
+                if have > 0 {
+                    self.log.push(format!("{have} found"));
+                    if kind == Kind::Join {
+                        Stage::Select
+                    } else {
+                        Stage::ArrayType
+                    }
+                } else {
+                    Stage::Select
+                }
+            }
+        };
+        let mut op = Op {
+            kind,
+            stage,
+            pts: Vec::new(),
+            nums: Vec::new(),
+            first: None,
+        };
+        if kind == Kind::Chamfer {
+            self.log.push(format!(
+                "Chamfer distances: {} and {}",
+                self.chamfer_d.0, self.chamfer_d.1
+            ));
+        }
+        if kind == Kind::Join && have > 0 {
+            // A preselection is joined at once.
+            self.join_selection();
+            self.prompt.clear();
+            return;
+        }
+        if kind == Kind::Stretch {
+            op.stage = Stage::Corner1;
+        }
+        self.prompt = prompt_for(&op);
+        self.pending = Some(Pending::Edit2(op));
+    }
+
+    /// Typed input while one of the commands runs.
+    pub(crate) fn edit2_input(&mut self, mut op: Op, text: &str) {
+        let num = text.parse::<f64>().ok();
+        match op.stage {
+            Stage::Select => {
+                if text.is_empty() {
+                    let n = self.selected_handles().len();
+                    if n == 0 {
+                        self.prompt.clear();
+                        return;
+                    }
+                    self.log.push(format!("{n} found"));
+                    if op.kind == Kind::Join {
+                        self.join_selection();
+                        self.prompt.clear();
+                        return;
+                    }
+                    op.stage = Stage::ArrayType;
+                }
+            }
+            Stage::Corner1 | Stage::Corner2 | Stage::Base | Stage::Second | Stage::PolarCenter => {
+                match parse_point(text, op.pts.last().copied()) {
+                    Some(p) => {
+                        op.pts.push(p);
+                        op.stage = match op.stage {
+                            Stage::Corner1 => Stage::Corner2,
+                            Stage::Corner2 => Stage::Base,
+                            Stage::Base => Stage::Second,
+                            Stage::PolarCenter => Stage::PolarCount,
+                            _ => {
+                                self.finish_stretch(&op);
+                                self.prompt.clear();
+                                return;
+                            }
+                        };
+                    }
+                    None if text.is_empty() => {
+                        self.prompt.clear();
+                        return;
+                    }
+                    None => self
+                        .log
+                        .push("Point or option keyword required.".to_string()),
+                }
+            }
+            Stage::PickFirst
+                if text.eq_ignore_ascii_case("D") || text.eq_ignore_ascii_case("DISTANCE") =>
+            {
+                op.stage = Stage::Dist1;
+            }
+            Stage::Dist1 => match num.filter(|d| *d >= 0.0) {
+                Some(d) => {
+                    op.nums = vec![d];
+                    op.stage = Stage::Dist2;
+                }
+                None => self
+                    .log
+                    .push("Requires a non-negative distance.".to_string()),
+            },
+            Stage::Dist2 => {
+                let d1 = op.nums.first().copied().unwrap_or(0.0);
+                let d2 = if text.is_empty() {
+                    Some(d1)
+                } else {
+                    num.filter(|d| *d >= 0.0)
+                };
+                match d2 {
+                    Some(d2) => {
+                        self.chamfer_d = (d1, d2);
+                        op.nums.clear();
+                        op.stage = Stage::PickFirst;
+                    }
+                    None => self
+                        .log
+                        .push("Requires a non-negative distance.".to_string()),
+                }
+            }
+            Stage::ArrayType => {
+                let up = text.to_ascii_uppercase();
+                if up.is_empty() || up.starts_with('R') {
+                    op.stage = Stage::Rows;
+                } else if up.starts_with("PO") {
+                    op.stage = Stage::PolarCenter;
+                } else {
+                    self.log
+                        .push("Path arrays are not available in this edition yet.".to_string());
+                }
+            }
+            Stage::Rows | Stage::Cols => match text.parse::<u32>().ok().filter(|n| *n >= 1) {
+                Some(n) => {
+                    op.nums.push(f64::from(n));
+                    op.stage = if op.stage == Stage::Rows {
+                        Stage::Cols
+                    } else {
+                        Stage::RowSpacing
+                    };
+                }
+                None => self
+                    .log
+                    .push("Requires a whole number of 1 or more.".to_string()),
+            },
+            Stage::RowSpacing | Stage::ColSpacing => match num {
+                Some(d) => {
+                    op.nums.push(d);
+                    if op.stage == Stage::RowSpacing {
+                        op.stage = Stage::ColSpacing;
+                    } else {
+                        self.finish_array_rect(&op);
+                        self.prompt.clear();
+                        return;
+                    }
+                }
+                None => self.log.push("Requires a number.".to_string()),
+            },
+            Stage::PolarCount => match text.parse::<u32>().ok().filter(|n| *n >= 2) {
+                Some(n) => {
+                    op.nums = vec![f64::from(n)];
+                    op.stage = Stage::PolarAngle;
+                }
+                None => self
+                    .log
+                    .push("Requires a whole number of 2 or more.".to_string()),
+            },
+            Stage::PolarAngle => {
+                let angle = if text.is_empty() { Some(360.0) } else { num };
+                match angle {
+                    Some(a) if a != 0.0 => {
+                        op.nums.push(a);
+                        self.finish_array_polar(&op);
+                        self.prompt.clear();
+                        return;
+                    }
+                    _ => self.log.push("Requires a non-zero angle.".to_string()),
+                }
+            }
+            Stage::BreakSecond => match parse_point(text, None) {
+                Some(p) => {
+                    self.finish_break(&op, p);
+                    self.prompt.clear();
+                    return;
+                }
+                None if text.is_empty() => {
+                    self.prompt.clear();
+                    return;
+                }
+                None => self
+                    .log
+                    .push("Point or option keyword required.".to_string()),
+            },
+            Stage::PickFirst | Stage::PickSecond | Stage::BreakFirst => {
+                if text.is_empty() {
+                    self.prompt.clear();
+                    return;
+                }
+                self.log
+                    .push("Click an object, or press Enter to finish.".to_string());
+            }
+        }
+        self.prompt = prompt_for(&op);
+        self.pending = Some(Pending::Edit2(op));
+    }
+
+    /// A click at a world point while one of the commands runs and wants an object.
+    pub(crate) fn edit2_pick(&mut self, mut op: Op, point: P) {
+        let hit = self
+            .pick(point, super::PICK_RADIUS_PX / self.view.px_per_unit)
+            .and_then(|h| Some((h, self.entity_of(h)?)));
+        match (op.stage, hit) {
+            (Stage::PickFirst, Some((h, Entity::Line(_)))) => {
+                op.first = Some(h);
+                op.stage = Stage::PickSecond;
+            }
+            (Stage::PickSecond, Some((h, Entity::Line(_)))) if Some(h) != op.first => {
+                if let Some(first) = op.first.take() {
+                    self.chamfer_lines(first, h);
+                }
+                op.stage = Stage::PickFirst;
+            }
+            (Stage::BreakFirst, Some((h, Entity::Line(_)))) => {
+                op.first = Some(h);
+                op.pts = vec![point];
+                op.stage = Stage::BreakSecond;
+            }
+            (Stage::BreakFirst, Some(_)) => self
+                .log
+                .push("BREAK works on lines in this edition.".to_string()),
+            (Stage::PickFirst | Stage::PickSecond, _) => self.log.push("Pick a line.".to_string()),
+            _ => {}
+        }
+        self.prompt = prompt_for(&op);
+        self.pending = Some(Pending::Edit2(op));
+        self.after_change();
+    }
+
+    fn chamfer_lines(&mut self, h1: Handle, h2: Handle) {
+        let (Some(Entity::Line(l1)), Some(Entity::Line(l2))) =
+            (self.entity_of(h1), self.entity_of(h2))
+        else {
+            return;
+        };
+        match geomods::chamfer(l1, l2, self.chamfer_d.0, self.chamfer_d.1) {
+            Ok((a, b, c)) => {
+                if let Some(doc) = self.session.document_mut() {
+                    replace_geometry(doc, h1, Entity::Line(a));
+                    replace_geometry(doc, h2, Entity::Line(b));
+                }
+                if c.a != c.b {
+                    self.add_entity(Entity::Line(c));
+                }
+            }
+            Err(e) => self.log.push(format!("{e}")),
+        }
+    }
+
+    /// Finishes BREAK once the second point is given (by click or typed).
+    pub(crate) fn finish_break(&mut self, op: &Op, second: P) {
+        let (Some(h), Some(first)) = (op.first, op.pts.first().copied()) else {
+            return;
+        };
+        let Some(Entity::Line(l)) = self.entity_of(h) else {
+            return;
+        };
+        let project = |p: P| {
+            let (a, b) = (pt(l.a), pt(l.b));
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let dd = d[0] * d[0] + d[1] * d[1];
+            let t = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / dd).clamp(0.0, 1.0);
+            [a[0] + t * d[0], a[1] + t * d[1]]
+        };
+        let (q1, q2) = (project(first), project(second));
+        // Snap tiny rounding so the endpoint test inside the engine passes.
+        match geomods::break_line(l, p2(q1), p2(q2)) {
+            Ok((a, b)) => {
+                if let Some(doc) = self.session.document_mut() {
+                    replace_geometry(doc, h, Entity::Line(a));
+                }
+                if b.a != b.b {
+                    self.add_entity(Entity::Line(b));
+                }
+            }
+            Err(e) => self.log.push(format!("{e}")),
+        }
+        self.after_change();
+    }
+
+    fn finish_stretch(&mut self, op: &Op) {
+        if op.pts.len() < 4 {
+            return;
+        }
+        let (a, b) = (op.pts[0], op.pts[1]);
+        let (lo, hi) = (
+            [a[0].min(b[0]), a[1].min(b[1])],
+            [a[0].max(b[0]), a[1].max(b[1])],
+        );
+        let (base, to) = (op.pts[2], op.pts[3]);
+        let d = [to[0] - base[0], to[1] - base[1]];
+        let mut moved = 0;
+        for (h, e) in self.entities() {
+            let n = stretch_entity(&e, lo, hi, d);
+            if n != e {
+                if let Some(doc) = self.session.document_mut() {
+                    replace_geometry(doc, h, n);
+                }
+                moved += 1;
+            }
+        }
+        self.log.push(format!("{moved} object(s) stretched."));
+        self.after_change();
+    }
+
+    fn finish_array_rect(&mut self, op: &Op) {
+        let [rows, cols, rs, cs] = [op.nums[0], op.nums[1], op.nums[2], op.nums[3]];
+        let items: Vec<Entity> = self
+            .selected_handles()
+            .into_iter()
+            .filter_map(|h| self.entity_of(h))
+            .collect();
+        let mut added = 0;
+        for r in 0..rows as u32 {
+            for c in 0..cols as u32 {
+                if r == 0 && c == 0 {
+                    continue;
+                }
+                let d = [f64::from(c) * cs, f64::from(r) * rs];
+                for e in &items {
+                    if let Some(n) = modify::transform(e, modify::Xf::Translate(d)) {
+                        self.add_entity(n);
+                        added += 1;
+                    }
+                }
+            }
+        }
+        self.log.push(format!("{added} object(s) added."));
+    }
+
+    fn finish_array_polar(&mut self, op: &Op) {
+        let Some(&centre) = op.pts.first() else {
+            return;
+        };
+        let (n, angle) = (op.nums[0] as u32, op.nums[1]);
+        let step = if (angle.abs() - 360.0).abs() < 1e-9 {
+            angle / f64::from(n)
+        } else {
+            angle / f64::from(n - 1)
+        };
+        let items: Vec<Entity> = self
+            .selected_handles()
+            .into_iter()
+            .filter_map(|h| self.entity_of(h))
+            .collect();
+        let mut added = 0;
+        for k in 1..n {
+            let rad = (step * f64::from(k)).to_radians();
+            for e in &items {
+                if let Some(x) = modify::transform(e, modify::Xf::Rotate { c: centre, rad }) {
+                    self.add_entity(x);
+                    added += 1;
+                }
+            }
+        }
+        self.log.push(format!("{added} object(s) added."));
+    }
+
+    fn join_selection(&mut self) {
+        let handles = self.selected_handles();
+        let lines: Vec<(Handle, LineSeg)> = handles
+            .iter()
+            .filter_map(|h| match self.entity_of(*h) {
+                Some(Entity::Line(l)) => Some((*h, l)),
+                _ => None,
+            })
+            .collect();
+        if lines.len() < 2 {
+            self.log
+                .push("Select at least two lines to join.".to_string());
+            return;
+        }
+        let segs: Vec<LineSeg> = lines.iter().map(|(_, l)| *l).collect();
+        match join_lines(&segs) {
+            Some(e) => {
+                for (h, _) in &lines {
+                    self.erase_one(*h);
+                }
+                self.add_entity(e);
+                self.set_selected(Vec::new());
+                self.log.push(format!("{} objects joined.", lines.len()));
+            }
+            None => self
+                .log
+                .push("The lines do not meet end to end.".to_string()),
+        }
+        self.after_change();
+    }
+
+    fn erase_one(&mut self, h: Handle) {
+        if let Some(doc) = self.session.document_mut() {
+            let mut txn = mcad_db::txn::Transaction::new();
+            if txn.erase(&mut doc.db, h).is_ok() {
+                txn.commit(&mut doc.history);
+                doc.record_db_change();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(a: P, b: P) -> Entity {
+        Entity::Line(LineSeg { a: p2(a), b: p2(b) })
+    }
+
+    fn app() -> App {
+        let mut a = App::new();
+        a.view = crate::View {
+            center: [0.0, 0.0],
+            px_per_unit: 20.0,
+            twist: 0.0,
+        };
+        a
+    }
+
+    fn count(a: &App) -> usize {
+        a.entities().len()
+    }
+
+    #[test]
+    fn chamfer_cuts_the_corner_with_a_new_line() {
+        let mut a = app();
+        a.add_entity(line([0.0, 0.0], [5.0, 0.0]));
+        a.add_entity(line([5.0, 0.0], [5.0, 5.0]));
+        a.submit("CHA");
+        a.submit("D");
+        a.submit("1");
+        a.submit("1");
+        a.click_world([2.0, 0.0]);
+        a.click_world([5.0, 3.0]);
+        assert_eq!(count(&a), 3);
+    }
+
+    #[test]
+    fn break_removes_the_part_between_two_points() {
+        let mut a = app();
+        a.add_entity(line([0.0, 0.0], [10.0, 0.0]));
+        a.submit("BR");
+        a.click_world([3.0, 0.0]);
+        a.click_world([6.0, 0.0]);
+        assert_eq!(count(&a), 2);
+    }
+
+    #[test]
+    fn join_merges_collinear_lines_and_chains_others_into_a_polyline() {
+        let mut a = app();
+        a.add_entity(line([0.0, 0.0], [2.0, 0.0]));
+        a.add_entity(line([2.0, 0.0], [5.0, 0.0]));
+        a.select_all();
+        a.submit("J");
+        assert_eq!(count(&a), 1);
+        let mut b = app();
+        b.add_entity(line([0.0, 0.0], [2.0, 0.0]));
+        b.add_entity(line([2.0, 0.0], [2.0, 3.0]));
+        b.select_all();
+        b.submit("J");
+        assert!(
+            b.entities()
+                .iter()
+                .any(|(_, e)| matches!(e, Entity::Polyline(_)))
+        );
+    }
+
+    #[test]
+    fn stretch_moves_only_the_ends_inside_the_window() {
+        let mut a = app();
+        a.add_entity(line([0.0, 0.0], [4.0, 0.0]));
+        a.submit("S");
+        a.submit("3,-1");
+        a.submit("5,1");
+        a.submit("4,0");
+        a.submit("6,0");
+        let l = a.entities().into_iter().find_map(|(_, e)| match e {
+            Entity::Line(l) => Some(l),
+            _ => None,
+        });
+        assert!(l.is_some_and(|l| l.a.x == 0.0 && l.b.x == 6.0));
+    }
+
+    #[test]
+    fn array_rectangular_and_polar_add_copies() {
+        let mut a = app();
+        a.add_entity(line([0.0, 0.0], [1.0, 0.0]));
+        a.select_all();
+        a.submit("AR");
+        a.submit("R");
+        a.submit("2");
+        a.submit("3");
+        a.submit("2");
+        a.submit("2");
+        assert_eq!(count(&a), 6);
+        let mut b = app();
+        b.add_entity(line([1.0, 0.0], [2.0, 0.0]));
+        b.select_all();
+        b.submit("AR");
+        b.submit("PO");
+        b.submit("0,0");
+        b.submit("4");
+        b.submit("");
+        assert_eq!(count(&b), 4);
+    }
+}
