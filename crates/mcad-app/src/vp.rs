@@ -548,7 +548,7 @@ impl App {
         }
         // The wheel, the Orbit tool and Shift with the middle button.
         let orbit_tool = self.shell.acad.orbit_mode;
-        let wheel_took = self.navigate(&response, rect, response.hover_pos(), orbit_tool, shift);
+        let wheel_took = self.navigate(response, rect, response.hover_pos(), orbit_tool, shift);
         let pan_tool = pan_tool || orbit_tool || wheel_took || self.shell.acad.wheel;
         if response.hovered()
             && ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Middle))
