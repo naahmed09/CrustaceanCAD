@@ -87,6 +87,22 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::expect_used)]
+    fn recognises_real_ac1032_sample() {
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/corpus/dwg/drawing-sample-ac1032.dwg"
+        ))
+        .expect("corpus sample present");
+        assert_eq!(
+            sniff(&bytes),
+            FileKind::Dwg {
+                version: "AC1032".into()
+            }
+        );
+    }
+
+    #[test]
     fn rejects_unknown_dwg_version() {
         assert_eq!(sniff(b"AC9999"), FileKind::Unknown);
     }
