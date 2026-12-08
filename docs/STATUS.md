@@ -1091,3 +1091,5 @@ Not done, and said so in the command line when used: most Modify and Annotate co
 
 ## PEDIT (2026-12-08)
 PEDIT works on polylines, and turns a line or arc into one when asked: Close or Open, Join (lines, arcs and open polylines that meet end to end; a loop closes), Reverse, Undo (this command's own steps; after a Join use UNDO), and Multiple selection. Not available yet: Width (polylines have no width in the model), Edit vertex, Fit, Spline, Decurve, Ltype gen.
+- SCALE (factor from the cursor distance over the selection's farthest point), STRETCH (window, then the stretched objects), FILLET and CHAMFER (the result over the second line) also preview.
+- ARRAY (spacing from the cursor, polar ring) and BREAK (the pieces left) preview too, so every command has one. Not done: dimension text content in the preview.

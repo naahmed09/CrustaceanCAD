@@ -248,6 +248,16 @@ impl App {
                 .and_then(|e| offset_entity(&e, op.value, cursor))
                 .into_iter()
                 .collect(),
+            (Kind::Fillet, Some((h1, c1))) => match self.pick_at(cursor) {
+                Some((h2, Entity::Line(_))) if h2 != h1 => self
+                    .fillet_result(h1, c1, h2, cursor, op.value)
+                    .map(|(a, b, arc)| [Some(a), Some(b), arc])
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .collect(),
+                _ => Vec::new(),
+            },
             _ => Vec::new(),
         }
     }
@@ -406,18 +416,26 @@ impl App {
         }
     }
 
-    fn fillet_lines(&mut self, h1: Handle, c1: P, h2: Handle, c2: P, r: f64) {
+    /// What FILLET would leave: the two trimmed lines and the arc, if the radius is not zero.
+    /// `None` for lines that are parallel or not both lines.
+    pub(crate) fn fillet_result(
+        &self,
+        h1: Handle,
+        c1: P,
+        h2: Handle,
+        c2: P,
+        r: f64,
+    ) -> Option<(Entity, Entity, Option<Entity>)> {
         let (Some(Entity::Line(l1)), Some(Entity::Line(l2))) =
             (self.entity_of(h1), self.entity_of(h2))
         else {
-            return;
+            return None;
         };
         let (a1, b1, a2, b2) = (pt(l1.a), pt(l1.b), pt(l2.a), pt(l2.b));
         let (d1, d2) = (sub(b1, a1), sub(b2, a2));
         let den = d1[0] * d2[1] - d1[1] * d2[0];
         if den.abs() < 1e-12 {
-            self.log.push("The lines are parallel.".to_string());
-            return;
+            return None;
         }
         let w = sub(a2, a1);
         let t = (w[0] * d2[1] - w[1] * d2[0]) / den;
@@ -443,6 +461,7 @@ impl App {
         let (f1, f2) = (far(a1, b1, u1), far(a2, b2, u2));
         let cos_t = dot(u1, u2).clamp(-1.0, 1.0);
         let theta = cos_t.acos();
+        let mut arc = None;
         let (n1, n2) = if r > 0.0 && theta > 1e-6 && (std::f64::consts::PI - theta) > 1e-6 {
             let dist = r / (theta / 2.0).tan();
             let tp1 = [corner[0] + u1[0] * dist, corner[1] + u1[1] * dist];
@@ -461,7 +480,7 @@ impl App {
                 (ang2, ang1)
             };
             let (s, e) = normalise_arc(s, e);
-            self.add_entity(Entity::Arc {
+            arc = Some(Entity::Arc {
                 arc: Arc2 {
                     center: p2(centre),
                     radius: r,
@@ -475,23 +494,26 @@ impl App {
         } else {
             (corner, corner)
         };
+        let line = |a: P, b: P| Entity::Line(LineSeg { a: p2(a), b: p2(b) });
+        Some((line(f1, n1), line(f2, n2), arc))
+    }
+
+    fn fillet_lines(&mut self, h1: Handle, c1: P, h2: Handle, c2: P, r: f64) {
+        let Some((n1, n2, arc)) = self.fillet_result(h1, c1, h2, c2, r) else {
+            if matches!(
+                (self.entity_of(h1), self.entity_of(h2)),
+                (Some(Entity::Line(_)), Some(Entity::Line(_)))
+            ) {
+                self.log.push("The lines are parallel.".to_string());
+            }
+            return;
+        };
+        if let Some(arc) = arc {
+            self.add_entity(arc);
+        }
         if let Some(doc) = self.session.document_mut() {
-            replace_geometry(
-                doc,
-                h1,
-                Entity::Line(LineSeg {
-                    a: p2(f1),
-                    b: p2(n1),
-                }),
-            );
-            replace_geometry(
-                doc,
-                h2,
-                Entity::Line(LineSeg {
-                    a: p2(f2),
-                    b: p2(n2),
-                }),
-            );
+            replace_geometry(doc, h1, n1);
+            replace_geometry(doc, h2, n2);
         }
     }
 
@@ -648,6 +670,21 @@ mod tests {
         assert!(matches!(up.as_slice(), [Entity::Line(l)] if l.a.y == 2.0));
         assert!(matches!(down.as_slice(), [Entity::Line(l)] if l.a.y == -2.0));
         assert_eq!(lines(&a).len(), 1, "a preview adds nothing");
+    }
+
+    #[test]
+    fn fillet_previews_the_rounded_corner_over_the_second_line() {
+        let mut a = app();
+        a.add_entity(line([0.0, 0.0], [5.0, 0.0]));
+        a.add_entity(line([5.0, 0.0], [5.0, 5.0]));
+        a.submit("F");
+        a.submit("R");
+        a.submit("1");
+        a.click_world([2.0, 0.0]);
+        let g = a.edit_preview([5.0, 3.0]);
+        assert!(g.iter().any(|e| matches!(e, Entity::Arc { .. })));
+        assert_eq!(g.len(), 3);
+        assert_eq!(lines(&a).len(), 2, "a preview changes nothing");
     }
 
     #[test]
