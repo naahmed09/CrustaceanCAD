@@ -1,4 +1,5 @@
-//! mcad-dwg: DWG reader and writer. Phase 0 provides only format sniffing.
+//! mcad-dwg: DWG reader (AC1024 and later: container, object map, model-space entities) and
+//! format sniffing. The writer is not built yet.
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -7,7 +8,16 @@
 )]
 
 pub mod bits;
+pub mod container;
+pub mod entities;
+pub mod error;
+pub mod lz77;
+pub mod objects;
 pub mod raw;
+pub mod read;
+
+pub use error::DwgError;
+pub use read::{DwgReport, read_dwg};
 
 /// Crate identifier, used by smoke tests and diagnostics.
 pub const CRATE_NAME: &str = "mcad-dwg";
