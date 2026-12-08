@@ -30,6 +30,7 @@ mod edit;
 pub mod file;
 mod modify;
 mod nav;
+mod paper;
 pub mod pick;
 mod track;
 mod vp;
@@ -101,6 +102,8 @@ pub struct App {
     track: track::TrackState,
     /// Earlier views for the Rewind wedge, and the wheel's drag in progress.
     nav: nav::NavState,
+    /// Layout tabs: sheets, viewports and paper/model space.
+    paper: paper::PaperState,
 }
 
 /// Commands the application runs itself, because the command session does not have them.
@@ -115,6 +118,7 @@ enum Pending {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     OpenName,
     ConfirmSave(file::Then),
+    Mview,
 }
 
 impl Default for App {
@@ -182,6 +186,7 @@ impl App {
             file: file::FileState::default(),
             track: track::TrackState::default(),
             nav: nav::NavState::default(),
+            paper: paper::PaperState::default(),
         }
     }
 
@@ -337,6 +342,7 @@ impl App {
                 Pending::SaveAs | Pending::OpenName | Pending::ConfirmSave(_) => {
                     self.file_input(p, text);
                 }
+                Pending::Mview => self.mview_input(&up),
                 Pending::Modify(op) => self.modify_input(op, text),
                 Pending::Edit(op) => self.edit_input(op, text),
                 Pending::Mode(name) => {
@@ -414,6 +420,9 @@ impl App {
                 self.pending = Some(Pending::Mode(name));
             }
             "DSETTINGS" => self.shell.acad.draft.open_on(0),
+            "MVIEW" => self.start_mview(),
+            "MSPACE" => self.mspace(),
+            "PSPACE" => self.pspace(),
             "MENUBAR" => self.shell.acad.menubar = !self.shell.acad.menubar,
             "COMMANDLINE" => self.shell.acad.show_cmdline = true,
             "TOOLPALETTES" => self.shell.acad.show_palettes = !self.shell.acad.show_palettes,
@@ -713,6 +722,10 @@ impl App {
 
     /// Erases the selected entities as one undo step each.
     pub fn delete_selection(&mut self) {
+        if self.shell.acad.layout > 0 && self.paper.active.is_none() {
+            self.delete_viewport();
+            return;
+        }
         let handles = self.selected_handles();
         self.selection = None;
         self.selected.clear();
@@ -957,6 +970,7 @@ impl mcad_ui::shell::ShellApp for App {
                 self.shell.acad.pan_mode = false;
                 self.shell.acad.orbit_mode = false;
                 self.shell.acad.wheel = false;
+                self.paper_escape();
             }
         }
         if ctx.input(|i| i.key_pressed(egui::Key::Delete))
