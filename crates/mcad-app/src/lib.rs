@@ -26,6 +26,7 @@ use mcad_ui::palette::{default_palettes, drop_tool};
 use mcad_ui::ribbon::drafting_ribbon;
 use mcad_ui::shell::{self, ConflictAction, ShellState};
 
+mod edit;
 mod modify;
 pub mod pick;
 mod vp;
@@ -86,6 +87,9 @@ pub struct App {
     /// The right button was clicked in the viewport while a command ran: it means Enter.
     right_click_enter: bool,
     styled: bool,
+    /// Radius FILLET uses.
+    fillet_radius: f64,
+    fillet_radius_pending: bool,
 }
 
 /// Commands the application runs itself, because the command session does not have them.
@@ -94,6 +98,7 @@ enum Pending {
     Zoom,
     Erase,
     Modify(modify::Op),
+    Edit(edit::Op),
     Mode(&'static str),
 }
 
@@ -157,6 +162,8 @@ impl App {
             shift_held: false,
             right_click_enter: false,
             styled: false,
+            fillet_radius: 0.0,
+            fillet_radius_pending: false,
         }
     }
 
@@ -308,6 +315,7 @@ impl App {
                     }
                 }
                 Pending::Modify(op) => self.modify_input(op, text),
+                Pending::Edit(op) => self.edit_input(op, text),
                 Pending::Mode(name) => {
                     self.prompt.clear();
                     let a = &mut self.shell.acad;
@@ -359,6 +367,12 @@ impl App {
                     self.start_modify(kind);
                 }
             }
+            "OFFSET" | "TRIM" | "EXTEND" | "FILLET" => {
+                if let Some(kind) = edit::Kind::from_name(&resolved) {
+                    self.start_edit(kind);
+                }
+            }
+            "EXPLODE" => self.explode_selection(),
             "AI_SELALL" => {
                 self.select_all();
                 let n = self.selected_handles().len();
@@ -467,6 +481,10 @@ impl App {
         } else if self.session.active_command().is_some() {
             self.submit(&format!("{x:.4},{y:.4}"));
             self.last_point = self.session.active_command().is_some().then_some(point);
+        } else if matches!(self.pending, Some(Pending::Edit(_))) {
+            if let Some(Pending::Edit(op)) = self.pending.take() {
+                self.edit_click(op, point);
+            }
         } else if matches!(&self.pending, Some(Pending::Modify(op)) if op.stage != modify::Stage::Select)
         {
             self.submit(&format!("{x:.4},{y:.4}"));

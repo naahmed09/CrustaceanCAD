@@ -468,14 +468,18 @@ impl App {
         }
 
         let selecting = match &self.pending {
-            None | Some(super::Pending::Erase) => true,
+            None | Some(super::Pending::Erase | super::Pending::Edit(_)) => true,
             Some(super::Pending::Modify(op)) => op.stage == super::modify::Stage::Select,
             _ => false,
         };
         let idle =
             self.session.active_command().is_none() && self.shell.armed.is_none() && selecting;
         // A primary drag from a grip moves it; from empty space it draws a selection window.
-        if response.drag_started_by(egui::PointerButton::Primary) && idle && !pan_tool {
+        if response.drag_started_by(egui::PointerButton::Primary)
+            && idle
+            && !pan_tool
+            && !matches!(self.pending, Some(Pending::Edit(_)))
+        {
             if let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
                 self.start_grip_drag(center, origin);
                 if self.grip_drag.is_none() {
@@ -937,8 +941,8 @@ mod tests {
         app.submit("L");
         assert_eq!(app.session.active_command(), Some("LINE"));
         app.submit("ESC");
-        app.submit("TR");
-        assert!(app.log.iter().any(|l| l.contains("TRIM is not available")));
+        app.submit("BR");
+        assert!(app.log.iter().any(|l| l.contains("BREAK is not available")));
         app.submit("NOSUCHTHING");
         assert!(app.log.iter().any(|l| l.contains("Unknown command")));
     }
