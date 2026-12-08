@@ -110,6 +110,9 @@ pub const ALIASES: &[(&str, &str)] = &[
     ("PS", "PSPACE"),
     ("OS", "OSNAP"),
     ("DS", "DSETTINGS"),
+    ("MV", "MVIEW"),
+    ("MS", "MSPACE"),
+    ("PS", "PSPACE"),
     ("SE", "DSETTINGS"),
     ("ID", "ID"),
     ("PU", "PURGE"),
@@ -459,6 +462,10 @@ pub struct AcadState {
     pub layer_names: Vec<String>,
     /// Hand tool active on the navigation bar.
     pub pan_mode: bool,
+    /// Orbit tool active on the navigation bar: dragging turns the view.
+    pub orbit_mode: bool,
+    /// The navigation wheel is open.
+    pub wheel: bool,
     /// Lines for the command line, from the chrome (for example, "not available in the browser").
     pub notes: Vec<String>,
     /// Cursor position in world units, for the status bar.
@@ -504,6 +511,8 @@ impl Default for AcadState {
             current_layer: "0".to_string(),
             layer_names: vec!["0".to_string()],
             pan_mode: false,
+            orbit_mode: false,
+            wheel: false,
             notes: Vec::new(),
             cursor: [0.0, 0.0],
             visual_style: 0,
@@ -2059,74 +2068,51 @@ pub fn nav_bar(ui: &mut Ui, rect: Rect, st: &mut ShellState) -> NavAction {
     for (n, (ic, tip)) in items.iter().enumerate() {
         let b = Rect::from_min_size(bar.min + vec2(2.0, 2.0 + n as f32 * 31.0), vec2(26.0, 28.0));
         let r = hit(ui, b, tip).on_hover_text(*tip);
-        let on = *ic == "pan" && st.acad.pan_mode;
+        let on = match *ic {
+            "pan" => st.acad.pan_mode,
+            "orbit" => st.acad.orbit_mode,
+            "wheel" => st.acad.wheel,
+            _ => false,
+        };
         hover_bg(&p, b, &r, on);
         icons::draw(&p, b.shrink(4.0), ic);
         if r.clicked() {
             match *ic {
-                "pan" => st.acad.pan_mode = !st.acad.pan_mode,
+                "pan" => {
+                    st.acad.pan_mode = !st.acad.pan_mode;
+                    st.acad.orbit_mode = false;
+                    st.acad.wheel = false;
+                }
+                "orbit" => {
+                    st.acad.orbit_mode = !st.acad.orbit_mode;
+                    st.acad.pan_mode = false;
+                    st.acad.wheel = false;
+                    if st.acad.orbit_mode {
+                        st.acad
+                            .notes
+                            .push("Drag sideways to turn the view. Press Esc to exit.".to_string());
+                    }
+                }
+                "wheel" => {
+                    st.acad.wheel = !st.acad.wheel;
+                    st.acad.pan_mode = false;
+                    st.acad.orbit_mode = false;
+                    if st.acad.wheel {
+                        st.acad.notes.push(
+                            "Navigation wheel: drag a wedge to zoom, pan or turn the view; click Rewind to go back. Press Esc to close.".to_string(),
+                        );
+                    }
+                }
                 "zoomext" => action = NavAction::ZoomExtents,
-                "wheel" | "orbit" => st.acad.notes.push(format!(
-                    "{tip} needs 3D, which this edition does not have yet."
-                )),
+                "viewcube" => st
+                    .acad
+                    .notes
+                    .push("ShowMotion needs 3D, which this edition does not have yet.".to_string()),
                 _ => {}
             }
         }
     }
     action
-}
-
-/// Draws the view cube (top view with compass) at the top right of `rect`.
-pub fn view_cube(ui: &mut Ui, rect: Rect) {
-    let p = ui.painter().clone();
-    let c = pos2(rect.max.x - 78.0, rect.min.y + 78.0);
-    let hov = ui
-        .input(|i| i.pointer.hover_pos())
-        .is_some_and(|h| h.distance(c) < 62.0);
-    let a = if hov { 235 } else { 150 };
-    let ring = Color32::from_rgba_unmultiplied(190, 200, 215, a);
-    p.circle_stroke(c, 56.0, Stroke::new(1.5_f32, ring));
-    for (label, off) in [
-        ("N", vec2(0.0, -48.0)),
-        ("E", vec2(48.0, 0.0)),
-        ("S", vec2(0.0, 48.0)),
-        ("W", vec2(-48.0, 0.0)),
-    ] {
-        p.text(
-            c + off,
-            Align2::CENTER_CENTER,
-            label,
-            FontId::proportional(12.0),
-            ring,
-        );
-    }
-    let face = Rect::from_center_size(c, vec2(44.0, 44.0));
-    p.rect_filled(
-        face,
-        3.0,
-        Color32::from_rgba_unmultiplied(210, 218, 230, if hov { 70 } else { 36 }),
-    );
-    p.rect_stroke(
-        face,
-        3.0,
-        Stroke::new(1.5_f32, ring),
-        egui::StrokeKind::Inside,
-    );
-    p.text(
-        c,
-        Align2::CENTER_CENTER,
-        "TOP",
-        FontId::proportional(12.0),
-        Color32::from_rgba_unmultiplied(230, 235, 245, a + 20),
-    );
-    p.text(
-        c + vec2(0.0, 74.0),
-        Align2::CENTER_CENTER,
-        "WCS",
-        FontId::proportional(11.0),
-        ring,
-    );
-    caret(&p, c + vec2(18.0, 74.0), ring);
 }
 
 /// Draws the Start tab content: a plain page with a way to start drawing.

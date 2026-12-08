@@ -29,6 +29,8 @@ use mcad_ui::shell::{self, ConflictAction, ShellState};
 mod edit;
 pub mod file;
 mod modify;
+mod nav;
+mod paper;
 pub mod pick;
 mod track;
 mod vp;
@@ -40,6 +42,8 @@ pub struct View {
     pub center: [f64; 2],
     /// Screen pixels per world unit.
     pub px_per_unit: f64,
+    /// Angle in degrees the drawing is turned counter-clockwise on screen. 0 is the plan view.
+    pub twist: f64,
 }
 
 impl Default for View {
@@ -47,6 +51,7 @@ impl Default for View {
         Self {
             center: [0.0, 0.0],
             px_per_unit: 20.0,
+            twist: 0.0,
         }
     }
 }
@@ -95,6 +100,10 @@ pub struct App {
     file: file::FileState,
     /// Object snap tracking and selection cycling state.
     track: track::TrackState,
+    /// Earlier views for the Rewind wedge, and the wheel's drag in progress.
+    nav: nav::NavState,
+    /// Layout tabs: sheets, viewports and paper/model space.
+    paper: paper::PaperState,
 }
 
 /// Commands the application runs itself, because the command session does not have them.
@@ -109,6 +118,7 @@ enum Pending {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     OpenName,
     ConfirmSave(file::Then),
+    Mview,
 }
 
 impl Default for App {
@@ -175,6 +185,8 @@ impl App {
             fillet_radius_pending: false,
             file: file::FileState::default(),
             track: track::TrackState::default(),
+            nav: nav::NavState::default(),
+            paper: paper::PaperState::default(),
         }
     }
 
@@ -209,6 +221,7 @@ impl App {
         self.view = View {
             center: [5.0, 4.0],
             px_per_unit: 40.0,
+            twist: 0.0,
         };
     }
 
@@ -329,6 +342,7 @@ impl App {
                 Pending::SaveAs | Pending::OpenName | Pending::ConfirmSave(_) => {
                     self.file_input(p, text);
                 }
+                Pending::Mview => self.mview_input(&up),
                 Pending::Modify(op) => self.modify_input(op, text),
                 Pending::Edit(op) => self.edit_input(op, text),
                 Pending::Mode(name) => {
@@ -406,6 +420,9 @@ impl App {
                 self.pending = Some(Pending::Mode(name));
             }
             "DSETTINGS" => self.shell.acad.draft.open_on(0),
+            "MVIEW" => self.start_mview(),
+            "MSPACE" => self.mspace(),
+            "PSPACE" => self.pspace(),
             "MENUBAR" => self.shell.acad.menubar = !self.shell.acad.menubar,
             "COMMANDLINE" => self.shell.acad.show_cmdline = true,
             "TOOLPALETTES" => self.shell.acad.show_palettes = !self.shell.acad.show_palettes,
@@ -653,16 +670,22 @@ fn replace_geometry(doc: &mut Document, h: Handle, geometry: Entity) {
 
 /// Converts a world point to a screen point for a viewport rectangle.
 fn to_screen(view: &View, center: egui::Pos2, p: [f64; 2]) -> egui::Pos2 {
+    let (sin, cos) = view.twist.to_radians().sin_cos();
+    let (dx, dy) = (p[0] - view.center[0], p[1] - view.center[1]);
+    let (rx, ry) = (dx * cos - dy * sin, dx * sin + dy * cos);
     egui::pos2(
-        center.x + ((p[0] - view.center[0]) * view.px_per_unit) as f32,
-        center.y - ((p[1] - view.center[1]) * view.px_per_unit) as f32,
+        center.x + (rx * view.px_per_unit) as f32,
+        center.y - (ry * view.px_per_unit) as f32,
     )
 }
 
 fn to_world(view: &View, center: egui::Pos2, s: egui::Pos2) -> [f64; 2] {
+    let (sin, cos) = view.twist.to_radians().sin_cos();
+    let rx = f64::from(s.x - center.x) / view.px_per_unit;
+    let ry = -f64::from(s.y - center.y) / view.px_per_unit;
     [
-        view.center[0] + f64::from(s.x - center.x) / view.px_per_unit,
-        view.center[1] - f64::from(s.y - center.y) / view.px_per_unit,
+        view.center[0] + rx * cos + ry * sin,
+        view.center[1] - rx * sin + ry * cos,
     ]
 }
 
@@ -699,6 +722,10 @@ impl App {
 
     /// Erases the selected entities as one undo step each.
     pub fn delete_selection(&mut self) {
+        if self.shell.acad.layout > 0 && self.paper.active.is_none() {
+            self.delete_viewport();
+            return;
+        }
         let handles = self.selected_handles();
         self.selection = None;
         self.selected.clear();
@@ -798,7 +825,7 @@ fn draw_entity(
             let mut shape = egui::epaint::TextShape::new(s, galley, stroke.color);
             // The text sits on its anchor and turns about it; screen y points down, so the angle
             // is negated.
-            shape.angle = -(*rotation_deg as f32).to_radians();
+            shape.angle = -((*rotation_deg + view.twist) as f32).to_radians();
             painter.add(egui::Shape::Text(shape));
         }
         Entity::Ray { .. } | Entity::Xline { .. } => {
@@ -941,6 +968,9 @@ impl mcad_ui::shell::ShellApp for App {
                 self.grip_drag = None;
                 self.window_start = None;
                 self.shell.acad.pan_mode = false;
+                self.shell.acad.orbit_mode = false;
+                self.shell.acad.wheel = false;
+                self.paper_escape();
             }
         }
         if ctx.input(|i| i.key_pressed(egui::Key::Delete))
