@@ -1084,3 +1084,7 @@ Not done, and said so in the command line when used: most Modify and Annotate co
 - HATCH picks internal points (closed polylines, circles, ellipses and chains of lines and arcs that close up; outlines inside are islands). `T` sets the pattern (SOLID, ANSI31, ANSI32, ANSI37, LINE, NET, NET3, DOTS), scale and angle. SOLID is drawn as touching lines because there is no fill primitive yet.
 - DXF: HATCH (polyline boundary paths) and MTEXT are written and read as entities. TABLE, MLEADER and DIMANGULAR are written as their plain LINE and TEXT.
 - Not done: boundary selection by object, gradients, hatch associativity, hatch with unknown pattern names (kept as unknown objects), the in-place text editor, table styles and editing, MLEADER styles and extra legs, DIMANGULAR from an arc or line pick. Moving or editing one drawn line of an annotation does not update its record (the DXF still has the original).
+
+## Live previews (2026-12-08)
+- A command in progress can show a ghost of what the next point would add (`Session::register_preview`, drawn by the viewport). Done for every draw command (CIRCLE, ARC, RECTANG, POLYGON, ELLIPSE, RAY/XLINE, and the path so far of PLINE and SPLINE), all dimension types and LEADER, TEXT (height, then rotation), MTEXT (box), MLEADER, TABLE (follows the cursor), HATCH (outline and pattern under the cursor), INSERT (block at the cursor, then scaled, then turned) and OFFSET (the copy on the cursor's side).
+- Not done: SCALE, STRETCH, FILLET and CHAMFER ghosts, Array, and the preview of dimension text content.

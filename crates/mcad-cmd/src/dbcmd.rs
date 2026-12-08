@@ -49,6 +49,10 @@ pub fn install(session: &mut Session) {
         flushed: 0,
     }));
     for name in DRAW_COMMANDS {
+        let ghost = Rc::clone(&shared);
+        session.register_preview(name, move |_, cursor| {
+            ghost.borrow().drafter.preview(cursor)
+        });
         let shared = Rc::clone(&shared);
         session.register_boxed(name, move |s, text| {
             let mut st = shared.borrow_mut();

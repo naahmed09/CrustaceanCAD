@@ -253,6 +253,44 @@ fn insert_cmd(state: &mut InsertState, s: &mut Session, text: &str, starting: bo
     }
 }
 
+/// The block as INSERT would place it with the cursor as the next answer: at the cursor while
+/// the insertion point is asked, scaled by the distance while the scale is asked, and turned
+/// toward the cursor while the rotation is asked.
+fn insert_ghost(state: &InsertState, s: &Session, cursor: Point2) -> Vec<mcad_db::Entity> {
+    let Some(doc) = s.document() else {
+        return Vec::new();
+    };
+    let (at, scale, rotation_deg) = match (state.stage, state.at) {
+        (Stage::Base | Stage::Select, _) => (cursor, 1.0, 0.0),
+        (Stage::Scale, Some(at)) => {
+            let d = (cursor.x - at.x).hypot(cursor.y - at.y);
+            (at, if d > 0.0 { d } else { 1.0 }, 0.0)
+        }
+        (Stage::Rotation, Some(at)) => (
+            at,
+            state.scale,
+            (cursor.y - at.y).atan2(cursor.x - at.x).to_degrees(),
+        ),
+        _ => return Vec::new(),
+    };
+    if state.name.is_empty() {
+        return Vec::new();
+    }
+    let spec = mcad_db::InsertSpec {
+        block: state.name.to_ascii_uppercase(),
+        at,
+        sx: scale,
+        sy: scale,
+        rotation_deg,
+        rows: 1,
+        cols: 1,
+        row_spacing: 0.0,
+        col_spacing: 0.0,
+        attribs: std::collections::BTreeMap::new(),
+    };
+    mcad_db::blocks::expand(doc.blocks.definitions(), &spec).unwrap_or_default()
+}
+
 /// Registers BLOCK and INSERT on `session`.
 pub fn install(session: &mut Session) {
     let block = Rc::new(RefCell::new(BlockState::default()));
@@ -262,6 +300,10 @@ pub fn install(session: &mut Session) {
         block_cmd(&mut block_state.borrow_mut(), s, text, starting)
     });
     let insert = Rc::new(RefCell::new(InsertState::default()));
+    let shown = Rc::clone(&insert);
+    session.register_preview("INSERT", move |s, cursor| {
+        insert_ghost(&shown.borrow(), s, cursor)
+    });
     let insert_state = Rc::clone(&insert);
     session.register_boxed("INSERT", move |s, text| {
         let starting = s.is_starting();

@@ -794,6 +794,12 @@ impl App {
                 }
             }
         }
+        if let Some(cur) = cursor {
+            let w = to_world(&view, center, cur);
+            for g in self.edit_preview(w) {
+                draw_entity(&painter, &view, center, &g, preview, false);
+            }
+        }
         if let (Some(Pending::Modify(op)), Some(cur)) = (&self.pending, cursor) {
             if let Some(b) = op.base {
                 let f = to_screen(&view, center, b);
@@ -806,34 +812,20 @@ impl App {
             }
         }
 
-        // Rubber band for the command in progress.
-        if let (Some(from), Some(cur)) = (self.last_point, cursor) {
-            let f = to_screen(&view, center, from);
-            match self.session.active_command().unwrap_or("") {
-                "LINE" | "PLINE" => {
-                    painter.add(Shape::dashed_line(
-                        &[f, cur],
-                        Stroke::new(1.0_f32, Color32::from_rgb(190, 215, 240)),
-                        5.0,
-                        4.0,
-                    ));
-                }
-                "CIRCLE" => {
-                    painter.circle_stroke(f, f.distance(cur), preview);
-                    painter.line_segment(
-                        [f, cur],
-                        Stroke::new(1.0_f32, Color32::from_rgb(190, 215, 240)),
-                    );
-                }
-                "RECTANG" => {
-                    painter.rect_stroke(
-                        Rect::from_two_pos(f, cur),
-                        0.0,
-                        preview,
-                        egui::StrokeKind::Middle,
-                    );
-                }
-                _ => {}
+        // Live preview of the command in progress: what the next point would add.
+        if let Some(cur) = cursor.filter(|_| self.session.active_command().is_some()) {
+            let w = to_world(&view, center, cur);
+            for g in self.session.preview(mcad_geom::Point2::new(w[0], w[1])) {
+                draw_entity(&painter, &view, center, &g, preview, false);
+            }
+            // The radius of a circle is also shown as a guide line.
+            if let (Some(from), "CIRCLE") =
+                (self.last_point, self.session.active_command().unwrap_or(""))
+            {
+                painter.line_segment(
+                    [to_screen(&view, center, from), cur],
+                    Stroke::new(1.0_f32, Color32::from_rgb(190, 215, 240)),
+                );
             }
         }
 

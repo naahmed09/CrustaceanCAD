@@ -15,10 +15,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use mcad_db::{AnnotShape, Annotation, DEFAULT_TEXT_HEIGHT};
-use mcad_geom::Point2;
+use mcad_db::{AnnotShape, Annotation, DEFAULT_TEXT_HEIGHT, Entity};
+use mcad_geom::{LineSeg, Point2};
 
-use crate::annotgeom::{boundary_at, store};
+use crate::annotgeom::{boundary_at, entities_for, store};
 use crate::dimcmd::dim_params_for;
 use crate::draw::parse_point;
 use crate::{Outcome, Session};
@@ -487,9 +487,157 @@ fn dimangular(s: &mut Session, input: &str) -> Outcome {
     )
 }
 
+fn line(a: Point2, b: Point2) -> Entity {
+    Entity::Line(LineSeg { a, b })
+}
+
+fn rect(a: Point2, b: Point2) -> Vec<Entity> {
+    let (c, d) = (Point2::new(a.x, b.y), Point2::new(b.x, a.y));
+    vec![line(a, c), line(c, b), line(b, d), line(d, a)]
+}
+
+fn drawn(shape: &AnnotShape, decimals: usize) -> Vec<Entity> {
+    entities_for(shape, decimals).unwrap_or_default()
+}
+
+fn scratch_point(s: &Session, i: usize) -> Option<Point2> {
+    parse_point(s.scratch_ref().get(i)?, None)
+}
+
+fn scratch_num(s: &Session, i: usize) -> Option<f64> {
+    s.scratch_ref().get(i)?.parse::<f64>().ok()
+}
+
+fn mtext_ghost(s: &Session, cursor: Point2) -> Vec<Entity> {
+    let Some(a) = scratch_point(s, 1) else {
+        return Vec::new();
+    };
+    // Before the second corner is given the box follows the cursor; after, it stays.
+    let b = s
+        .scratch_ref()
+        .iter()
+        .skip(2)
+        .find_map(|v| parse_point(v, None))
+        .unwrap_or(cursor);
+    rect(a, b)
+}
+
+fn table_ghost(s: &Session, cursor: Point2) -> Vec<Entity> {
+    let at = scratch_point(s, 1).unwrap_or(cursor);
+    let count =
+        |i: usize, default: f64| scratch_num(s, i).unwrap_or(default).clamp(1.0, 200.0) as usize;
+    let (cols, rows) = (count(2, 4.0), count(3, 3.0));
+    let cw = scratch_num(s, 4).unwrap_or(25.0);
+    let rh = scratch_num(s, 5).unwrap_or(8.0);
+    drawn(
+        &AnnotShape::Table {
+            at,
+            col_widths: vec![cw; cols],
+            row_heights: vec![rh; rows],
+            cells: Vec::new(),
+        },
+        4,
+    )
+}
+
+fn mleader_ghost(s: &Session, cursor: Point2) -> Vec<Entity> {
+    let Some(arrow) = scratch_point(s, 1) else {
+        return Vec::new();
+    };
+    let landing = scratch_point(s, 2).unwrap_or(cursor);
+    if landing == arrow {
+        return Vec::new();
+    }
+    drawn(
+        &AnnotShape::MLeader {
+            arrow,
+            landing,
+            text: String::new(),
+            height: DEFAULT_TEXT_HEIGHT,
+        },
+        4,
+    )
+}
+
+fn dimangular_ghost(s: &Session, cursor: Point2) -> Vec<Entity> {
+    let pts: Vec<Point2> = (1..=3).filter_map(|i| scratch_point(s, i)).collect();
+    let Some(&vertex) = pts.first() else {
+        return Vec::new();
+    };
+    let (height, decimals) = s.document().map_or((DEFAULT_TEXT_HEIGHT, 4), |d| {
+        let params = dim_params_for(&d.dim_styles(), &d.current_dim_style());
+        (params.text_height, params.decimals)
+    });
+    match pts.as_slice() {
+        [_] => vec![line(vertex, cursor)],
+        [_, first] => vec![line(vertex, *first), line(vertex, cursor)],
+        [_, first, second] => {
+            let shape = AnnotShape::AngularDim {
+                vertex,
+                first: *first,
+                second: *second,
+                arc_at: cursor,
+                height,
+            };
+            let mut out = drawn(&shape, decimals);
+            out.push(line(vertex, *first));
+            out.push(line(vertex, *second));
+            out
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn hatch_ghost(s: &Session, cursor: Point2, settings: &HatchSettings) -> Vec<Entity> {
+    if s.scratch_ref().first().map(String::as_str) != Some("pick") {
+        return Vec::new();
+    }
+    let Some(doc) = s.document() else {
+        return Vec::new();
+    };
+    // Outlines already picked, then the one the cursor is over.
+    let mut loops: Vec<Vec<Point2>> = s
+        .scratch_ref()
+        .iter()
+        .skip(1)
+        .map(|l| l.split(';').filter_map(|p| parse_point(p, None)).collect())
+        .collect();
+    if doc.db.objects().count() < 5000 {
+        if let Some(found) = boundary_at(&doc.db, cursor) {
+            loops.extend(found);
+        }
+    }
+    if loops.is_empty() {
+        return Vec::new();
+    }
+    let mut out = drawn(
+        &AnnotShape::Hatch {
+            loops: loops.clone(),
+            pattern: settings.pattern.clone(),
+            scale: settings.scale,
+            angle_deg: settings.angle_deg,
+        },
+        4,
+    );
+    for l in &loops {
+        for (i, a) in l.iter().enumerate() {
+            if let Some(b) = l.get((i + 1) % l.len()) {
+                out.push(line(*a, *b));
+            }
+        }
+    }
+    out
+}
+
 /// Registers HATCH, MTEXT, TABLE, MLEADER and DIMANGULAR.
 pub fn install(session: &mut Session) {
     let settings = Rc::new(RefCell::new(HatchSettings::default()));
+    let shown = Rc::clone(&settings);
+    session.register_preview("HATCH", move |s, c| hatch_ghost(s, c, &shown.borrow()));
+    session.register_preview("MTEXT", mtext_ghost);
+    session.register_preview("TABLE", table_ghost);
+    session.register_preview("MLEADER", mleader_ghost);
+    session.register_preview("DIMANGULAR", dimangular_ghost);
     session.register_boxed("HATCH", move |s, t| hatch(s, t, &settings));
     session.register("MTEXT", mtext);
     session.register("TABLE", table);
