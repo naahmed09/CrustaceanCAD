@@ -4,7 +4,7 @@
 use super::{App, GRIP_RADIUS_PX, PICK_RADIUS_PX, Pending, draw_entity, pick, to_screen, to_world};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, pos2, vec2};
 use mcad_db::{Entity, Handle, ObjectKind};
-use mcad_ui::acad::{self, NavAction};
+use mcad_ui::cad::{self, NavAction};
 
 /// Kinds of object snap, with the marker each one draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,7 +208,7 @@ impl App {
 
     /// The object snap under a screen position, if object snap is on and one is close.
     fn osnap_at(&self, center: Pos2, pos: Pos2) -> Option<([f64; 2], SnapKind)> {
-        if !self.shell.acad.osnap {
+        if !self.shell.cad.osnap {
             return None;
         }
         let mut best: Option<(f32, [f64; 2], SnapKind)> = None;
@@ -240,7 +240,7 @@ impl App {
             return (p, None);
         }
         let mut p = raw;
-        let a = &self.shell.acad;
+        let a = &self.shell.cad;
         if let Some(from) = self.last_point {
             let (dx, dy) = (p[0] - from[0], p[1] - from[1]);
             let ortho = a.ortho != shift;
@@ -314,7 +314,7 @@ impl App {
 
     /// Draws the acquired tracking points and the lines the cursor is following.
     fn draw_tracking(&self, painter: &egui::Painter, rect: Rect, center: Pos2, cursor: Pos2) {
-        if !(self.shell.acad.otrack && self.shell.acad.osnap) {
+        if !(self.shell.cad.otrack && self.shell.cad.osnap) {
             return;
         }
         let col = Color32::from_rgb(120, 230, 150);
@@ -343,7 +343,7 @@ impl App {
 
     /// Draws an isometric grid: lines along the two axes of the current plane.
     fn draw_iso_grid(&self, painter: &egui::Painter, rect: Rect, center: Pos2, step: f64) {
-        let axes = self.shell.acad.draft.iso_axes();
+        let axes = self.shell.cad.draft.iso_axes();
         let (u, v) = (axes[0].to_radians(), axes[1].to_radians());
         let (ud, vd) = ([u.cos(), u.sin()], [v.cos(), v.sin()]);
         let det = ud[0] * vd[1] - ud[1] * vd[0];
@@ -394,11 +394,11 @@ impl App {
 
     fn draw_grid(&self, painter: &egui::Painter, rect: Rect, center: Pos2) {
         let ppu = self.view.px_per_unit;
-        let mut step = self.shell.acad.draft.grid_spacing.max(1e-6);
+        let mut step = self.shell.cad.draft.grid_spacing.max(1e-6);
         while step * ppu < 9.0 {
             step *= 5.0;
         }
-        if self.shell.acad.iso {
+        if self.shell.cad.iso {
             self.draw_iso_grid(painter, rect, center, step);
             return;
         }
@@ -509,7 +509,7 @@ impl App {
         let (response, painter) =
             ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
         let rect = response.rect;
-        if self.shell.acad.layout > 0 {
+        if self.shell.cad.layout > 0 {
             return self.draw_layout(ui, &response, &painter, rect);
         }
         self.draw_model(ui, &response, painter, rect)
@@ -543,11 +543,11 @@ impl App {
             // Not over the navigation widgets on the right edge.
             inside(*p)
                 && !(emb.is_none()
-                    && self.shell.acad.show_navbar
+                    && self.shell.cad.show_navbar
                     && p.x > rect.max.x - 40.0
                     && (p.y - rect.center().y).abs() < 84.0)
         });
-        let pan_tool = self.shell.acad.pan_mode;
+        let pan_tool = self.shell.cad.pan_mode;
 
         // Wheel zoom about the cursor.
         if let Some(h) = response.hover_pos().filter(|p| inside(*p)) {
@@ -565,9 +565,9 @@ impl App {
             self.pan_by(center, response.drag_delta());
         }
         // The wheel, the Orbit tool and Shift with the middle button.
-        let orbit_tool = self.shell.acad.orbit_mode;
+        let orbit_tool = self.shell.cad.orbit_mode;
         let wheel_took = self.navigate(response, rect, response.hover_pos(), orbit_tool, shift);
-        let pan_tool = pan_tool || orbit_tool || wheel_took || self.shell.acad.wheel;
+        let pan_tool = pan_tool || orbit_tool || wheel_took || self.shell.cad.wheel;
         if response.hovered()
             && ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Middle))
         {
@@ -637,7 +637,7 @@ impl App {
             if self.session.active_command().is_some() || self.pending.is_some() {
                 self.right_click_enter = true;
             } else if let Some(p) = response.interact_pointer_pos() {
-                self.shell.acad.popup = Some("ctx".to_string());
+                self.shell.cad.popup = Some("ctx".to_string());
                 self.shell.popup_anchor = Some(p);
             }
         }
@@ -649,10 +649,10 @@ impl App {
             if emb.is_some() {
                 Color32::WHITE
             } else {
-                acad::VIEWPORT
+                cad::VIEWPORT
             },
         );
-        if self.shell.acad.grid && emb.is_none() {
+        if self.shell.cad.grid && emb.is_none() {
             self.draw_grid(&painter, rect, center);
         }
         let view = self.view;
@@ -677,7 +677,7 @@ impl App {
             }
         });
         // Object snap tracking: hold on a snap point to acquire it.
-        let a = &self.shell.acad;
+        let a = &self.shell.cad;
         if a.otrack && a.osnap && !idle {
             let now = ui.input(|i| i.time);
             let at = snap_kind.and(cursor).map(|c| to_world(&view, center, c));
@@ -801,7 +801,7 @@ impl App {
         }
 
         // Ghost of the objects as the running edit would leave them.
-        if let Some(xf) = self.modify_preview(self.shell.acad.cursor) {
+        if let Some(xf) = self.modify_preview(self.shell.cad.cursor) {
             let ghost = Stroke::new(1.2_f32, Color32::from_rgb(130, 200, 255));
             for h in &selected {
                 if let Some(e) = self.entity_of(*h) {
@@ -897,7 +897,7 @@ impl App {
             "X-ray",
         ];
         let style = style_names
-            .get(self.shell.acad.visual_style)
+            .get(self.shell.cad.visual_style)
             .copied()
             .unwrap_or("2D Wireframe");
         for (key, text) in [
@@ -927,17 +927,17 @@ impl App {
                 },
             );
             if resp.clicked() {
-                self.shell.acad.popup = Some(format!("vp:{key}"));
+                self.shell.cad.popup = Some(format!("vp:{key}"));
                 self.shell.popup_anchor = Some(pos2(r.min.x, r.max.y));
             }
             lx += w + 6.0;
         }
-        if self.shell.acad.show_viewcube && emb.is_none() {
+        if self.shell.cad.show_navcube && emb.is_none() {
             let action = mcad_ui::nav::view_cube(ui, rect, self.view.twist);
             self.apply_cube(action);
         }
-        if self.shell.acad.show_navbar && emb.is_none() {
-            match acad::nav_bar(ui, rect, &mut self.shell) {
+        if self.shell.cad.show_navbar && emb.is_none() {
+            match cad::nav_bar(ui, rect, &mut self.shell) {
                 NavAction::ZoomExtents => self.zoom_extents(),
                 NavAction::ZoomIn => {
                     self.view.px_per_unit = (self.view.px_per_unit * 1.5).min(5000.0)
@@ -952,12 +952,12 @@ impl App {
         // The wheel replaces the cross-hair while it is open.
         let wheel_pointer = response.hover_pos();
         self.draw_wheel(&painter, wheel_pointer);
-        let hover = hover.filter(|_| !self.shell.acad.wheel);
+        let hover = hover.filter(|_| !self.shell.cad.wheel);
         // Cross-hair cursor, pick box, snap marker and dynamic input prompt.
         if let Some(h) = hover {
             ui.ctx().set_cursor_icon(egui::CursorIcon::None);
             let c = cursor.unwrap_or(h);
-            self.shell.acad.cursor = to_world(&view, center, c);
+            self.shell.cad.cursor = to_world(&view, center, c);
             let arm = (rect.width().max(rect.height()) * 0.025).max(14.0);
             let cross = Stroke::new(
                 1.0_f32,
@@ -967,9 +967,9 @@ impl App {
                     Color32::from_rgb(245, 247, 250)
                 },
             );
-            if self.shell.acad.iso {
+            if self.shell.cad.iso {
                 // Isometric drafting: the cross-hair follows the axes of the current plane.
-                for deg in self.shell.acad.draft.iso_axes() {
+                for deg in self.shell.cad.draft.iso_axes() {
                     let r = deg.to_radians();
                     let d = vec2(r.cos() as f32, -(r.sin() as f32)) * arm;
                     painter.line_segment([c - d, c + d], cross);
@@ -1030,7 +1030,7 @@ impl App {
                 );
                 painter.galley(tr.min + vec2(5.0, 3.0), t, Color32::BLACK);
             }
-            if self.shell.acad.dynin && !self.prompt.is_empty() {
+            if self.shell.cad.dynin && !self.prompt.is_empty() {
                 let mut text = self.prompt.clone();
                 let world = to_world(&view, center, c);
                 if let Some(from) = self.last_point {
@@ -1313,12 +1313,12 @@ mod shots {
         app.submit("CLAYER");
         app.submit("Walls");
         app.shell
-            .acad
+            .cad
             .props
             .edits
             .push(mcad_ui::layers_ui::UiEdit::SetColor(1));
         app.shell
-            .acad
+            .cad
             .props
             .edits
             .push(mcad_ui::layers_ui::UiEdit::SetLinetype(
@@ -1332,12 +1332,12 @@ mod shots {
         app.submit("CLAYER");
         app.submit("Hidden");
         app.shell
-            .acad
+            .cad
             .props
             .edits
             .push(mcad_ui::layers_ui::UiEdit::SetColor(4));
         app.shell
-            .acad
+            .cad
             .props
             .edits
             .push(mcad_ui::layers_ui::UiEdit::SetLinetype(
@@ -1348,7 +1348,7 @@ mod shots {
         app.submit("0,6");
         app.submit("10,0");
         app.submit("");
-        app.shell.acad.lweight = true;
+        app.shell.cad.lweight = true;
         app.submit("LAYER");
         app.submit("PROPERTIES");
         let img = shot(&mut app, vec![vec![], vec![], vec![]]);
@@ -1419,8 +1419,8 @@ mod shots {
         let mut app = App::new();
         app.load_sample_drawing();
         app.shell.active_tab = 2;
-        app.shell.acad.menu_open = true;
-        app.shell.acad.menubar = true;
+        app.shell.cad.menu_open = true;
+        app.shell.cad.menubar = true;
         let img = shot(
             &mut app,
             vec![vec![], vec![], vec![], vec![], vec![], vec![]],
@@ -1431,7 +1431,7 @@ mod shots {
         // A layout tab.
         let mut app = App::new();
         app.load_sample_drawing();
-        app.shell.acad.layout = 1;
+        app.shell.cad.layout = 1;
         let img = shot(&mut app, vec![vec![], vec![]]);
         save("workspace-layout.png", &img)?;
         Ok(())
@@ -1444,7 +1444,7 @@ mod shots {
         let mut app = App::new();
         app.load_sample_drawing();
         app.view.twist = 30.0;
-        app.shell.acad.wheel = true;
+        app.shell.cad.wheel = true;
         let img = shot(
             &mut app,
             vec![vec![], vec![mv(700.0, 450.0)], vec![mv(702.0, 452.0)]],
@@ -1455,8 +1455,8 @@ mod shots {
         // Isometric drafting: the grid and cross-hair follow the plane while a line is drawn.
         let mut app = App::new();
         app.load_sample_drawing();
-        app.shell.acad.iso = true;
-        app.shell.acad.snap = true;
+        app.shell.cad.iso = true;
+        app.shell.cad.snap = true;
         app.submit("L");
         let _ = shot(&mut app, vec![vec![]]);
         app.click_world([0.0, 0.0]);
@@ -1474,7 +1474,7 @@ mod shots {
     fn layout_viewports_draw() -> Result<(), Box<dyn std::error::Error>> {
         let mut app = App::new();
         app.load_sample_drawing();
-        app.shell.acad.layout = 1;
+        app.shell.cad.layout = 1;
         let _ = shot(&mut app, vec![vec![], vec![]]);
         app.submit("MVIEW");
         app.submit("2");

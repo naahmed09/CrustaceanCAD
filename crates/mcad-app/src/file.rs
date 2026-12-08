@@ -1,6 +1,6 @@
-//! File commands: NEW, OPEN, QSAVE, SAVE, SAVEAS. Drawings are read and written as DXF or DWG. The file type follows the extension: `.dwg` is an AutoCAD 2018 drawing (not yet checked in AutoCAD), `.dxf` is DXF.
+//! File commands: NEW, OPEN, QSAVE, SAVE, SAVEAS. Drawings are read and written as DXF or DWG. The file type follows the extension: `.dwg` is a 2018-format drawing (not yet checked in a reference application), `.dxf` is DXF.
 //!
-//! The application owns the prompts, as AutoCAD does with FILEDIA set to 0: the file name is typed
+//! The application owns the prompts, as the reference application does with FILEDIA set to 0: the file name is typed
 //! on the command line. Moving bytes is the host's job. On native targets the application reads and
 //! writes the file itself. In the browser it asks the host, through [`FileRequest`], to show a file
 //! picker (OPEN) or to download the bytes (SAVE). Native dialogs need a dependency and a licence
@@ -220,9 +220,9 @@ impl App {
         } else {
             base
         };
-        let idx = self.shell.acad.active_doc;
+        let idx = self.shell.cad.active_doc;
         if idx > 0 {
-            if let Some(tab) = self.shell.acad.docs.get_mut(idx) {
+            if let Some(tab) = self.shell.cad.docs.get_mut(idx) {
                 *tab = title;
             }
         }
@@ -264,7 +264,7 @@ impl App {
         self.log.push(format!("Saved {}.", display_name(&name)));
         if is_dwg_name(&name) {
             self.log.push(
-                "Saved as an AutoCAD 2018 DWG. Not yet checked in AutoCAD; keep a DXF copy for important work."
+                "Saved as a 2018-format DWG. Not yet checked in a reference application; keep a DXF copy for important work."
                     .to_string(),
             );
         }
@@ -282,7 +282,7 @@ impl App {
             .clone()
             .unwrap_or_else(|| "Drawing1.dxf".to_string());
         self.prompt =
-            format!("Save drawing as <{default}> (type .dwg for AutoCAD 2018 DWG, .dxf for DXF):");
+            format!("Save drawing as <{default}> (type .dwg for 2018-format DWG, .dxf for DXF):");
         self.pending = Some(Pending::SaveAs);
     }
 
@@ -418,7 +418,7 @@ mod tests {
         other.submit(&path);
         assert_eq!(count(&other), before);
         assert!(!other.is_modified());
-        assert_eq!(other.shell.acad.docs[1], "room");
+        assert_eq!(other.shell.cad.docs[1], "room");
     }
 
     #[test]
@@ -474,7 +474,7 @@ mod tests {
         app.submit("0,0");
         app.submit("5,0");
         app.submit("");
-        assert!(app.shell.acad.docs[1].ends_with('*'));
+        assert!(app.shell.cad.docs[1].ends_with('*'));
     }
 
     #[test]

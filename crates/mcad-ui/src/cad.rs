@@ -167,7 +167,7 @@ const HOME: &[PanelSpec] = &[
         "Clipboard",
         "L|Paste|PASTECLIP|paste|v;S|Cut|CUTCLIP|cut;S|Copy Clip|COPYCLIP|copy",
     ),
-    ("View", "L|Base|BASE|viewcube|v"),
+    ("View", "L|Base|BASE|navcube|v"),
 ];
 
 const INSERT: &[PanelSpec] = &[
@@ -234,11 +234,11 @@ const PARAMETRIC: &[PanelSpec] = &[
 const VIEW: &[PanelSpec] = &[
     (
         "Viewport Tools",
-        "L|UCS Icon|UCSICON|polar;S|Cursor|CURSORSIZE|point;S|Grid|GRID|grid;S|Navigation Bar|NAVBAR|panels;S|View Cube|NAVVCUBE|viewcube",
+        "L|UCS Icon|UCSICON|polar;S|Cursor|CURSORSIZE|point;S|Grid|GRID|grid;S|Navigation Bar|NAVBAR|panels;S|Nav Cube|NAVVCUBE|navcube",
     ),
     (
         "Named Views",
-        "L|View Manager|VIEW|viewcube;S|Top|VIEW|viewcube;S|Bottom|VIEW|viewcube;S|Front|VIEW|viewcube",
+        "L|View Manager|VIEW|navcube;S|Top|VIEW|navcube;S|Bottom|VIEW|navcube;S|Front|VIEW|navcube",
     ),
     (
         "Model Viewports",
@@ -283,7 +283,7 @@ const OUTPUT: &[PanelSpec] = &[
         "L|Plot|PLOT|plot;S|Preview|PREVIEW|zoom;S|Batch Plot|PUBLISH|table;S|View Plot and Publish Details|PLOTDETAILS|list",
     ),
     (
-        "Export to DWF/PDF",
+        "Export to PDF",
         "L|Export|EXPORTPDF|pdf|v;S|Page Setup|PAGESETUP|gear",
     ),
     ("Export", "L|Export|EXPORT|saveas|v;S|DXF|DXFOUT|save"),
@@ -297,7 +297,7 @@ const ADDINS: &[PanelSpec] = &[(
 const COLLAB: &[PanelSpec] = &[
     (
         "Share",
-        "L|Share|SHARE|cloud;S|Share Design View|SHAREVIEW|viewcube",
+        "L|Share|SHARE|cloud;S|Share Design View|SHAREVIEW|navcube",
     ),
     (
         "Compare",
@@ -419,7 +419,7 @@ fn alternates(cmd: &str) -> &'static [(&'static str, &'static str)] {
 
 /// What the chrome remembers between frames.
 #[derive(Debug)]
-pub struct AcadState {
+pub struct CadState {
     /// The application menu is open.
     pub menu_open: bool,
     /// The classic menu bar is shown under the title bar.
@@ -477,7 +477,7 @@ pub struct AcadState {
     /// Name of the open drop-down, if any.
     pub popup: Option<String>,
     /// Whether the view cube is shown.
-    pub show_viewcube: bool,
+    pub show_navcube: bool,
     /// Whether the navigation bar is shown.
     pub show_navbar: bool,
     /// Whether the command line is shown.
@@ -490,7 +490,7 @@ pub struct AcadState {
     pub props: crate::layers_ui::PropsUi,
 }
 
-impl Default for AcadState {
+impl Default for CadState {
     fn default() -> Self {
         Self {
             menu_open: false,
@@ -521,7 +521,7 @@ impl Default for AcadState {
             cursor: [0.0, 0.0],
             visual_style: 0,
             popup: None,
-            show_viewcube: true,
+            show_navcube: true,
             show_navbar: true,
             show_cmdline: true,
             anno_scale: "1:1".to_string(),
@@ -531,7 +531,7 @@ impl Default for AcadState {
     }
 }
 
-impl AcadState {
+impl CadState {
     /// Toggles the setting behind a function key, if the key is one. Returns the line the command
     /// line should show, as `<Grid off>`.
     pub fn function_key(&mut self, key: egui::Key) -> Option<String> {
@@ -647,21 +647,21 @@ fn parse(item: &str) -> Spec<'_> {
 pub fn top(ctx: &Context, st: &mut ShellState, title: &str) {
     st.button_rects.clear();
     title_bar(ctx, st, title);
-    if st.acad.menubar {
+    if st.cad.menubar {
         menu_bar(ctx, st);
     }
     ribbon_tabs(ctx, st);
-    if !st.acad.ribbon_min {
+    if !st.cad.ribbon_min {
         ribbon_body(ctx, st);
     }
     doc_tabs(ctx, st);
     app_menu(ctx, st);
     popups(ctx, st);
-    crate::drafting::settings_window(ctx, &mut st.acad);
+    crate::drafting::settings_window(ctx, &mut st.cad);
 }
 
 fn title_bar(ctx: &Context, st: &mut ShellState, title: &str) {
-    egui::TopBottomPanel::top("acad_title")
+    egui::TopBottomPanel::top("cad_title")
         .exact_height(TITLE_H)
         .frame(Frame::new().fill(BAR))
         .show(ctx, |ui| {
@@ -687,7 +687,7 @@ fn title_bar(ctx: &Context, st: &mut ShellState, title: &str) {
                 Color32::WHITE,
             );
             if r.clicked() {
-                st.acad.menu_open = !st.acad.menu_open;
+                st.cad.menu_open = !st.cad.menu_open;
             }
             // Quick access toolbar.
             let mut x = app.max.x + 8.0;
@@ -715,15 +715,15 @@ fn title_bar(ctx: &Context, st: &mut ShellState, title: &str) {
             hover_bg(&p, cb, &r, false);
             caret(&p, cb.center(), TEXT);
             if r.clicked() {
-                st.acad.popup = Some("qat".to_string());
+                st.cad.popup = Some("qat".to_string());
             }
             st.popup_anchor = Some(pos2(cb.min.x, cb.max.y));
             // Title in the centre.
             let full_title = format!(
                 "{title}  [{}]",
-                st.acad
+                st.cad
                     .docs
-                    .get(st.acad.active_doc)
+                    .get(st.cad.active_doc)
                     .map_or("Drawing1", String::as_str)
             );
             p.text(
@@ -917,7 +917,7 @@ fn classic_menus() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
 }
 
 fn menu_bar(ctx: &Context, st: &mut ShellState) {
-    egui::TopBottomPanel::top("acad_menubar")
+    egui::TopBottomPanel::top("cad_menubar")
         .exact_height(22.0)
         .frame(Frame::new().fill(BAR).inner_margin(Margin::symmetric(4, 0)))
         .show(ctx, |ui| {
@@ -939,7 +939,7 @@ fn menu_bar(ctx: &Context, st: &mut ShellState) {
 }
 
 fn ribbon_tabs(ctx: &Context, st: &mut ShellState) {
-    egui::TopBottomPanel::top("acad_tabs")
+    egui::TopBottomPanel::top("cad_tabs")
         .exact_height(TAB_H)
         .frame(Frame::new().fill(BAR))
         .show(ctx, |ui| {
@@ -965,10 +965,10 @@ fn ribbon_tabs(ctx: &Context, st: &mut ShellState) {
                 );
                 if resp.clicked() {
                     if active {
-                        st.acad.ribbon_min = !st.acad.ribbon_min;
+                        st.cad.ribbon_min = !st.cad.ribbon_min;
                     } else {
                         st.active_tab = i;
-                        st.acad.ribbon_min = false;
+                        st.cad.ribbon_min = false;
                     }
                 }
                 x += w + 1.0;
@@ -982,13 +982,13 @@ fn ribbon_tabs(ctx: &Context, st: &mut ShellState) {
             hover_bg(&p, m, &r, false);
             caret(&p, m.center(), TEXT);
             if r.clicked() {
-                st.acad.ribbon_min = !st.acad.ribbon_min;
+                st.cad.ribbon_min = !st.cad.ribbon_min;
             }
         });
 }
 
 fn ribbon_body(ctx: &Context, st: &mut ShellState) {
-    egui::TopBottomPanel::top("acad_ribbon")
+    egui::TopBottomPanel::top("cad_ribbon")
         .exact_height(RIB_H)
         .frame(Frame::new().fill(RIBBON).stroke(Stroke::new(1.0_f32, EDGE)))
         .show(ctx, |ui| {
@@ -1068,7 +1068,7 @@ fn collapsed_panel(
         Stroke::new(1.0_f32, LINE),
     );
     if r.clicked() {
-        st.acad.popup = Some(format!("panel:{tab}:{idx}"));
+        st.cad.popup = Some(format!("panel:{tab}:{idx}"));
         st.popup_anchor = Some(pos2(rect.min.x, rect.max.y));
     }
 }
@@ -1194,7 +1194,7 @@ fn large_button(ui: &mut Ui, st: &mut ShellState, at: Pos2, s: &Spec) -> f32 {
             .interact_pointer_pos()
             .is_some_and(|pos| pos.y > rect.min.y + 50.0);
         if s.drop && lower && !alternates(s.cmd).is_empty() {
-            st.acad.popup = Some(format!("alt:{}", s.cmd));
+            st.cad.popup = Some(format!("alt:{}", s.cmd));
             st.popup_anchor = Some(pos2(rect.min.x, rect.max.y));
         } else {
             st.commands.push(s.cmd.to_string());
@@ -1241,7 +1241,7 @@ fn small_button(ui: &mut Ui, st: &mut ShellState, at: Pos2, s: &Spec, icon_only:
             .interact_pointer_pos()
             .is_some_and(|pos| pos.x > rect.max.x - 14.0);
         if s.drop && right && !alternates(s.cmd).is_empty() {
-            st.acad.popup = Some(format!("alt:{}", s.cmd));
+            st.cad.popup = Some(format!("alt:{}", s.cmd));
             st.popup_anchor = Some(pos2(rect.min.x, rect.max.y));
         } else {
             st.commands.push(s.cmd.to_string());
@@ -1291,7 +1291,7 @@ fn layer_group(ui: &mut Ui, st: &mut ShellState, at: Pos2) -> f32 {
     let p = ui.painter().clone();
     let w = 176.0;
     let rect = Rect::from_min_size(at + vec2(0.0, 1.0), vec2(w, 22.0));
-    let name = st.acad.current_layer.clone();
+    let name = st.cad.current_layer.clone();
     let r = combo(
         ui,
         rect,
@@ -1301,7 +1301,7 @@ fn layer_group(ui: &mut Ui, st: &mut ShellState, at: Pos2) -> f32 {
     )
     .on_hover_text("Layer control");
     if r.clicked() {
-        st.acad.popup = Some("layers".to_string());
+        st.cad.popup = Some("layers".to_string());
         st.popup_anchor = Some(pos2(rect.min.x, rect.max.y));
     }
     let row = [
@@ -1342,10 +1342,10 @@ fn property_group(ui: &mut Ui, st: &mut ShellState, at: Pos2) -> f32 {
     .enumerate()
     {
         let rect = Rect::from_min_size(at + vec2(0.0, 1.0 + n as f32 * ROW_H), vec2(w, 22.0));
-        let label = st.acad.props.display(key);
+        let label = st.cad.props.display(key);
         let r = combo(ui, rect, key, &[ic], &label).on_hover_text(format!("{key} control"));
         if r.clicked() {
-            st.acad.popup = Some(format!("prop:{key}"));
+            st.cad.popup = Some(format!("prop:{key}"));
             st.popup_anchor = Some(pos2(rect.min.x, rect.max.y));
         }
     }
@@ -1353,14 +1353,14 @@ fn property_group(ui: &mut Ui, st: &mut ShellState, at: Pos2) -> f32 {
 }
 
 fn doc_tabs(ctx: &Context, st: &mut ShellState) {
-    egui::TopBottomPanel::top("acad_doctabs")
+    egui::TopBottomPanel::top("cad_doctabs")
         .exact_height(DOC_H)
         .frame(Frame::new().fill(BAR))
         .show(ctx, |ui| {
             let full = ui.max_rect();
             let p = ui.painter().clone();
             let mut x = full.min.x + 4.0;
-            let docs = st.acad.docs.clone();
+            let docs = st.cad.docs.clone();
             let mut close: Option<usize> = None;
             for (i, name) in docs.iter().enumerate() {
                 let label = if i == 0 {
@@ -1372,7 +1372,7 @@ fn doc_tabs(ctx: &Context, st: &mut ShellState) {
                 let w = tw + if i == 0 { 28.0 } else { 46.0 };
                 let r = Rect::from_min_size(pos2(x, full.min.y + 3.0), vec2(w, DOC_H - 3.0));
                 let resp = hit(ui, r, &format!("doc{i}"));
-                let active = i == st.acad.active_doc;
+                let active = i == st.cad.active_doc;
                 p.rect_filled(
                     r,
                     3.0,
@@ -1392,7 +1392,7 @@ fn doc_tabs(ctx: &Context, st: &mut ShellState) {
                     if active { Color32::WHITE } else { TEXT },
                 );
                 if resp.clicked() {
-                    st.acad.active_doc = i;
+                    st.cad.active_doc = i;
                 }
                 if i > 0 {
                     let cx = Rect::from_center_size(
@@ -1429,13 +1429,13 @@ fn doc_tabs(ctx: &Context, st: &mut ShellState) {
                 Stroke::new(1.5_f32, TEXT),
             );
             if r.clicked() {
-                st.acad.notes.push(
+                st.cad.notes.push(
                     "This edition holds one drawing at a time, so a new tab is not opened."
                         .to_string(),
                 );
             }
             if let Some(i) = close {
-                st.acad.notes.push(format!(
+                st.cad.notes.push(format!(
                     "Close {}: this edition keeps its one drawing open.",
                     docs[i]
                 ));
@@ -1446,7 +1446,7 @@ fn doc_tabs(ctx: &Context, st: &mut ShellState) {
 // ---- application menu and pop-ups -------------------------------------------------------------------
 
 fn app_menu(ctx: &Context, st: &mut ShellState) {
-    if !st.acad.menu_open {
+    if !st.cad.menu_open {
         return;
     }
     let entries: &[(&str, &str, &str)] = &[
@@ -1460,7 +1460,7 @@ fn app_menu(ctx: &Context, st: &mut ShellState) {
         ("gear", "Drawing Utilities", "DWGPROPS"),
         ("erase", "Close", "CLOSE"),
     ];
-    let area = egui::Area::new(egui::Id::new("acad_appmenu"))
+    let area = egui::Area::new(egui::Id::new("cad_appmenu"))
         .fixed_pos(pos2(4.0, TITLE_H))
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
@@ -1494,7 +1494,7 @@ fn app_menu(ctx: &Context, st: &mut ShellState) {
                                 );
                                 if r.clicked() {
                                     st.commands.push((*cmd).to_string());
-                                    st.acad.menu_open = false;
+                                    st.cad.menu_open = false;
                                 }
                             }
                         });
@@ -1513,11 +1513,11 @@ fn app_menu(ctx: &Context, st: &mut ShellState) {
                     ui.horizontal(|ui| {
                         if ui.button("Options").clicked() {
                             st.commands.push("OPTIONS".to_string());
-                            st.acad.menu_open = false;
+                            st.cad.menu_open = false;
                         }
                         if ui.button("Exit RustCad").clicked() {
                             st.commands.push("QUIT".to_string());
-                            st.acad.menu_open = false;
+                            st.cad.menu_open = false;
                         }
                     });
                 });
@@ -1527,22 +1527,22 @@ fn app_menu(ctx: &Context, st: &mut ShellState) {
             !area.response.rect.contains(pos) && pos.x > 34.0 || pos.y > TITLE_H + 340.0
         });
     if clicked_out {
-        st.acad.menu_open = false;
+        st.cad.menu_open = false;
     }
 }
 
 fn popups(ctx: &Context, st: &mut ShellState) {
-    let Some(kind) = st.acad.popup.clone() else {
+    let Some(kind) = st.cad.popup.clone() else {
         return;
     };
     let anchor = st.popup_anchor.unwrap_or(pos2(10.0, 60.0));
     let mut chosen: Option<String> = None;
     let mut note: Option<String> = None;
-    type StateEdit = Box<dyn FnOnce(&mut AcadState)>;
+    type StateEdit = Box<dyn FnOnce(&mut CadState)>;
     let mut action: Option<StateEdit> = None;
     // Status bar drop-downs open upward from their button.
     let from_status = kind.starts_with("st:");
-    let area = egui::Area::new(egui::Id::new("acad_popup"))
+    let area = egui::Area::new(egui::Id::new("cad_popup"))
         .fixed_pos(anchor)
         .pivot(if from_status {
             Align2::RIGHT_BOTTOM
@@ -1554,7 +1554,7 @@ fn popups(ctx: &Context, st: &mut ShellState) {
             Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(150.0);
                 if let Some(rest) = kind.strip_prefix("st:") {
-                    if crate::drafting::status_popup(ui, rest, &mut st.acad) {
+                    if crate::drafting::status_popup(ui, rest, &mut st.cad) {
                         chosen = Some(String::new());
                     }
                 } else if let Some(cmd) = kind.strip_prefix("alt:") {
@@ -1564,11 +1564,8 @@ fn popups(ctx: &Context, st: &mut ShellState) {
                         }
                     }
                 } else if kind == "layers" {
-                    for n in &st.acad.layer_names {
-                        if ui
-                            .selectable_label(*n == st.acad.current_layer, n)
-                            .clicked()
-                        {
+                    for n in &st.cad.layer_names {
+                        if ui.selectable_label(*n == st.cad.current_layer, n).clicked() {
                             chosen = Some(format!("CLAYER {n}"));
                         }
                     }
@@ -1577,15 +1574,15 @@ fn popups(ctx: &Context, st: &mut ShellState) {
                         chosen = Some("LAYER".to_string());
                     }
                 } else if let Some(k) = kind.strip_prefix("prop:") {
-                    let sel = st.acad.props.sel.clone();
-                    let cur = st.acad.props.current.clone();
+                    let sel = st.cad.props.sel.clone();
+                    let cur = st.cad.props.current.clone();
                     let mut edit: Option<crate::layers_ui::UiEdit> = None;
                     match k {
                         "Color" => {
                             let now = sel.as_ref().map_or(Some(cur.color), |s| s.color);
                             match crate::layers_ui::color_menu(ui, now, true) {
                                 Some(-1) => {
-                                    action = Some(Box::new(|a: &mut AcadState| {
+                                    action = Some(Box::new(|a: &mut CadState| {
                                         a.props.color_dialog =
                                             Some(crate::layers_ui::ColorTarget::Object);
                                     }));
@@ -1612,7 +1609,7 @@ fn popups(ctx: &Context, st: &mut ShellState) {
                         }
                     }
                     if let Some(e) = edit {
-                        action = Some(Box::new(move |a: &mut AcadState| a.props.edits.push(e)));
+                        action = Some(Box::new(move |a: &mut CadState| a.props.edits.push(e)));
                     }
                 } else if let Some(rest) = kind.strip_prefix("panel:") {
                     let mut it = rest.split(':');
@@ -1654,11 +1651,11 @@ fn popups(ctx: &Context, st: &mut ShellState) {
                         }
                     }
                 } else if kind == "qat" {
-                    let mut mb = st.acad.menubar;
+                    let mut mb = st.cad.menubar;
                     if ui.checkbox(&mut mb, "Show Menu Bar").clicked() {
                         action = Some(Box::new(move |a| a.menubar = mb));
                     }
-                    let mut cl = st.acad.show_cmdline;
+                    let mut cl = st.cad.show_cmdline;
                     if ui.checkbox(&mut cl, "Command Line").clicked() {
                         action = Some(Box::new(move |a| a.show_cmdline = cl));
                     }
@@ -1690,7 +1687,7 @@ fn popups(ctx: &Context, st: &mut ShellState) {
                         _ => &[
                             "Maximize Viewport",
                             "Viewport Configuration List",
-                            "Show ViewCube",
+                            "Show NavCube",
                             "Show Navigation Bar",
                         ],
                     };
@@ -1698,8 +1695,8 @@ fn popups(ctx: &Context, st: &mut ShellState) {
                         if ui.selectable_label(false, *it).clicked() {
                             if rest == "style" {
                                 action = Some(Box::new(move |a| a.visual_style = i));
-                            } else if *it == "Show ViewCube" {
-                                action = Some(Box::new(|a| a.show_viewcube = !a.show_viewcube));
+                            } else if *it == "Show NavCube" {
+                                action = Some(Box::new(|a| a.show_navcube = !a.show_navcube));
                             } else if *it == "Show Navigation Bar" {
                                 action = Some(Box::new(|a| a.show_navbar = !a.show_navbar));
                             } else if rest == "view" && i != 0 {
@@ -1714,25 +1711,25 @@ fn popups(ctx: &Context, st: &mut ShellState) {
             });
         });
     if let Some(a) = action {
-        a(&mut st.acad);
-        st.acad.popup = None;
+        a(&mut st.cad);
+        st.cad.popup = None;
     }
     if let Some(n) = note {
-        st.acad.notes.push(n);
-        st.acad.popup = None;
+        st.cad.notes.push(n);
+        st.cad.popup = None;
     }
     if let Some(c) = chosen {
         if !c.is_empty() {
             st.commands.push(c);
         }
-        st.acad.popup = None;
+        st.cad.popup = None;
     }
     let outside = ctx.input(|i| i.pointer.any_pressed())
         && ctx
             .input(|i| i.pointer.interact_pos())
             .is_some_and(|pos| !area.response.rect.contains(pos));
-    if outside && st.acad.popup.as_deref() == Some(kind.as_str()) {
-        st.acad.popup = None;
+    if outside && st.cad.popup.as_deref() == Some(kind.as_str()) {
+        st.cad.popup = None;
     }
 }
 
@@ -1741,7 +1738,7 @@ fn popups(ctx: &Context, st: &mut ShellState) {
 /// Id of the command line's text box, so the application can move focus to it when the user types.
 #[must_use]
 pub fn command_input_id() -> egui::Id {
-    egui::Id::new("acad_command_input")
+    egui::Id::new("cad_command_input")
 }
 
 /// Draws the docked command line. Returns the line the user entered, if any.
@@ -1753,10 +1750,10 @@ pub fn command_line(
     prompt: &str,
 ) -> Option<String> {
     let mut entered = None;
-    if !st.acad.show_cmdline {
+    if !st.cad.show_cmdline {
         return None;
     }
-    egui::TopBottomPanel::bottom("acad_cmdline")
+    egui::TopBottomPanel::bottom("cad_cmdline")
         .exact_height(92.0)
         .frame(
             Frame::new()
@@ -1782,7 +1779,7 @@ pub fn command_line(
                 hover_bg(&p, b, &r, false);
                 icons::draw(&p, b.shrink(3.0), ic);
                 if r.clicked() && n == 0 {
-                    st.acad.show_cmdline = false;
+                    st.cad.show_cmdline = false;
                 }
             }
             let body = Rect::from_min_max(full.min + vec2(32.0, 0.0), full.max);
@@ -1844,9 +1841,9 @@ pub fn command_line(
 }
 
 /// Draws the status bar with layout tabs, coordinates and the drafting toggles. Returns nothing:
-/// toggles change `st.acad` directly and commands are queued in `st.commands`.
+/// toggles change `st.cad` directly and commands are queued in `st.commands`.
 pub fn status_bar(ctx: &Context, st: &mut ShellState) {
-    egui::TopBottomPanel::bottom("acad_status")
+    egui::TopBottomPanel::bottom("cad_status")
         .exact_height(STATUS_H)
         .frame(Frame::new().fill(BAR).stroke(Stroke::new(1.0_f32, EDGE)))
         .show(ctx, |ui| {
@@ -1855,12 +1852,12 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
             let mut x = full.min.x + 6.0;
             // Model / layout tabs.
             let mut tabs: Vec<String> = vec!["Model".to_string()];
-            tabs.extend(st.acad.layouts.iter().cloned());
+            tabs.extend(st.cad.layouts.iter().cloned());
             for (i, name) in tabs.iter().enumerate() {
                 let w = text_w(ui, name, 12.5) + 18.0;
                 let r = Rect::from_min_size(pos2(x, full.min.y + 2.0), vec2(w, STATUS_H - 3.0));
                 let resp = hit(ui, r, &format!("lay{i}"));
-                let active = i == st.acad.layout;
+                let active = i == st.cad.layout;
                 if active {
                     p.rect_filled(r, 2.0, VIEWPORT);
                     p.line_segment([r.left_top(), r.right_top()], Stroke::new(2.0_f32, ACCENT));
@@ -1875,7 +1872,7 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
                     if active { Color32::WHITE } else { TEXT },
                 );
                 if resp.clicked() {
-                    st.acad.layout = i;
+                    st.cad.layout = i;
                 }
                 x += w + 1.0;
             }
@@ -1890,20 +1887,20 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
                 TEXT,
             );
             if r.clicked() {
-                let n = st.acad.layouts.len() + 1;
-                st.acad.layouts.push(format!("Layout{n}"));
+                let n = st.cad.layouts.len() + 1;
+                st.cad.layouts.push(format!("Layout{n}"));
             }
             x = plus.max.x + 14.0;
             // Coordinates.
-            let c = st.acad.cursor;
+            let c = st.cad.cursor;
             p.text(
                 pos2(x, full.center().y),
                 Align2::LEFT_CENTER,
                 format!(
                     "{}, {}, {}",
-                    st.acad.draft.units.format(c[0]),
-                    st.acad.draft.units.format(c[1]),
-                    st.acad.draft.units.format(0.0)
+                    st.cad.draft.units.format(c[0]),
+                    st.cad.draft.units.format(c[1]),
+                    st.cad.draft.units.format(0.0)
                 ),
                 FontId::monospace(12.0),
                 TEXT_DIM,
@@ -1915,10 +1912,10 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
             for (key, ic) in [("custom", "menu"), ("units", "units"), ("ws", "gear")] {
                 let tip = match key {
                     "custom" => "Customization".to_string(),
-                    "units" => format!("Units: {}", st.acad.draft.units.name()),
+                    "units" => format!("Units: {}", st.cad.draft.units.name()),
                     _ => format!(
                         "Workspace: {}",
-                        crate::drafting::WORKSPACES[st.acad.draft.workspace]
+                        crate::drafting::WORKSPACES[st.cad.draft.workspace]
                     ),
                 };
                 let b = Rect::from_min_size(pos2(rx - 24.0, full.min.y + 2.0), vec2(24.0, 22.0));
@@ -1926,12 +1923,12 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
                 hover_bg(&p, b, &r, false);
                 icons::draw(&p, b.shrink(4.0), ic);
                 if r.clicked() {
-                    st.acad.popup = Some(format!("st:{key}"));
+                    st.cad.popup = Some(format!("st:{key}"));
                     st.popup_anchor = Some(pos2(b.max.x, b.min.y));
                 }
                 rx -= 26.0;
             }
-            let scale = st.acad.anno_scale.clone();
+            let scale = st.cad.anno_scale.clone();
             let sw = text_w(ui, &scale, 12.0) + 14.0;
             let b = Rect::from_min_size(pos2(rx - sw, full.min.y + 2.0), vec2(sw, 22.0));
             let r = hit(ui, b, "scale").on_hover_text("Annotation Scale");
@@ -1944,7 +1941,7 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
                 TEXT,
             );
             if r.clicked() {
-                st.acad.popup = Some("st:scale".to_string());
+                st.cad.popup = Some("st:scale".to_string());
                 st.popup_anchor = Some(pos2(b.max.x, b.min.y));
             }
             rx -= sw + 8.0;
@@ -1960,32 +1957,32 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
                 ("dynin", "dynin", "Dynamic Input (F12)"),
                 ("snap", "snap", "Snap Mode (F9)"),
                 ("grid", "grid", "Grid Display (F7)"),
-                ("model", "viewcube", "Model or Paper space"),
+                ("model", "navcube", "Model or Paper space"),
             ];
             for (key, ic, tip) in toggles {
-                if !st.acad.draft.shows(key) {
+                if !st.cad.draft.shows(key) {
                     continue;
                 }
                 let b = Rect::from_min_size(pos2(rx - 26.0, full.min.y + 1.0), vec2(26.0, 24.0));
                 let r = hit(ui, b, key).on_hover_text(tip);
                 let on = match key {
-                    "selcycle" => st.acad.selcycle,
-                    "transp" => st.acad.transp,
-                    "lweight" => st.acad.lweight,
-                    "osnap" => st.acad.osnap,
-                    "otrack" => st.acad.otrack,
-                    "iso" => st.acad.iso,
-                    "polar" => st.acad.polar,
-                    "ortho" => st.acad.ortho,
-                    "dynin" => st.acad.dynin,
-                    "snap" => st.acad.snap,
-                    "grid" => st.acad.grid,
+                    "selcycle" => st.cad.selcycle,
+                    "transp" => st.cad.transp,
+                    "lweight" => st.cad.lweight,
+                    "osnap" => st.cad.osnap,
+                    "otrack" => st.cad.otrack,
+                    "iso" => st.cad.iso,
+                    "polar" => st.cad.polar,
+                    "ortho" => st.cad.ortho,
+                    "dynin" => st.cad.dynin,
+                    "snap" => st.cad.snap,
+                    "grid" => st.cad.grid,
                     _ => false,
                 };
                 hover_bg(&p, b, &r, on);
                 icons::draw(&p, b.shrink(5.0), ic);
                 if r.secondary_clicked() && matches!(key, "grid" | "snap" | "polar" | "otrack") {
-                    st.acad.draft.open_on(if key == "polar" || key == "otrack" {
+                    st.cad.draft.open_on(if key == "polar" || key == "otrack" {
                         1
                     } else {
                         0
@@ -1999,34 +1996,34 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
                         "otrack" => Some(format!("<Object Snap Tracking {state}>")),
                         "iso" => Some(format!(
                             "<Isometric drafting {state}> Isoplane {} (F5 changes plane)",
-                            crate::drafting::ISO_PLANES[st.acad.draft.iso_plane]
+                            crate::drafting::ISO_PLANES[st.cad.draft.iso_plane]
                         )),
                         "transp" => Some(format!(
                             "<Transparency display {state}> Object transparency is not stored in this edition yet, so nothing changes on screen."
                         )),
                         _ => None,
                     };
-                    st.acad.notes.extend(line);
+                    st.cad.notes.extend(line);
                     match key {
-                        "model" => crate::drafting::toggle_space(&mut st.acad),
-                        "selcycle" => st.acad.selcycle = !on,
-                        "transp" => st.acad.transp = !on,
-                        "lweight" => st.acad.lweight = !on,
-                        "osnap" => st.acad.osnap = !on,
-                        "otrack" => st.acad.otrack = !on,
-                        "iso" => st.acad.iso = !on,
-                        "polar" => st.acad.polar = !on,
-                        "ortho" => st.acad.ortho = !on,
-                        "dynin" => st.acad.dynin = !on,
-                        "snap" => st.acad.snap = !on,
-                        "grid" => st.acad.grid = !on,
+                        "model" => crate::drafting::toggle_space(&mut st.cad),
+                        "selcycle" => st.cad.selcycle = !on,
+                        "transp" => st.cad.transp = !on,
+                        "lweight" => st.cad.lweight = !on,
+                        "osnap" => st.cad.osnap = !on,
+                        "otrack" => st.cad.otrack = !on,
+                        "iso" => st.cad.iso = !on,
+                        "polar" => st.cad.polar = !on,
+                        "ortho" => st.cad.ortho = !on,
+                        "dynin" => st.cad.dynin = !on,
+                        "snap" => st.cad.snap = !on,
+                        "grid" => st.cad.grid = !on,
                         _ => {}
                     }
                 }
                 rx -= 27.0;
             }
             // "MODEL" label to the left of the toggles.
-            let label = if st.acad.layout == 0 {
+            let label = if st.cad.layout == 0 {
                 "MODEL"
             } else {
                 "PAPER"
@@ -2043,7 +2040,7 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
                 TEXT,
             );
             if lr.clicked() {
-                crate::drafting::toggle_space(&mut st.acad);
+                crate::drafting::toggle_space(&mut st.cad);
             }
         });
 }
@@ -2072,7 +2069,7 @@ pub fn nav_bar(ui: &mut Ui, rect: Rect, st: &mut ShellState) -> NavAction {
         ("pan", "Pan (hand)"),
         ("zoomext", "Zoom Extents"),
         ("orbit", "Orbit"),
-        ("viewcube", "ShowMotion"),
+        ("navcube", "Motion playback"),
     ];
     let bar = Rect::from_min_size(
         pos2(rect.max.x - 36.0, rect.center().y - 80.0),
@@ -2089,9 +2086,9 @@ pub fn nav_bar(ui: &mut Ui, rect: Rect, st: &mut ShellState) -> NavAction {
         let b = Rect::from_min_size(bar.min + vec2(2.0, 2.0 + n as f32 * 31.0), vec2(26.0, 28.0));
         let r = hit(ui, b, tip).on_hover_text(*tip);
         let on = match *ic {
-            "pan" => st.acad.pan_mode,
-            "orbit" => st.acad.orbit_mode,
-            "wheel" => st.acad.wheel,
+            "pan" => st.cad.pan_mode,
+            "orbit" => st.cad.orbit_mode,
+            "wheel" => st.cad.wheel,
             _ => false,
         };
         hover_bg(&p, b, &r, on);
@@ -2099,35 +2096,34 @@ pub fn nav_bar(ui: &mut Ui, rect: Rect, st: &mut ShellState) -> NavAction {
         if r.clicked() {
             match *ic {
                 "pan" => {
-                    st.acad.pan_mode = !st.acad.pan_mode;
-                    st.acad.orbit_mode = false;
-                    st.acad.wheel = false;
+                    st.cad.pan_mode = !st.cad.pan_mode;
+                    st.cad.orbit_mode = false;
+                    st.cad.wheel = false;
                 }
                 "orbit" => {
-                    st.acad.orbit_mode = !st.acad.orbit_mode;
-                    st.acad.pan_mode = false;
-                    st.acad.wheel = false;
-                    if st.acad.orbit_mode {
-                        st.acad
+                    st.cad.orbit_mode = !st.cad.orbit_mode;
+                    st.cad.pan_mode = false;
+                    st.cad.wheel = false;
+                    if st.cad.orbit_mode {
+                        st.cad
                             .notes
                             .push("Drag sideways to turn the view. Press Esc to exit.".to_string());
                     }
                 }
                 "wheel" => {
-                    st.acad.wheel = !st.acad.wheel;
-                    st.acad.pan_mode = false;
-                    st.acad.orbit_mode = false;
-                    if st.acad.wheel {
-                        st.acad.notes.push(
+                    st.cad.wheel = !st.cad.wheel;
+                    st.cad.pan_mode = false;
+                    st.cad.orbit_mode = false;
+                    if st.cad.wheel {
+                        st.cad.notes.push(
                             "Navigation wheel: drag a wedge to zoom, pan or turn the view; click Rewind to go back. Press Esc to close.".to_string(),
                         );
                     }
                 }
                 "zoomext" => action = NavAction::ZoomExtents,
-                "viewcube" => st
-                    .acad
-                    .notes
-                    .push("ShowMotion needs 3D, which this edition does not have yet.".to_string()),
+                "navcube" => st.cad.notes.push(
+                    "Motion playback needs 3D, which this edition does not have yet.".to_string(),
+                ),
                 _ => {}
             }
         }
@@ -2172,7 +2168,7 @@ pub fn start_page(ui: &mut Ui, st: &mut ShellState) {
         TEXT,
     );
     if r.clicked() {
-        st.acad.active_doc = 1;
+        st.cad.active_doc = 1;
     }
     p.text(
         c + vec2(0.0, 250.0),

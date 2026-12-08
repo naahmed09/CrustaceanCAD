@@ -9,7 +9,7 @@
 //! Not done: text and fonts. Text needs TrueType embedding, and SHX text needs its
 //! geometry, which we do not have yet; neither is written. Hatches and images are not
 //! written. The output is checked by a structural reader (in the tests), not by a PDF
-//! validator. Checking against a reference PDF and a validator needs AutoCAD reference
+//! validator. Checking against a reference PDF and a validator needs a reference
 //! output and a validator run.
 
 use std::fmt::Write as _;

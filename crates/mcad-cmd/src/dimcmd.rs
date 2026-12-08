@@ -8,7 +8,7 @@
 //!
 //! Not done: a dimension does not follow the entity it measures. Arrowheads are stored as
 //! outlines (the filled arrow is not a model entity). Text is stored without its rotation. The
-//! style defaults are unverified against AutoCAD.
+//! style defaults are unverified against a reference application.
 
 use std::cell::RefCell;
 use std::rc::Rc;

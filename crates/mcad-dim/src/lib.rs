@@ -4,9 +4,9 @@
 //! and a text label. The geometry is built from the public conventions for
 //! dimensioning (extension lines start at an offset from the feature and run past the
 //! dimension line; arrowheads sit on the dimension line ends; the label sits above the
-//! middle of the dimension line). **None of it is validated against AutoCAD.** The
+//! middle of the dimension line). **None of it is validated against a reference application.** The
 //! exact arrow shape, text placement and offsets must be checked against blocks from a
-//! reference application, which needs AutoCAD files.
+//! reference application, which needs reference files.
 //!
 //! Done: linear (horizontal, vertical, rotated and aligned), radial and diameter.
 //! Associativity and baseline and continue are in [`chain`] (P6.3, partial).

@@ -321,7 +321,7 @@ fn geometry_of(kind: &str, codes: &[(i32, RawValue)]) -> Option<(Entity, Vec<usi
     }
 }
 
-/// The parameters of an INSERT record. Missing values take AutoCAD's defaults.
+/// The parameters of an INSERT record. Missing values take the reference application's defaults.
 fn insert_spec(codes: &[(i32, RawValue)], attribs: BTreeMap<String, String>) -> Option<InsertSpec> {
     let block = str_code(codes, 2)?.trim().to_ascii_uppercase();
     let (_, x) = find_real(codes, 10)?;

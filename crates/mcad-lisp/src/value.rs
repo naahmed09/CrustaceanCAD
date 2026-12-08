@@ -27,7 +27,7 @@ pub enum Value {
 }
 
 impl Value {
-    /// True for every value except nil. Zero is true, as in AutoLISP.
+    /// True for every value except nil. Zero is true, as in classic CAD LISP.
     #[must_use]
     pub fn is_true(&self) -> bool {
         !matches!(self, Value::Nil)

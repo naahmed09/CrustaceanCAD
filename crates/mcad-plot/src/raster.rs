@@ -9,7 +9,7 @@
 //!   with a round pen as wide as their width, at least one pixel.
 //!
 //! Golden tests compare the rasterised pixels at known points, and check the PNG and SVG
-//! structure. They do not compare against reference images from AutoCAD, which need AutoCAD
+//! structure. They do not compare against reference images from a reference application, which need the reference application
 //! files and reference renders. Anti-aliasing is not done, so edges are hard.
 
 use std::fmt::Write as _;

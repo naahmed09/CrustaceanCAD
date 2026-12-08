@@ -9,7 +9,7 @@ Status: **blocked, not started.** The spike needs one small AC1015 drawing, and 
 4. Record realistic sizes for P2.2 to P2.8.
 
 ## Blockers
-- No AC1015 sample. naahmed09 has said he will send AutoCAD `.dwg` files; they will need a matching DXF export of the same drawing.
+- No AC1015 sample. naahmed09 has said he will send the reference application `.dwg` files; they will need a matching DXF export of the same drawing.
 - The ODA specification is not in the repository. It must be obtained and its license checked before its text is quoted here. Implementation notes must cite section numbers, not copy text.
 
 ## Done so far

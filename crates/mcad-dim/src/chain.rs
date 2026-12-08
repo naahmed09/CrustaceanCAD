@@ -9,7 +9,7 @@
 //! Not done: QDIM, DIMEDIT and DIMTEDIT, updating dimensions when the drawing's
 //! geometry is edited through commands (the drawing does not link to dimensions yet),
 //! and the command prompts. The spacing and placement rules are our reading of the public
-//! conventions and are **unvalidated against AutoCAD**.
+//! conventions and are **unvalidated against a reference application**.
 
 use mcad_geom::{Point2, Vector2};
 

@@ -5,7 +5,7 @@
 //! [`DrawingEnv`] shared with the host. Entity names are the database handles, so a name stays
 //! valid until its entity is erased.
 //!
-//! Entity data is an association list of group codes, as AutoLISP gives it. Points are
+//! Entity data is an association list of group codes, as classic CAD LISP gives it. Points are
 //! `(code x y 0.0)` lists. Only LINE, CIRCLE, ARC and TEXT can be made or changed. Other object
 //! kinds are returned by `entget` only where noted, and `dictsearch` returns entities and table
 //! records.
@@ -13,7 +13,7 @@
 //! Not done: point and window picks inside `ssget` (they need a user), `entnext`, `entsel`, and
 //! `ssget` filters other than the type (0) and layer (8) codes. Group codes other than those
 //! listed above are read but not written by `entmod`. Whether the codes and the `getvar` results
-//! match AutoCAD is unconfirmed.
+//! match the reference application is unconfirmed.
 
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};

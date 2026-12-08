@@ -452,7 +452,7 @@ fn handle_file_request(host: &Rc<RefCell<Host>>, request: FileRequest) -> Result
             let parts = js_sys::Array::of1(&array);
             let options = web_sys::BlobPropertyBag::new();
             options.set_type(if name.to_ascii_lowercase().ends_with(".dwg") {
-                "application/acad"
+                "application/cad"
             } else {
                 "application/dxf"
             });
