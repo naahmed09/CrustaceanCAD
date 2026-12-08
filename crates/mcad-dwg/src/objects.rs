@@ -69,6 +69,8 @@ pub struct RawObject<'a> {
     pub main_end: usize,
     /// String stream, if the object has one.
     pub strings: Option<BitReader<'a>>,
+    /// Length of the string stream in bits (0 when there is none).
+    pub string_bits: usize,
     /// Handle stream.
     pub handles: BitReader<'a>,
 }
@@ -97,6 +99,7 @@ pub fn open_object(data: &[u8], offset: usize) -> Result<RawObject<'_>, DwgError
     // 16 bits before the flag hold its size in bits; a set top bit adds 16 more bits of high part.
     let mut main_end = handle_start;
     let mut strings = None;
+    let mut string_bits = 0usize;
     if handle_start >= 1 {
         let mut f = BitReader::new(data);
         f.seek_bit(handle_start - 1);
@@ -120,6 +123,7 @@ pub fn open_object(data: &[u8], offset: usize) -> Result<RawObject<'_>, DwgError
             let mut s = BitReader::new(data);
             s.seek_bit(start);
             strings = Some(s);
+            string_bits = usize::try_from(str_bits).unwrap_or(0);
             main_end = start;
         }
     }
@@ -130,6 +134,7 @@ pub fn open_object(data: &[u8], offset: usize) -> Result<RawObject<'_>, DwgError
         main: r,
         main_end,
         strings,
+        string_bits,
         handles,
     })
 }

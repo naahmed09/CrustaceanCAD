@@ -1,4 +1,4 @@
-//! File commands: NEW, OPEN, QSAVE, SAVE, SAVEAS. Drawings are read as DXF or DWG and written as DXF.
+//! File commands: NEW, OPEN, QSAVE, SAVE, SAVEAS. Drawings are read and written as DXF or DWG. The file type follows the extension: `.dwg` is an AutoCAD 2018 drawing (not yet checked in AutoCAD), `.dxf` is DXF.
 //!
 //! The application owns the prompts, as AutoCAD does with FILEDIA set to 0: the file name is typed
 //! on the command line. Moving bytes is the host's job. On native targets the application reads and
@@ -86,14 +86,22 @@ pub fn read_dwg(bytes: &[u8]) -> Result<(Database, String), String> {
     Ok((db, report.note()))
 }
 
-/// The name with `.dxf` added when it has no extension, and with no folder part for display.
-fn with_extension(name: &str) -> String {
+/// True when `name` ends in `.dwg`, ignoring case.
+fn is_dwg_name(name: &str) -> bool {
+    name.trim()
+        .trim_matches('"')
+        .to_ascii_lowercase()
+        .ends_with(".dwg")
+}
+
+/// The name with `default_ext` added when it has no extension.
+fn with_extension(name: &str, default_ext: &str) -> String {
     let name = name.trim().trim_matches('"');
     let last = name.rsplit(['/', '\\']).next().unwrap_or(name);
     if last.contains('.') {
         name.to_string()
     } else {
-        format!("{name}.dxf")
+        format!("{name}.{default_ext}")
     }
 }
 
@@ -123,11 +131,29 @@ impl App {
         self.file.request.take()
     }
 
-    /// The drawing as DXF text bytes, or `None` when no drawing is open.
+    /// The drawing as file bytes for the current file name: DWG for a `.dwg` name, DXF text
+    /// otherwise. `None` when no drawing is open.
     #[must_use]
     pub fn save_bytes(&self) -> Option<Vec<u8>> {
-        self.document()
-            .map(|d| mcad_dxf::writer::write_ascii(&d.db).into_bytes())
+        self.save_bytes_as(self.file.name.as_deref().unwrap_or("Drawing1.dxf"))
+            .and_then(Result::ok)
+            .map(|(bytes, _)| bytes)
+    }
+
+    /// The drawing as file bytes for `name`, with a note for the log about what was left out.
+    /// `None` when no drawing is open.
+    pub fn save_bytes_as(&self, name: &str) -> Option<Result<(Vec<u8>, String), String>> {
+        let doc = self.document()?;
+        Some(if is_dwg_name(name) {
+            mcad_dwg::write::write_dwg(&doc.db)
+                .map(|(bytes, report)| (bytes, report.note()))
+                .map_err(|e| e.to_string())
+        } else {
+            Ok((
+                mcad_dxf::writer::write_ascii(&doc.db).into_bytes(),
+                String::new(),
+            ))
+        })
     }
 
     /// Replaces the drawing with an empty one.
@@ -147,24 +173,10 @@ impl App {
         match read {
             Ok((db, note)) => {
                 let n = db.objects().count();
-                // Saving writes DXF, so a drawing opened from DWG is saved under a .dxf name.
-                let shown = display_name(name);
-                let file_name = if is_dwg {
-                    format!(
-                        "{}.dxf",
-                        shown.rsplit_once('.').map_or(shown, |(stem, _)| stem)
-                    )
-                } else {
-                    shown.to_string()
-                };
+                let file_name = display_name(name).to_string();
                 self.install(db, Some(file_name));
                 self.log
                     .push(format!("Opened {} ({n} objects).", display_name(name)));
-                if is_dwg {
-                    self.log.push(
-                        "DWG files are read only for now; SAVE writes a DXF copy.".to_string(),
-                    );
-                }
                 if !note.is_empty() {
                     self.log.push(note);
                 }
@@ -218,11 +230,23 @@ impl App {
 
     /// Writes the drawing to `name`.
     fn write_named(&mut self, name: &str) {
-        let Some(bytes) = self.save_bytes() else {
-            self.log.push("No drawing is open.".to_string());
-            return;
+        let default_ext = if self.file.name.as_deref().is_some_and(is_dwg_name) {
+            "dwg"
+        } else {
+            "dxf"
         };
-        let name = with_extension(name);
+        let name = with_extension(name, default_ext);
+        let (bytes, note) = match self.save_bytes_as(&name) {
+            None => {
+                self.log.push("No drawing is open.".to_string());
+                return;
+            }
+            Some(Err(e)) => {
+                self.log.push(format!("Cannot save {name}: {e}"));
+                return;
+            }
+            Some(Ok(done)) => done,
+        };
         #[cfg(not(target_arch = "wasm32"))]
         if let Err(e) = std::fs::write(&name, &bytes) {
             self.log.push(format!("Cannot save {name}: {e}"));
@@ -238,6 +262,15 @@ impl App {
         self.file.saved = self.document().map(|d| d.db.clone());
         self.file.name = Some(display_name(&name).to_string());
         self.log.push(format!("Saved {}.", display_name(&name)));
+        if is_dwg_name(&name) {
+            self.log.push(
+                "Saved as an AutoCAD 2018 DWG. Not yet checked in AutoCAD; keep a DXF copy for important work."
+                    .to_string(),
+            );
+        }
+        if !note.is_empty() {
+            self.log.push(note);
+        }
         self.sync_tab();
     }
 
@@ -248,7 +281,8 @@ impl App {
             .name
             .clone()
             .unwrap_or_else(|| "Drawing1.dxf".to_string());
-        self.prompt = format!("Save drawing as <{default}>:");
+        self.prompt =
+            format!("Save drawing as <{default}> (type .dwg for AutoCAD 2018 DWG, .dxf for DXF):");
         self.pending = Some(Pending::SaveAs);
     }
 
@@ -508,7 +542,7 @@ mod tests {
     }
 
     #[test]
-    fn dwg_sample_opens_and_saves_under_a_dxf_name() {
+    fn dwg_sample_opens_and_saves_back_as_dwg() {
         let bytes = std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../tests/corpus/dwg/drawing-sample-ac1032.dwg"
@@ -516,7 +550,18 @@ mod tests {
         .expect("corpus sample");
         let mut app = App::new();
         app.open_bytes("C:\\work\\sample.dwg", &bytes);
-        assert_eq!(app.file_name(), Some("sample.dxf"));
+        assert_eq!(app.file_name(), Some("sample.dwg"));
+        let saved = app.save_bytes().expect("bytes");
+        assert!(matches!(
+            mcad_dwg::sniff(&saved),
+            mcad_dwg::FileKind::Dwg { .. }
+        ));
+        let mut again = App::new();
+        again.open_bytes("copy.dwg", &saved);
+        assert_eq!(
+            again.document().expect("doc").db.objects().count(),
+            app.document().expect("doc").db.objects().count()
+        );
         let lines = app
             .document()
             .expect("doc")

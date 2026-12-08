@@ -115,3 +115,86 @@ fn container_round_trips_every_section() {
             .count()
     );
 }
+
+#[test]
+fn written_drawing_reads_back() {
+    use mcad_geom::{Circle2, LineSeg, Point2};
+    let mut db = mcad_db::Database::new();
+    db.insert(
+        mcad_db::ObjectKind::TableRecord {
+            table: mcad_db::TableKind::Layer,
+            name: "WALLS".into(),
+            color: 3,
+        },
+        None,
+    )
+    .expect("layer");
+    let ents = [
+        Entity::Line(LineSeg {
+            a: Point2::new(0.0, 0.0),
+            b: Point2::new(10.5, 3.25),
+        }),
+        Entity::Circle(Circle2 {
+            center: Point2::new(5.0, 5.0),
+            radius: 2.5,
+        }),
+        Entity::Point(Point2::new(1.0, 2.0)),
+        Entity::Text {
+            at: Point2::new(1.0, 1.0),
+            value: "héllo".into(),
+            height: 0.5,
+            rotation_deg: 30.0,
+        },
+    ];
+    for e in &ents {
+        db.insert(
+            mcad_db::ObjectKind::Entity {
+                geometry: e.clone(),
+                layer: "WALLS".into(),
+                extra: vec![],
+            },
+            None,
+        )
+        .expect("entity");
+    }
+    let (bytes, report) = mcad_dwg::write::write_dwg(&db).expect("writes");
+    assert_eq!(report.entities, 4, "{report:?}");
+    assert_eq!(report.layers, 1);
+    let (back, rep) = mcad_dwg::read_dwg(&bytes).expect("reads back");
+    assert_eq!(rep.failed, 0, "{rep:?}");
+    assert!(rep.unsupported.is_empty(), "{rep:?}");
+    let mut got: Vec<(String, Entity)> = back
+        .objects()
+        .filter_map(|r| match &r.kind {
+            ObjectKind::Entity {
+                geometry, layer, ..
+            } => Some((layer.clone(), geometry.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(got.len(), 4);
+    for (layer, _) in &got {
+        assert_eq!(layer, "WALLS");
+    }
+    got.sort_by(|a, b| format!("{:?}", a.1).cmp(&format!("{:?}", b.1)));
+    for e in &ents {
+        assert!(
+            got.iter().any(|(_, g)| match (g, e) {
+                (
+                    Entity::Text {
+                        value: a,
+                        rotation_deg: ra,
+                        ..
+                    },
+                    Entity::Text {
+                        value: b,
+                        rotation_deg: rb,
+                        ..
+                    },
+                ) => a == b && (ra - rb).abs() < 1e-9,
+                _ => g == e,
+            }),
+            "missing {e:?}"
+        );
+    }
+}
