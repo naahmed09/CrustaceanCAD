@@ -147,7 +147,7 @@ fn text_round_trip() {
 
 #[test]
 fn text_allows_comments_blank_lines_and_empty_titles() {
-    let text = "# RustCad sheet set v1\n\n# a comment\nSHEET A-1 |  | f.dxf | Plan\n  \n";
+    let text = "# CrustaceanCAD sheet set v1\n\n# a comment\nSHEET A-1 |  | f.dxf | Plan\n  \n";
     let set = SheetSet::from_text(text).expect("parse");
     assert_eq!(numbers(&set), ["A-1"]);
     assert_eq!(set.sheets()[0].title, "");

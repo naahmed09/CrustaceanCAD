@@ -185,7 +185,7 @@ impl App {
             view: View::default(),
             command_line: String::new(),
             log: vec![
-                "RustCad. Type a command, or click a ribbon button.".to_string(),
+                "CrustaceanCAD. Type a command, or click a ribbon button.".to_string(),
                 "Press F1 for help.".to_string(),
             ],
             outbox: Vec::new(),
@@ -969,7 +969,7 @@ pub fn run(smoke: bool) -> Result<(), String> {
     mcad_ui::host::run(
         Box::new(App::new()),
         mcad_ui::host::HostOptions {
-            title: "RustCad".to_string(),
+            title: "CrustaceanCAD".to_string(),
             smoke,
         },
     )
@@ -1093,7 +1093,7 @@ impl mcad_ui::shell::ShellApp for App {
             .map_or_else(|| "0".to_string(), |d| d.current_layer.clone());
         self.sync_props_ui();
 
-        cad::top(ctx, &mut self.shell, "RustCad");
+        cad::top(ctx, &mut self.shell, "CrustaceanCAD");
         cad::status_bar(ctx, &mut self.shell);
         let mut typed = cad::command_line(
             ctx,

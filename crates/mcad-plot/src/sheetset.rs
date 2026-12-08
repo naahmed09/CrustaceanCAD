@@ -4,7 +4,7 @@
 //! The text format is ours:
 //!
 //! ```text
-//! # RustCad sheet set v1
+//! # CrustaceanCAD sheet set v1
 //! SHEET A-101 | Ground floor plan | floor1.dxf | Plan
 //! ```
 //!
@@ -23,7 +23,7 @@ use crate::PageSetup;
 use crate::publish::SheetList;
 
 /// The header written at the top of every sheet set file.
-pub const HEADER: &str = "# RustCad sheet set v1";
+pub const HEADER: &str = "# CrustaceanCAD sheet set v1";
 
 /// One sheet: its number, title, drawing and layout.
 #[derive(Debug, Clone, PartialEq, Eq)]

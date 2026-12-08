@@ -277,13 +277,13 @@ fn timing_of_a_dense_mesh() {
 #[ignore = "writes sample images for manual review; run with --ignored"]
 fn write_sample_images() {
     let (tris, cam) = golden_scene();
-    std::fs::create_dir_all("/tmp/rustcad_views").expect("dir");
+    std::fs::create_dir_all("/tmp/crustaceancad_views").expect("dir");
     for (name, style) in [
         ("shaded", Style::Shaded),
         ("hidden", Style::HiddenLine),
         ("wire", Style::Wireframe),
     ] {
         let f = render(&tris, &cam, 320, 240, style);
-        std::fs::write(format!("/tmp/rustcad_views/{name}.ppm"), to_ppm(&f)).expect("write");
+        std::fs::write(format!("/tmp/crustaceancad_views/{name}.ppm"), to_ppm(&f)).expect("write");
     }
 }
