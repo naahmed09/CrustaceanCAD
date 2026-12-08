@@ -326,36 +326,6 @@ pub fn screenshot(
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_filled_rectangle_paints_its_colour() {
-        let img = screenshot(
-            |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE.fill(egui::Color32::from_rgb(200, 0, 0)))
-                    .show(ctx, |_| {});
-            },
-            40.0,
-            30.0,
-            1.0,
-            2,
-            [0, 0, 255],
-        );
-        assert_eq!((img.width, img.height), (40, 30));
-        assert_eq!(img.pixel(20, 15), Some([200, 0, 0, 255]));
-    }
-
-    #[test]
-    fn an_empty_image_has_no_pixels_outside_its_size() {
-        let img = screenshot(|_| {}, 4.0, 4.0, 1.0, 1, [9, 9, 9]);
-        assert_eq!(img.pixel(10, 10), None);
-        assert_eq!(img.pixel(0, 0), Some([9, 9, 9, 255]));
-    }
-}
-
 /// Like [`screenshot`], but feeds each frame its own input events, so a pointer position or a
 /// held button can be shown. The last frame is the one drawn.
 pub fn screenshot_with_input(
@@ -398,4 +368,34 @@ pub fn screenshot_with_input(
         pixels_per_point,
         background,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_filled_rectangle_paints_its_colour() {
+        let img = screenshot(
+            |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE.fill(egui::Color32::from_rgb(200, 0, 0)))
+                    .show(ctx, |_| {});
+            },
+            40.0,
+            30.0,
+            1.0,
+            2,
+            [0, 0, 255],
+        );
+        assert_eq!((img.width, img.height), (40, 30));
+        assert_eq!(img.pixel(20, 15), Some([200, 0, 0, 255]));
+    }
+
+    #[test]
+    fn an_empty_image_has_no_pixels_outside_its_size() {
+        let img = screenshot(|_| {}, 4.0, 4.0, 1.0, 1, [9, 9, 9]);
+        assert_eq!(img.pixel(10, 10), None);
+        assert_eq!(img.pixel(0, 0), Some([9, 9, 9, 255]));
+    }
 }
