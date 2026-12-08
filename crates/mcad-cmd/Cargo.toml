@@ -12,6 +12,8 @@ mcad-dim = { path = "../mcad-dim" }
 mcad-index = { path = "../mcad-index" }
 mcad-db = { path = "../mcad-db" }
 mcad-lisp = { path = "../mcad-lisp" }
+mcad-hatch = { path = "../mcad-hatch" }
+mcad-text = { path = "../mcad-text" }
 
 [dev-dependencies]
 proptest = "1"

@@ -424,6 +424,26 @@ pub fn segment_from_bulge(p1: Point2, p2: Point2, bulge: f64) -> Segment2 {
     })
 }
 
+/// The points along the bulge segment from `p1` to `p2`, in that order, with arcs cut into edges
+/// of at most five degrees. A straight segment gives just its two ends.
+pub fn bulge_points(p1: Point2, p2: Point2, bulge: f64) -> Vec<Point2> {
+    match segment_from_bulge(p1, p2, bulge) {
+        Segment2::Line(_) => vec![p1, p2],
+        Segment2::Arc(a) => {
+            let sweep = a.sweep();
+            let n = ((sweep / (TAU / 72.0)).ceil() as usize).max(2);
+            let mut pts: Vec<Point2> = (0..=n)
+                .map(|i| a.eval(a.start + sweep * (i as f64) / (n as f64)))
+                .collect();
+            // A negative bulge runs clockwise, which is the stored arc read backwards.
+            if bulge < 0.0 {
+                pts.reverse();
+            }
+            pts
+        }
+    }
+}
+
 /// Converts an arc's sweep back to the bulge value `tan(sweep / 4)`. Inverse of the bulge
 /// formula used by [`segment_from_bulge`] for counter-clockwise arcs.
 pub fn bulge_from_arc(arc: &Arc2) -> f64 {

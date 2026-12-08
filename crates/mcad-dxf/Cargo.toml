@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 mcad-db = { path = "../mcad-db" }
 mcad-geom = { path = "../mcad-geom" }
+mcad-hatch = { path = "../mcad-hatch" }
 
 [dev-dependencies]
 proptest = "1"
