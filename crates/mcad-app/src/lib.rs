@@ -26,6 +26,7 @@ use mcad_ui::palette::{default_palettes, drop_tool};
 use mcad_ui::ribbon::drafting_ribbon;
 use mcad_ui::shell::{self, ConflictAction, ShellState};
 
+mod clip;
 mod edit;
 mod edit2;
 pub mod file;
@@ -102,6 +103,7 @@ pub struct App {
     /// Distances CHAMFER uses.
     chamfer_d: (f64, f64),
     file: file::FileState,
+    clipboard: clip::Clipboard,
     /// Object snap tracking and selection cycling state.
     track: track::TrackState,
     /// Earlier views for the Rewind wedge, and the wheel's drag in progress.
@@ -117,6 +119,8 @@ pub struct App {
 enum Pending {
     Zoom,
     Erase,
+    Clip(clip::ClipKind),
+    Paste,
     Modify(modify::Op),
     Edit(edit::Op),
     Edit2(edit2::Op),
@@ -194,6 +198,7 @@ impl App {
             fillet_radius_pending: false,
             chamfer_d: (0.0, 0.0),
             file: file::FileState::default(),
+            clipboard: clip::Clipboard::default(),
             track: track::TrackState::default(),
             nav: nav::NavState::default(),
             paper: paper::PaperState::default(),
@@ -350,6 +355,14 @@ impl App {
                         self.pending = Some(Pending::Erase);
                     }
                 }
+                Pending::Clip(kind) => {
+                    if up.is_empty() {
+                        self.finish_clip(kind);
+                    } else {
+                        self.pending = Some(Pending::Clip(kind));
+                    }
+                }
+                Pending::Paste => self.paste_input(text),
                 Pending::SaveAs | Pending::OpenName | Pending::ConfirmSave(_) => {
                     self.file_input(p, text);
                 }
@@ -424,6 +437,10 @@ impl App {
                 }
             }
             "EXPLODE" => self.explode_selection(),
+            "COPYCLIP" => self.start_clip(clip::ClipKind::Copy),
+            "CUTCLIP" => self.start_clip(clip::ClipKind::Cut),
+            "PASTECLIP" => self.start_paste(false),
+            "PASTEORIG" => self.start_paste(true),
             "AI_SELALL" => {
                 self.select_all();
                 let n = self.selected_handles().len();
@@ -539,6 +556,9 @@ impl App {
         } else if self.session.active_command().is_some() {
             self.submit(&format!("{x:.4},{y:.4}"));
             self.last_point = self.session.active_command().is_some().then_some(point);
+        } else if matches!(self.pending, Some(Pending::Paste)) {
+            self.pending = None;
+            self.paste_at(point);
         } else if matches!(&self.pending, Some(Pending::Edit2(op)) if op.stage != edit2::Stage::Select)
         {
             if let Some(Pending::Edit2(op)) = self.pending.take() {
@@ -991,6 +1011,32 @@ impl mcad_ui::shell::ShellApp for App {
             )
         }) {
             self.submit("SAVEAS");
+        }
+        // Ctrl+C, Ctrl+X and Ctrl+V act on the drawing unless the command line has text to copy.
+        // Hosts that turn these chords into Copy, Cut and Paste events are handled too.
+        if !ctx.wants_keyboard_input() || self.command_line.is_empty() {
+            let (mut copy, mut cut, mut paste) = (false, false, false);
+            ctx.input_mut(|i| {
+                copy |= i.consume_key(egui::Modifiers::COMMAND, egui::Key::C);
+                cut |= i.consume_key(egui::Modifiers::COMMAND, egui::Key::X);
+                paste |= i.consume_key(egui::Modifiers::COMMAND, egui::Key::V);
+                i.events.retain(|e| {
+                    match e {
+                        egui::Event::Copy => copy = true,
+                        egui::Event::Cut => cut = true,
+                        egui::Event::Paste(_) => paste = true,
+                        _ => return true,
+                    }
+                    false
+                });
+            });
+            if copy {
+                self.submit("COPYCLIP");
+            } else if cut {
+                self.submit("CUTCLIP");
+            } else if paste {
+                self.submit("PASTECLIP");
+            }
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
             self.select_all();
