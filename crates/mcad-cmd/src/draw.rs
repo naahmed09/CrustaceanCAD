@@ -427,7 +427,7 @@ impl Drafter {
             State::Ellipse { center, .. } => center.is_some(),
             State::Circle { center, .. } => center.is_some(),
             State::Rectang { first } => first.is_some(),
-            State::Arc { points } => !points.is_empty(),
+            State::Arc { points } | State::Variant { points, .. } => !points.is_empty(),
             State::Pline { points } | State::Spline { fit: points } => !points.is_empty(),
             State::PolygonOption { .. } | State::PolygonRadius { .. } => true,
         }
