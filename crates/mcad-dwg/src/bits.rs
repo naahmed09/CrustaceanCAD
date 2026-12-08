@@ -295,6 +295,28 @@ impl BitWriter {
         self.pos
     }
 
+    /// Appends all bits of `other`.
+    pub fn append(&mut self, other: &BitWriter) {
+        let mut reader = BitReader::new(&other.out);
+        let mut left = other.pos;
+        while left > 0 {
+            let n = left.min(32) as u32;
+            if let Ok(v) = reader.read_bits(n) {
+                self.write_bits(v, n);
+            }
+            left -= n as usize;
+        }
+    }
+
+    /// `TU`: `BS` length in UTF-16 code units, then the units as `RS` values.
+    pub fn write_tu(&mut self, text: &str) {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        self.write_bs(units.len().min(0xFFFF) as u16);
+        for u in units.into_iter().take(0xFFFF) {
+            self.write_rs(u);
+        }
+    }
+
     /// Pads with zero bits to the next byte boundary.
     pub fn align_to_byte(&mut self) {
         let aligned = self.pos.div_ceil(8) * 8;

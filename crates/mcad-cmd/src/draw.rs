@@ -300,6 +300,45 @@ impl Drafter {
         }
     }
 
+    /// The ghost of the running command with the cursor at `cursor`: what the next point would
+    /// add. The point is fed to a copy of the state, so the preview always matches the result.
+    /// When it adds nothing yet (a first corner, the second point of an arc), a line from the
+    /// last point to the cursor shows where things stand.
+    #[must_use]
+    pub fn preview(&self, cursor: Point2) -> Vec<Entity> {
+        if matches!(self.state, State::Idle | State::Point | State::PolygonSides) {
+            return Vec::new();
+        }
+        // A polyline or spline is stored when it finishes, so its path so far is part of the ghost.
+        if let State::Pline { points } | State::Spline { fit: points } = &self.state {
+            let mut path = points.clone();
+            path.push(cursor);
+            return path
+                .windows(2)
+                .filter_map(|w| match w {
+                    [a, b] if a != b => Some(Entity::Line(LineSeg { a: *a, b: *b })),
+                    _ => None,
+                })
+                .collect();
+        }
+        let mut copy = Drafter {
+            state: self.state.clone(),
+            last_point: self.last_point,
+            entities: Vec::new(),
+            line_start: 0,
+        };
+        let from = self.last_point;
+        let text = format!("{},{}", cursor.x, cursor.y);
+        if matches!(copy.input(&text), Step::Error(_)) || copy.entities.is_empty() {
+            return from
+                .filter(|p| *p != cursor)
+                .map(|p| Entity::Line(LineSeg { a: p, b: cursor }))
+                .into_iter()
+                .collect();
+        }
+        copy.entities
+    }
+
     fn point_input(&mut self, text: &str, last: Option<Point2>) -> Step {
         if text.is_empty() {
             self.state = State::Idle;

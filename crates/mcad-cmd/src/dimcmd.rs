@@ -494,6 +494,63 @@ fn clayer(s: &mut Session, text: &str) -> Outcome {
     }
 }
 
+/// The ghost of a dimension or leader while its next point follows the cursor: the points
+/// given so far, with the cursor as the next one. Before a dimension has enough points to be
+/// drawn, a line runs from the last point to the cursor.
+fn ghost(kind: Kind, points: &[Point2], cursor: Point2, s: &Session) -> Vec<Entity> {
+    let Some(doc) = s.document() else {
+        return Vec::new();
+    };
+    let mut pts = points.to_vec();
+    pts.push(cursor);
+    let shape = match (kind, pts.as_slice()) {
+        (Kind::Linear | Kind::Baseline | Kind::Continue, &[p1, p2, dim]) => {
+            let direction = if (p2.x - p1.x).abs() >= (p2.y - p1.y).abs() {
+                mcad_geom::Vector2::new(1.0, 0.0)
+            } else {
+                mcad_geom::Vector2::new(0.0, 1.0)
+            };
+            Some(DimShape::Linear {
+                p1,
+                p2,
+                line_at: dim,
+                direction,
+                aligned: false,
+            })
+        }
+        (Kind::Aligned, &[p1, p2, dim]) => Some(DimShape::Linear {
+            p1,
+            p2,
+            line_at: dim,
+            direction: mcad_geom::Vector2::new(p2.x - p1.x, p2.y - p1.y),
+            aligned: true,
+        }),
+        (Kind::Radius | Kind::Diameter, &[centre, on]) => Some(DimShape::Radial {
+            centre,
+            on,
+            diameter: kind == Kind::Diameter,
+        }),
+        (Kind::Leader, p) if p.len() >= 2 => Some(DimShape::Leader { points: p.to_vec() }),
+        _ => None,
+    };
+    let styles = doc.dim_styles();
+    let style = doc.current_dim_style();
+    let record = shape.map(|shape| DimRecord {
+        style: style.clone(),
+        layer: doc.current_layer.clone(),
+        shape,
+        anchors: Vec::new(),
+    });
+    match record.and_then(|r| build(&r, &dim_params_for(&styles, &style)).ok()) {
+        Some(block) => piece_entities(&block),
+        None => points
+            .last()
+            .map(|p| Entity::Line(LineSeg { a: *p, b: cursor }))
+            .into_iter()
+            .collect(),
+    }
+}
+
 /// Registers the dimension and leader commands, their aliases, and CLAYER on `session`.
 pub fn install(session: &mut Session) {
     let points: Rc<RefCell<Vec<Point2>>> = Rc::new(RefCell::new(Vec::new()));
@@ -507,6 +564,10 @@ pub fn install(session: &mut Session) {
         ("DIMBASELINE", Kind::Baseline),
         ("DIMCONTINUE", Kind::Continue),
     ] {
+        let shown = Rc::clone(&points);
+        session.register_preview(name, move |s, cursor| {
+            ghost(kind, &shown.borrow(), cursor, s)
+        });
         let points = Rc::clone(&points);
         let memory = Rc::clone(&memory);
         session.register_boxed(name, move |s, text| {
