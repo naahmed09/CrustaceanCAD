@@ -5,6 +5,8 @@
 //! silent stubs").
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+pub mod cloud;
+
 /// Crate identifier, used by smoke tests and diagnostics.
 pub const CRATE_NAME: &str = "mcad-platform";
 

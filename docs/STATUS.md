@@ -619,7 +619,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 
 Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with the limits listed above. P10.5 (SAT read/write) is INCOMPLETE, awaiting the SAT specification and AutoCAD files.
 
-## Phase 11 – Polish and parity: IN PROGRESS (P11.1 partial, P11.2 partial, P11.3 partial, P11.4 partial)
+## Phase 11 – Polish and parity: IN PROGRESS (P11.1 partial, P11.2 partial, P11.3 partial, P11.4 partial, P11.5 partial)
 
 ### P11.1 Ribbon and workspaces: **partial**. Model only, in `mcad-ui::ribbon`, `mcad-ui::workspace` and `mcad-ui::theme`, with tests:
 
@@ -682,3 +682,18 @@ Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with th
 - Publishing to a real folder. Outputs go into the virtual folder of `mcad-plot::publish`.
 
 **Needs outside resources, labelled:** the sheet set file format is ours. It is not compared with AutoCAD's sheet set files, and AutoCAD sheet set compatibility is unvalidated. That needs real AutoCAD sheet set files, which are not available here.
+
+### P11.5 Cloud storage: **partial**. Platform trait and model in `mcad-platform::cloud`, with tests (`tests/cloud.rs`, 12 tests, plus unit tests):
+
+- `CloudStorage` trait with `read` and `write`, and default methods that report `Unsupported`, as the other platform traits do.
+- `CloudPath` parses `provider:/path`. It refuses bad provider names, relative paths, empty, `.` or `..` segments, and backslashes, so a document cannot escape its folder.
+- Revisions and conflicts: `open_document` returns the bytes and a revision. `save_document` saves only if the stored revision still matches. A changed or re-created document gives `CloudError::Conflict`, and nothing is overwritten.
+- Offline and unknown providers are errors (`Unavailable`, `UnknownProvider`), and a document removed after open gives `NotFound`.
+- `VirtualCloud`, an in-memory provider for tests. It can be taken offline per provider.
+
+**Not done (P11.5 exit not met):**
+- No real provider. There is no Box, Google Drive, OneDrive or Dropbox code, and no sign-in or token storage.
+- No UI for choosing a cloud document, and no cache for offline editing.
+- No cloud file in the open and save dialogs (P0.7 file dialogs).
+
+**Needs outside resources, labelled:** the provider APIs and their terms have not been checked against live services. That needs test accounts and credentials, which are not available here, so it is unvalidated.
