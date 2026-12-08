@@ -19,6 +19,7 @@ pub mod drafting;
 pub mod host;
 pub mod icons;
 pub mod layout;
+pub mod nav;
 pub mod palette;
 pub mod panels;
 pub mod ribbon;

@@ -263,14 +263,21 @@ impl App {
     pub fn zoom_extents(&mut self) {
         let mut min = [f64::MAX; 2];
         let mut max = [f64::MIN; 2];
+        // Measure in the turned frame of the view, so a twisted view still fits.
+        let twist = self.view.twist;
+        let (sin, cos) = twist.to_radians().sin_cos();
         for (_, e) in self.entities() {
             for p in pick::outline(&e) {
+                let p = [p[0] * cos - p[1] * sin, p[0] * sin + p[1] * cos];
                 min = [min[0].min(p[0]), min[1].min(p[1])];
                 max = [max[0].max(p[0]), max[1].max(p[1])];
             }
         }
         if min[0] > max[0] {
-            self.view = super::View::default();
+            self.view = super::View {
+                twist,
+                ..super::View::default()
+            };
             return;
         }
         let rect = self
@@ -279,9 +286,11 @@ impl App {
         let w = (max[0] - min[0]).max(1e-6);
         let h = (max[1] - min[1]).max(1e-6);
         let ppu = (f64::from(rect.width()) / w).min(f64::from(rect.height()) / h) * 0.85;
+        let (mx, my) = ((min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0);
         self.view = super::View {
-            center: [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0],
+            center: [mx * cos + my * sin, -mx * sin + my * cos],
             px_per_unit: ppu.clamp(0.5, 5000.0),
+            twist,
         };
     }
 
@@ -377,37 +386,54 @@ impl App {
         }
         let minor = Color32::from_rgb(44, 53, 63);
         let major = Color32::from_rgb(60, 71, 84);
-        let x0 = self.view.center[0] - f64::from(rect.width()) / 2.0 / ppu;
-        let x1 = self.view.center[0] + f64::from(rect.width()) / 2.0 / ppu;
-        let y0 = self.view.center[1] - f64::from(rect.height()) / 2.0 / ppu;
-        let y1 = self.view.center[1] + f64::from(rect.height()) / 2.0 / ppu;
+        // World bounds of the visible area, which may be turned.
+        let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for corner in [
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+        ] {
+            let w = to_world(&self.view, center, corner);
+            x0 = x0.min(w[0]);
+            x1 = x1.max(w[0]);
+            y0 = y0.min(w[1]);
+            y1 = y1.max(w[1]);
+        }
+        let turned = self.view.twist != 0.0;
         let mut i = (x0 / step).floor() as i64;
         let mut n = 0;
         while (i as f64) * step <= x1 && n < 600 {
-            let sx = to_screen(&self.view, center, [i as f64 * step, 0.0])
-                .x
-                .round()
-                + 0.5;
             let col = if i % 5 == 0 { major } else { minor };
-            painter.line_segment(
-                [pos2(sx, rect.min.y), pos2(sx, rect.max.y)],
-                Stroke::new(1.0_f32, col),
-            );
+            let x = i as f64 * step;
+            let line = if turned {
+                [
+                    to_screen(&self.view, center, [x, y0]),
+                    to_screen(&self.view, center, [x, y1]),
+                ]
+            } else {
+                let sx = to_screen(&self.view, center, [x, 0.0]).x.round() + 0.5;
+                [pos2(sx, rect.min.y), pos2(sx, rect.max.y)]
+            };
+            painter.line_segment(line, Stroke::new(1.0_f32, col));
             i += 1;
             n += 1;
         }
         let mut j = (y0 / step).floor() as i64;
         n = 0;
         while (j as f64) * step <= y1 && n < 600 {
-            let sy = to_screen(&self.view, center, [0.0, j as f64 * step])
-                .y
-                .round()
-                + 0.5;
             let col = if j % 5 == 0 { major } else { minor };
-            painter.line_segment(
-                [pos2(rect.min.x, sy), pos2(rect.max.x, sy)],
-                Stroke::new(1.0_f32, col),
-            );
+            let y = j as f64 * step;
+            let line = if turned {
+                [
+                    to_screen(&self.view, center, [x0, y]),
+                    to_screen(&self.view, center, [x1, y]),
+                ]
+            } else {
+                let sy = to_screen(&self.view, center, [0.0, y]).y.round() + 0.5;
+                [pos2(rect.min.x, sy), pos2(rect.max.x, sy)]
+            };
+            painter.line_segment(line, Stroke::new(1.0_f32, col));
             j += 1;
             n += 1;
         }
@@ -534,6 +560,12 @@ impl App {
 
         let shift = ui.input(|i| i.modifiers.shift);
         self.shift_held = shift;
+        // Remember settled views for the wheel's Rewind.
+        self.nav.observe(self.view, ui.input(|i| i.time));
+        if self.nav.pending() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(450));
+        }
         let hover = response.hover_pos().filter(|p| {
             // Not over the navigation widgets on the right edge.
             !(self.shell.acad.show_navbar
@@ -546,25 +578,21 @@ impl App {
         if let Some(h) = response.hover_pos() {
             let d = ui.input(|i| i.smooth_scroll_delta.y);
             if d != 0.0 {
-                let before = to_world(&self.view, center, h);
                 let factor = (1.0 + f64::from(d) * 0.002).clamp(0.5, 2.0);
-                self.view.px_per_unit = (self.view.px_per_unit * factor).clamp(0.5, 5000.0);
-                self.view.center = [
-                    before[0] - f64::from(h.x - center.x) / self.view.px_per_unit,
-                    before[1] + f64::from(h.y - center.y) / self.view.px_per_unit,
-                ];
+                self.zoom_about(center, h, factor);
             }
         }
         // Middle-button drag (or the hand tool) pans. A double click of the middle button fits
         // the drawing.
-        if response.dragged_by(egui::PointerButton::Middle)
+        if (response.dragged_by(egui::PointerButton::Middle) && !shift)
             || (pan_tool && response.dragged_by(egui::PointerButton::Primary))
         {
-            let d = response.drag_delta();
-            let ppu = self.view.px_per_unit;
-            self.view.center[0] -= f64::from(d.x) / ppu;
-            self.view.center[1] += f64::from(d.y) / ppu;
+            self.pan_by(center, response.drag_delta());
         }
+        // The wheel, the Orbit tool and Shift with the middle button.
+        let orbit_tool = self.shell.acad.orbit_mode;
+        let wheel_took = self.navigate(&response, rect, response.hover_pos(), orbit_tool, shift);
+        let pan_tool = pan_tool || orbit_tool || wheel_took || self.shell.acad.wheel;
         if response.hovered()
             && ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Middle))
         {
@@ -872,7 +900,8 @@ impl App {
             lx += w + 6.0;
         }
         if self.shell.acad.show_viewcube {
-            acad::view_cube(ui, rect);
+            let action = mcad_ui::nav::view_cube(ui, rect, self.view.twist);
+            self.apply_cube(action);
         }
         if self.shell.acad.show_navbar {
             match acad::nav_bar(ui, rect, &mut self.shell) {
@@ -887,6 +916,10 @@ impl App {
             }
         }
 
+        // The wheel replaces the cross-hair while it is open.
+        let wheel_pointer = response.hover_pos();
+        self.draw_wheel(&painter, wheel_pointer);
+        let hover = hover.filter(|_| !self.shell.acad.wheel);
         // Cross-hair cursor, pick box, snap marker and dynamic input prompt.
         if let Some(h) = hover {
             ui.ctx().set_cursor_icon(egui::CursorIcon::None);
@@ -1022,6 +1055,7 @@ mod tests {
         app.view = crate::View {
             center: [0.0, 0.0],
             px_per_unit: 20.0,
+            twist: 0.0,
         };
         app
     }
@@ -1224,6 +1258,37 @@ mod shots {
         app.shell.acad.layout = 1;
         let img = shot(&mut app, vec![vec![], vec![]]);
         save("workspace-layout.png", &img)?;
+        Ok(())
+    }
+
+    /// Navigation and isometric states, written when `MCAD_SCREENSHOT_DIR` is set.
+    #[test]
+    fn navigation_and_isometric_states_draw() -> Result<(), Box<dyn std::error::Error>> {
+        // A turned view with the navigation wheel open.
+        let mut app = App::new();
+        app.load_sample_drawing();
+        app.view.twist = 30.0;
+        app.shell.acad.wheel = true;
+        let img = shot(
+            &mut app,
+            vec![vec![], vec![mv(700.0, 450.0)], vec![mv(702.0, 452.0)]],
+        );
+        assert!(img.count_not([33, 40, 48, 255]) > 20_000);
+        save("navigation-twisted-wheel.png", &img)?;
+
+        // Isometric drafting: the grid and cross-hair follow the plane while a line is drawn.
+        let mut app = App::new();
+        app.load_sample_drawing();
+        app.shell.acad.iso = true;
+        app.shell.acad.snap = true;
+        app.submit("L");
+        let _ = shot(&mut app, vec![vec![]]);
+        app.click_world([0.0, 0.0]);
+        let img = shot(
+            &mut app,
+            vec![vec![], vec![mv(800.0, 400.0)], vec![mv(801.0, 400.0)]],
+        );
+        save("status-isometric.png", &img)?;
         Ok(())
     }
 }

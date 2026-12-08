@@ -416,6 +416,7 @@ mod tests {
         app.view = View {
             center: [0.0, 0.0],
             px_per_unit: 20.0,
+            twist: 0.0,
         };
         app.shell.acad.snap = true;
         let at = screen(&app, [3.1, 2.9]);
