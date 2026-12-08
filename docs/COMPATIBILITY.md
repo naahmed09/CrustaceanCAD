@@ -44,7 +44,7 @@ Every row that is not `none` must name its tests in the Tests column. `tools/cor
 | Xrefs | Drawing model | edit | `crates/mcad-db/src/xrefmgr.rs` tests, `xref.rs` tests | Search, nesting and clip model with fixtures. No xref loading from files |
 | Paper space and viewports | Drawing model | edit | `crates/mcad-render/src/viewport.rs` tests | Mapping and clipping in code. Layouts and viewports are not read from files |
 | Tables, fields | Drawing model | edit | `crates/mcad-text/src/table.rs`, `field.rs` tests | Model only. No ACAD_TABLE entity, no fields in drawings |
-| 3D solids and surfaces | Drawing model | edit | `crates/mcad-brep/tests` | Planar booleans, blends, sections and curved primitives in code (Phase 10). No SAT or DWG 3D data |
+| 3D solids and surfaces | Drawing model | edit | `crates/mcad-brep/tests` | Planar booleans, corner chamfers, sections, hidden-line flatten and curved primitives in code (Phase 10). Curved booleans only through polygonal prism approximations. No SAT or DWG 3D data |
 | SAT read/write | Drawing model | none | — | INCOMPLETE. Awaiting the SAT spec and AutoCAD files |
 | 3D views and visual styles | Drawing model | edit | `crates/mcad-render/tests/view3d.rs` | CPU renderer with hidden-line edges. No GPU path. Golden digests are regression baselines, not reference renders |
 | Command line and aliases | Interaction | edit | `crates/mcad-cmd/tests/customize.rs`, `crates/mcad-cmd/src/dbcmd.rs` tests | Command framework, aliases and the draw commands (LINE, CIRCLE, ARC, RECTANG, POLYGON, POINT, RAY, XLINE, PLINE, ELLIPSE, SPLINE) store into an attached drawing. No UI prompt window |

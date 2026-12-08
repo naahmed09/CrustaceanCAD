@@ -838,3 +838,15 @@ Requested after the Phase 11 audit: "do everything you can without my files". Th
 - INSERT's two undo steps mean UNDO is needed twice to remove a placed block.
 - Nothing is checked against AutoCAD.
 
+## Engineering item 4: corner chamfers, hidden-line flatten, and approximate curved booleans (P11.11, partial, 2026-12-08)
+
+- Corner chamfers: three chamfers at one vertex are now checked against an analytic volume. Sequential cuts with planar chamfer prisms give the exact union of the three cut regions, so the result is closed and the volume is 8 − 0.65625 (= 7.34375) for a 2-cube with setback 0.5. Test: `crates/mcad-brep/tests/corner_curved.rs` (`three_chamfers_at_one_corner...`). This was already the behaviour of `blend`, and it is now tested.
+- Hidden-line flatten: `mcad_brep::section::flatten_visible(triangles, samples)` projects feature edges onto XY (view from +z) and removes the parts covered by a surface above them. Each edge is sampled, so the ends of a visible run are accurate to one sample step. Tests: a cube's top outline (length 8), and a raised block that leaves the outline and the block's top visible (length 12). Test file as above.
+- Curved booleans, tessellation-based: a cylinder is approximated by a regular n-gon prism (`Body::prism`), and the planar boolean is used. The test subtracts a 48-gon cylinder (radius 1, height 2) from a 4-cube and checks the result against the exact polygon volume. The polygon volume is about 0.29 percent below the true cylinder at 48 sides. Error falls with (2π/n)²/6 for n sides.
+
+**Not done or limited (item 4 exit not met):**
+- Vertex blends with curved corners (a spherical patch where round edges meet). Round blends at a corner are sequential round cuts, which is an approximation, not a true vertex blend.
+- Booleans of the exact curved solids from `curved.rs` (cylinders, spheres, tori as B-rep). Only the polygonal prism approximation works. A general tessellator for curved faces is not written.
+- Hidden-line flatten is a sampled test against triangles, so it is O(edges × samples × triangles). It is fine for small models, but not for large ones. It is also orthographic, from +z only, with no view transform.
+- The approximations are our own, and nothing is checked against AutoCAD or another CAD application's output.
+

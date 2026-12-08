@@ -224,6 +224,78 @@ pub fn flatten(triangles: &[Tri]) -> Vec<([f64; 2], [f64; 2])> {
         .collect()
 }
 
+/// The feature edges of a mesh projected onto XY, with the parts hidden from +z removed (P11.11).
+///
+/// Each feature edge is sampled at `samples` equal steps (at least 1). A sample is hidden when
+/// some triangle, seen from +z, covers its XY position with a surface above it. A piece is kept
+/// when both of its end samples are visible. The result is accurate to one sample step along
+/// each edge: a hidden part shorter than a step can be kept, and the ends of a visible run can
+/// be off by up to one step. Triangles that are vertical in projection are ignored.
+#[must_use]
+pub fn flatten_visible(triangles: &[Tri], samples: usize) -> Vec<([f64; 2], [f64; 2])> {
+    let steps = samples.max(1);
+    let scale = mesh_scale(triangles);
+    let eps = 1e-9 * scale;
+    let mut out = Vec::new();
+    for (a, b) in feature_edges(triangles) {
+        let mut prev: Option<(Point3, bool)> = None;
+        for i in 0..=steps {
+            let t = i as f64 / steps as f64;
+            let p = Point3::new(
+                a.x + (b.x - a.x) * t,
+                a.y + (b.y - a.y) * t,
+                a.z + (b.z - a.z) * t,
+            );
+            let visible = !triangles.iter().any(|tri| covers_above(tri, p, eps));
+            if let Some((q, q_visible)) = prev {
+                let len = ((p.x - q.x).powi(2) + (p.y - q.y).powi(2)).sqrt();
+                if q_visible && visible && len > 0.0 {
+                    out.push(([q.x, q.y], [p.x, p.y]));
+                }
+            }
+            prev = Some((p, visible));
+        }
+    }
+    out
+}
+
+/// The largest extent of the mesh's bounding box, at least 1.
+fn mesh_scale(triangles: &[Tri]) -> f64 {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for t in triangles {
+        for p in t {
+            for (k, v) in [p.x, p.y, p.z].into_iter().enumerate() {
+                lo[k] = lo[k].min(v);
+                hi[k] = hi[k].max(v);
+            }
+        }
+    }
+    (0..3)
+        .map(|k| hi[k] - lo[k])
+        .filter(|v| v.is_finite())
+        .fold(1.0, f64::max)
+}
+
+/// True when the triangle, seen from +z, covers the XY position of `p` with a surface more than
+/// `eps` above `p`.
+fn covers_above(tri: &Tri, p: Point3, eps: f64) -> bool {
+    let [a, b, c] = *tri;
+    let det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+    if det.abs() < 1e-14 {
+        return false;
+    }
+    let u = ((p.x - a.x) * (c.y - a.y) - (c.x - a.x) * (p.y - a.y)) / det;
+    let v = ((b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y)) / det;
+    let w = 1.0 - u - v;
+    let tol = 1e-9;
+    if u < -tol || v < -tol || w < -tol {
+        return false;
+    }
+    let z = w * a.z + u * b.z + v * c.z;
+    z > p.z + eps
+}
+
 /// The mesh with every triangle's winding reversed, so its outward side is inverted.
 #[must_use]
 pub fn flip(mesh: &Mesh) -> Mesh {
