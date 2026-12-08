@@ -30,6 +30,7 @@ mod edit;
 pub mod file;
 mod modify;
 pub mod pick;
+mod track;
 mod vp;
 
 /// The view of the drawing: the world point at the centre of the viewport and the scale.
@@ -92,6 +93,8 @@ pub struct App {
     fillet_radius: f64,
     fillet_radius_pending: bool,
     file: file::FileState,
+    /// Object snap tracking and selection cycling state.
+    track: track::TrackState,
 }
 
 /// Commands the application runs itself, because the command session does not have them.
@@ -171,6 +174,7 @@ impl App {
             fillet_radius: 0.0,
             fillet_radius_pending: false,
             file: file::FileState::default(),
+            track: track::TrackState::default(),
         }
     }
 
@@ -401,6 +405,7 @@ impl App {
                 self.prompt = "Enter mode [ON/OFF]:".to_string();
                 self.pending = Some(Pending::Mode(name));
             }
+            "DSETTINGS" => self.shell.acad.draft.open_on(0),
             "MENUBAR" => self.shell.acad.menubar = !self.shell.acad.menubar,
             "COMMANDLINE" => self.shell.acad.show_cmdline = true,
             "TOOLPALETTES" => self.shell.acad.show_palettes = !self.shell.acad.show_palettes,
@@ -506,7 +511,7 @@ impl App {
             }
         } else {
             let tol = PICK_RADIUS_PX / self.view.px_per_unit;
-            let hit = self.pick(point, tol);
+            let hit = self.pick_for_click(point, tol);
             let mut set = if self.shift_held || self.pending.is_some() {
                 self.selected_handles()
             } else {
@@ -883,6 +888,7 @@ impl mcad_ui::shell::ShellApp for App {
         // Function keys toggle the drafting modes.
         for key in [
             egui::Key::F3,
+            egui::Key::F5,
             egui::Key::F7,
             egui::Key::F8,
             egui::Key::F9,

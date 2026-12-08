@@ -14,6 +14,7 @@ use winit::window::{Window, WindowId};
 pub mod acad;
 pub mod conflicts;
 pub mod dcl;
+pub mod drafting;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod host;
 pub mod icons;

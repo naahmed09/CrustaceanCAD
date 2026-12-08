@@ -109,6 +109,8 @@ pub const ALIASES: &[(&str, &str)] = &[
     ("MS", "MSPACE"),
     ("PS", "PSPACE"),
     ("OS", "OSNAP"),
+    ("DS", "DSETTINGS"),
+    ("SE", "DSETTINGS"),
     ("ID", "ID"),
     ("PU", "PURGE"),
     ("RE", "REGEN"),
@@ -473,6 +475,8 @@ pub struct AcadState {
     pub show_cmdline: bool,
     /// Annotation scale label.
     pub anno_scale: String,
+    /// Snap and grid spacing, polar increment, units, workspace and the settings window.
+    pub draft: crate::drafting::DraftSettings,
 }
 
 impl Default for AcadState {
@@ -508,6 +512,7 @@ impl Default for AcadState {
             show_navbar: true,
             show_cmdline: true,
             anno_scale: "1:1".to_string(),
+            draft: crate::drafting::DraftSettings::default(),
         }
     }
 }
@@ -524,6 +529,10 @@ impl AcadState {
             egui::Key::F10 => ("Polar", &mut self.polar),
             egui::Key::F11 => ("Object Snap Tracking", &mut self.otrack),
             egui::Key::F12 => ("Dynamic Input", &mut self.dynin),
+            egui::Key::F5 => {
+                let plane = self.draft.next_iso_plane();
+                return Some(format!("<Isoplane {plane}>"));
+            }
             _ => return None,
         };
         *flag = !*flag;
@@ -634,6 +643,7 @@ pub fn top(ctx: &Context, st: &mut ShellState, title: &str) {
     doc_tabs(ctx, st);
     app_menu(ctx, st);
     popups(ctx, st);
+    crate::drafting::settings_window(ctx, &mut st.acad);
 }
 
 fn title_bar(ctx: &Context, st: &mut ShellState, title: &str) {
@@ -1531,13 +1541,24 @@ fn popups(ctx: &Context, st: &mut ShellState) {
     let mut note: Option<String> = None;
     type StateEdit = Box<dyn FnOnce(&mut AcadState)>;
     let mut action: Option<StateEdit> = None;
+    // Status bar drop-downs open upward from their button.
+    let from_status = kind.starts_with("st:");
     let area = egui::Area::new(egui::Id::new("acad_popup"))
         .fixed_pos(anchor)
+        .pivot(if from_status {
+            Align2::RIGHT_BOTTOM
+        } else {
+            Align2::LEFT_TOP
+        })
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
             Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(150.0);
-                if let Some(cmd) = kind.strip_prefix("alt:") {
+                if let Some(rest) = kind.strip_prefix("st:") {
+                    if crate::drafting::status_popup(ui, rest, &mut st.acad) {
+                        chosen = Some(String::new());
+                    }
+                } else if let Some(cmd) = kind.strip_prefix("alt:") {
                     for (label, c) in alternates(cmd) {
                         if ui.selectable_label(false, *label).clicked() {
                             chosen = Some((*c).to_string());
@@ -1849,7 +1870,12 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
             p.text(
                 pos2(x, full.center().y),
                 Align2::LEFT_CENTER,
-                format!("{:.4}, {:.4}, 0.0000", c[0], c[1]),
+                format!(
+                    "{}, {}, {}",
+                    st.acad.draft.units.format(c[0]),
+                    st.acad.draft.units.format(c[1]),
+                    st.acad.draft.units.format(0.0)
+                ),
                 FontId::monospace(12.0),
                 TEXT_DIM,
             );
@@ -1857,15 +1883,23 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
             // Toggles from the right edge.
             let mut rx = full.max.x - 6.0;
             // Customization and workspace.
-            for (key, ic, tip) in [
-                ("custom", "menu", "Customization"),
-                ("units", "units", "Units: Decimal"),
-                ("gear", "gear", "Workspace: Drafting & Annotation"),
-            ] {
+            for (key, ic) in [("custom", "menu"), ("units", "units"), ("ws", "gear")] {
+                let tip = match key {
+                    "custom" => "Customization".to_string(),
+                    "units" => format!("Units: {}", st.acad.draft.units.name()),
+                    _ => format!(
+                        "Workspace: {}",
+                        crate::drafting::WORKSPACES[st.acad.draft.workspace]
+                    ),
+                };
                 let b = Rect::from_min_size(pos2(rx - 24.0, full.min.y + 2.0), vec2(24.0, 22.0));
                 let r = hit(ui, b, key).on_hover_text(tip);
                 hover_bg(&p, b, &r, false);
                 icons::draw(&p, b.shrink(4.0), ic);
+                if r.clicked() {
+                    st.acad.popup = Some(format!("st:{key}"));
+                    st.popup_anchor = Some(pos2(b.max.x, b.min.y));
+                }
                 rx -= 26.0;
             }
             let scale = st.acad.anno_scale.clone();
@@ -1880,7 +1914,10 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
                 FontId::proportional(12.0),
                 TEXT,
             );
-            let _ = r;
+            if r.clicked() {
+                st.acad.popup = Some("st:scale".to_string());
+                st.popup_anchor = Some(pos2(b.max.x, b.min.y));
+            }
             rx -= sw + 8.0;
             let toggles: [(&str, &str, &str); 12] = [
                 ("selcycle", "selcycle", "Selection Cycling"),
@@ -1897,6 +1934,9 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
                 ("model", "viewcube", "Model or Paper space"),
             ];
             for (key, ic, tip) in toggles {
+                if !st.acad.draft.shows(key) {
+                    continue;
+                }
                 let b = Rect::from_min_size(pos2(rx - 26.0, full.min.y + 1.0), vec2(26.0, 24.0));
                 let r = hit(ui, b, key).on_hover_text(tip);
                 let on = match key {
@@ -1915,8 +1955,31 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
                 };
                 hover_bg(&p, b, &r, on);
                 icons::draw(&p, b.shrink(5.0), ic);
+                if r.secondary_clicked() && matches!(key, "grid" | "snap" | "polar" | "otrack") {
+                    st.acad.draft.open_on(if key == "polar" || key == "otrack" {
+                        1
+                    } else {
+                        0
+                    });
+                }
                 if r.clicked() {
+                    let state = if on { "off" } else { "on" };
+                    let line = match key {
+                        "selcycle" => Some(format!("<Selection cycling {state}>")),
+                        "lweight" => Some(format!("<Lineweight display {state}>")),
+                        "otrack" => Some(format!("<Object Snap Tracking {state}>")),
+                        "iso" => Some(format!(
+                            "<Isometric drafting {state}> Isoplane {} (F5 changes plane)",
+                            crate::drafting::ISO_PLANES[st.acad.draft.iso_plane]
+                        )),
+                        "transp" => Some(format!(
+                            "<Transparency display {state}> Object transparency is not stored in this edition yet, so nothing changes on screen."
+                        )),
+                        _ => None,
+                    };
+                    st.acad.notes.extend(line);
                     match key {
+                        "model" => crate::drafting::toggle_space(&mut st.acad),
                         "selcycle" => st.acad.selcycle = !on,
                         "transp" => st.acad.transp = !on,
                         "lweight" => st.acad.lweight = !on,
@@ -1939,13 +2002,20 @@ pub fn status_bar(ctx: &Context, st: &mut ShellState) {
             } else {
                 "PAPER"
             };
+            let lw = text_w(ui, label, 12.0) + 10.0;
+            let lb = Rect::from_min_size(pos2(rx - 8.0 - lw, full.min.y + 2.0), vec2(lw, 22.0));
+            let lr = hit(ui, lb, "modellabel").on_hover_text("Switch between Model and Layout");
+            hover_bg(&p, lb, &lr, false);
             p.text(
-                pos2(rx - 8.0, full.center().y),
-                Align2::RIGHT_CENTER,
+                lb.center(),
+                Align2::CENTER_CENTER,
                 label,
                 FontId::proportional(12.0),
                 TEXT,
             );
+            if lr.clicked() {
+                crate::drafting::toggle_space(&mut st.acad);
+            }
         });
 }
 

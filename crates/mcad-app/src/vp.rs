@@ -207,34 +207,54 @@ impl App {
 
     /// The point a click at `pos` gives: object snap first, then polar or ortho from the last
     /// point, then grid snap.
-    fn resolve_point(&self, center: Pos2, pos: Pos2, shift: bool) -> ([f64; 2], Option<SnapKind>) {
+    pub(crate) fn resolve_point(
+        &self,
+        center: Pos2,
+        pos: Pos2,
+        shift: bool,
+    ) -> ([f64; 2], Option<SnapKind>) {
         let raw = to_world(&self.view, center, pos);
         if let Some((p, k)) = self.osnap_at(center, pos) {
             return (p, Some(k));
         }
+        // Object snap tracking: a point on a line from an acquired snap point.
+        if let Some((p, _)) = self.tracked(raw) {
+            return (p, None);
+        }
         let mut p = raw;
+        let a = &self.shell.acad;
         if let Some(from) = self.last_point {
             let (dx, dy) = (p[0] - from[0], p[1] - from[1]);
-            let ortho = self.shell.acad.ortho != shift;
-            if ortho {
+            let ortho = a.ortho != shift;
+            if ortho && a.iso {
+                p = super::track::iso_ortho(from, p, a.draft.iso_axes());
+            } else if ortho {
                 if dx.abs() >= dy.abs() {
                     p = [p[0], from[1]];
                 } else {
                     p = [from[0], p[1]];
                 }
-            } else if self.shell.acad.polar {
-                let ang = dy.atan2(dx).to_degrees();
-                let near = (ang / 90.0).round() * 90.0;
-                if (ang - near).abs() < 5.0 {
-                    let len = dx.hypot(dy);
-                    let r = near.to_radians();
-                    p = [from[0] + len * r.cos(), from[1] + len * r.sin()];
+            } else if a.polar {
+                if let Some(q) = super::track::polar_snap(from, p, a.draft.polar_increment, 5.0) {
+                    p = q;
                 }
             }
         }
-        if self.shell.acad.snap {
-            let s = 0.5;
-            p = [(p[0] / s).round() * s, (p[1] / s).round() * s];
+        if a.snap {
+            let constrained = a.ortho != shift || (a.polar && p != raw);
+            match self.last_point {
+                // Along an ortho or polar line, snap the distance so the line stays straight.
+                Some(from) if constrained => {
+                    let (dx, dy) = (p[0] - from[0], p[1] - from[1]);
+                    let len = dx.hypot(dy);
+                    if len > 0.0 {
+                        let s = a.draft.snap_spacing;
+                        let k = (len / s).round() * s / len;
+                        p = [from[0] + dx * k, from[1] + dy * k];
+                    }
+                }
+                _ => p = self.grid_snap(p),
+            }
         }
         (p, None)
     }
@@ -265,11 +285,95 @@ impl App {
         };
     }
 
+    /// Draws the acquired tracking points and the lines the cursor is following.
+    fn draw_tracking(&self, painter: &egui::Painter, rect: Rect, center: Pos2, cursor: Pos2) {
+        if !(self.shell.acad.otrack && self.shell.acad.osnap) {
+            return;
+        }
+        let col = Color32::from_rgb(120, 230, 150);
+        let clip = painter.with_clip_rect(rect);
+        for a in &self.track.acquired {
+            let s = to_screen(&self.view, center, *a);
+            let ms = Stroke::new(1.5_f32, col);
+            clip.line_segment([s - vec2(4.0, 0.0), s + vec2(4.0, 0.0)], ms);
+            clip.line_segment([s - vec2(0.0, 4.0), s + vec2(0.0, 4.0)], ms);
+        }
+        let world = to_world(&self.view, center, cursor);
+        if let Some((_, guides)) = self.tracked(world) {
+            for g in guides {
+                let from = to_screen(&self.view, center, g.from);
+                let r = g.angle.to_radians();
+                let d = vec2(r.cos() as f32, -(r.sin() as f32)) * 4000.0;
+                clip.add(Shape::dashed_line(
+                    &[from - d, from + d],
+                    Stroke::new(1.0_f32, col),
+                    2.0,
+                    4.0,
+                ));
+            }
+        }
+    }
+
+    /// Draws an isometric grid: lines along the two axes of the current plane.
+    fn draw_iso_grid(&self, painter: &egui::Painter, rect: Rect, center: Pos2, step: f64) {
+        let axes = self.shell.acad.draft.iso_axes();
+        let (u, v) = (axes[0].to_radians(), axes[1].to_radians());
+        let (ud, vd) = ([u.cos(), u.sin()], [v.cos(), v.sin()]);
+        let det = ud[0] * vd[1] - ud[1] * vd[0];
+        let ppu = self.view.px_per_unit;
+        let (hw, hh) = (
+            f64::from(rect.width()) / 2.0 / ppu,
+            f64::from(rect.height()) / 2.0 / ppu,
+        );
+        let c = self.view.center;
+        // Range of lattice coordinates covered by the view corners.
+        let (mut amin, mut amax, mut bmin, mut bmax) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let (px, py) = (c[0] + sx * hw, c[1] + sy * hh);
+            let a = (px * vd[1] - py * vd[0]) / det;
+            let b = (ud[0] * py - ud[1] * px) / det;
+            amin = amin.min(a);
+            amax = amax.max(a);
+            bmin = bmin.min(b);
+            bmax = bmax.max(b);
+        }
+        let clip = painter.with_clip_rect(rect);
+        let minor = Color32::from_rgb(44, 53, 63);
+        let major = Color32::from_rgb(60, 71, 84);
+        let far = (hw + hh) * 2.0;
+        for (lo, hi, along, other) in [(amin, amax, vd, ud), (bmin, bmax, ud, vd)] {
+            let mut i = (lo / step).floor() as i64;
+            let mut n = 0;
+            while (i as f64) * step <= hi && n < 600 {
+                let t = i as f64 * step;
+                let o = [other[0] * t, other[1] * t];
+                let a = to_screen(
+                    &self.view,
+                    center,
+                    [o[0] - along[0] * far, o[1] - along[1] * far],
+                );
+                let b = to_screen(
+                    &self.view,
+                    center,
+                    [o[0] + along[0] * far, o[1] + along[1] * far],
+                );
+                let col = if i % 5 == 0 { major } else { minor };
+                clip.line_segment([a, b], Stroke::new(1.0_f32, col));
+                i += 1;
+                n += 1;
+            }
+        }
+    }
+
     fn draw_grid(&self, painter: &egui::Painter, rect: Rect, center: Pos2) {
         let ppu = self.view.px_per_unit;
-        let mut step = 1.0_f64;
+        let mut step = self.shell.acad.draft.grid_spacing.max(1e-6);
         while step * ppu < 9.0 {
             step *= 5.0;
+        }
+        if self.shell.acad.iso {
+            self.draw_iso_grid(painter, rect, center, step);
+            return;
         }
         let minor = Color32::from_rgb(44, 53, 63);
         let major = Color32::from_rgb(60, 71, 84);
@@ -534,7 +638,13 @@ impl App {
         }
         let view = self.view;
         let selected = self.selected_handles();
-        let stroke = Stroke::new(1.2_f32, ENTITY);
+        // With lineweight display on, objects show the default 0.25 mm weight as a heavier line.
+        let lw = if self.shell.acad.lweight {
+            2.2_f32
+        } else {
+            1.2
+        };
+        let stroke = Stroke::new(lw, ENTITY);
         let pre = Stroke::new(2.4_f32, Color32::from_rgb(190, 225, 255));
         let preview = Stroke::new(1.2_f32, Color32::from_rgb(130, 200, 255));
 
@@ -546,6 +656,20 @@ impl App {
                 (Some(to_screen(&view, center, p)), k)
             }
         });
+        // Object snap tracking: hold on a snap point to acquire it.
+        let a = &self.shell.acad;
+        if a.otrack && a.osnap && !idle {
+            let now = ui.input(|i| i.time);
+            let at = snap_kind.and(cursor).map(|c| to_world(&view, center, c));
+            self.track.hover_snap(at, now);
+            if self.track.hover.is_some_and(|(_, t)| t.is_finite()) {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(120));
+            }
+        } else if !self.track.acquired.is_empty() || self.track.hover.is_some() {
+            self.track.acquired.clear();
+            self.track.hover = None;
+        }
         let hovered_entity = if idle {
             hover.and_then(|h| {
                 let w = to_world(&view, center, h);
@@ -573,7 +697,7 @@ impl App {
                         &view,
                         center,
                         geometry,
-                        Stroke::new(1.6_f32, Color32::from_rgb(235, 245, 255)),
+                        Stroke::new(lw + 0.4, Color32::from_rgb(235, 245, 255)),
                         true,
                     );
                 } else if hovered_entity == Some(o.handle) {
@@ -770,8 +894,18 @@ impl App {
             self.shell.acad.cursor = to_world(&view, center, c);
             let arm = (rect.width().max(rect.height()) * 0.025).max(14.0);
             let cross = Stroke::new(1.0_f32, Color32::from_rgb(245, 247, 250));
-            painter.line_segment([c - vec2(arm, 0.0), c + vec2(arm, 0.0)], cross);
-            painter.line_segment([c - vec2(0.0, arm), c + vec2(0.0, arm)], cross);
+            if self.shell.acad.iso {
+                // Isometric drafting: the cross-hair follows the axes of the current plane.
+                for deg in self.shell.acad.draft.iso_axes() {
+                    let r = deg.to_radians();
+                    let d = vec2(r.cos() as f32, -(r.sin() as f32)) * arm;
+                    painter.line_segment([c - d, c + d], cross);
+                }
+            } else {
+                painter.line_segment([c - vec2(arm, 0.0), c + vec2(arm, 0.0)], cross);
+                painter.line_segment([c - vec2(0.0, arm), c + vec2(0.0, arm)], cross);
+            }
+            self.draw_tracking(&painter, rect, center, c);
             if idle {
                 painter.rect_stroke(
                     Rect::from_center_size(c, vec2(10.0, 10.0)),
