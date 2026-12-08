@@ -36,7 +36,10 @@ fn sample_document() -> mcad_dxf::reader::Document {
 fn sample_reads_entities_tables_and_objects() {
     let doc = sample_document();
     assert!(doc.report.warnings.is_empty(), "{:?}", doc.report.warnings);
-    assert_eq!(doc.report.unknown_objects, 1, "POINT is kept as unknown");
+    assert_eq!(
+        doc.report.unknown_objects, 0,
+        "POINT is modelled since P11.8"
+    );
     assert!(doc.db.table_lookup(TableKind::Layer, "walls").is_some());
     assert!(doc.db.audit().is_clean());
     assert_eq!(doc.db.header().len(), 2);

@@ -85,6 +85,11 @@ impl NurbsCurve {
         &self.points
     }
 
+    /// Weights, one per control point (all 1 for a non-rational curve).
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
+    }
+
     /// Knot vector.
     pub fn knots(&self) -> &[f64] {
         &self.knots

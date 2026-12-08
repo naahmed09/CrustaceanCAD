@@ -130,6 +130,12 @@ fn write_entity(
         Entity::Circle(_) => "CIRCLE",
         Entity::Arc { .. } => "ARC",
         Entity::Text { .. } => "TEXT",
+        Entity::Polyline(_) => "LWPOLYLINE",
+        Entity::Ellipse(_) => "ELLIPSE",
+        Entity::Spline(_) => "SPLINE",
+        Entity::Point(_) => "POINT",
+        Entity::Ray { .. } => "RAY",
+        Entity::Xline { .. } => "XLINE",
     };
     push(0, s(type_name));
     push(5, s(&format!("{handle}")));
@@ -164,6 +170,63 @@ fn write_entity(
             push(10, r(at.x));
             push(20, r(at.y));
             push(1, s(value));
+        }
+        Entity::Polyline(pl) => {
+            push(
+                90,
+                RawValue::Int(i64::try_from(pl.vertices.len()).unwrap_or(i64::MAX)),
+            );
+            push(70, RawValue::Int(i64::from(pl.closed)));
+            for v in &pl.vertices {
+                push(10, r(v.point.x));
+                push(20, r(v.point.y));
+                push(42, r(v.bulge));
+            }
+        }
+        Entity::Ellipse(el) => {
+            push(10, r(el.center.x));
+            push(20, r(el.center.y));
+            push(11, r(el.major.x));
+            push(21, r(el.major.y));
+            push(40, r(el.ratio));
+            push(41, r(el.start));
+            push(42, r(el.end));
+        }
+        Entity::Spline(c) => {
+            // Flag 8 marks a planar spline. Counts are written so a reader can check them.
+            push(70, RawValue::Int(8));
+            push(
+                71,
+                RawValue::Int(i64::try_from(c.degree()).unwrap_or(i64::MAX)),
+            );
+            push(
+                72,
+                RawValue::Int(i64::try_from(c.knots().len()).unwrap_or(i64::MAX)),
+            );
+            push(
+                73,
+                RawValue::Int(i64::try_from(c.control_points().len()).unwrap_or(i64::MAX)),
+            );
+            for k in c.knots() {
+                push(40, r(*k));
+            }
+            for p in c.control_points() {
+                push(10, r(p.x));
+                push(20, r(p.y));
+            }
+            for w in c.weights() {
+                push(41, r(*w));
+            }
+        }
+        Entity::Point(p) => {
+            push(10, r(p.x));
+            push(20, r(p.y));
+        }
+        Entity::Ray { origin, direction } | Entity::Xline { origin, direction } => {
+            push(10, r(origin.x));
+            push(20, r(origin.y));
+            push(11, r(direction.x));
+            push(21, r(direction.y));
         }
     }
     for (c, v) in extra {

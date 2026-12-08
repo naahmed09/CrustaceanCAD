@@ -230,6 +230,12 @@ fn entity_type(e: &Entity) -> &'static str {
         Entity::Circle(_) => "CIRCLE",
         Entity::Arc { .. } => "ARC",
         Entity::Text { .. } => "TEXT",
+        Entity::Polyline(_) => "LWPOLYLINE",
+        Entity::Ellipse(_) => "ELLIPSE",
+        Entity::Spline(_) => "SPLINE",
+        Entity::Point(_) => "POINT",
+        Entity::Ray { .. } => "RAY",
+        Entity::Xline { .. } => "XLINE",
     }
 }
 
@@ -272,6 +278,42 @@ fn object_alist(h: Handle, rec: &ObjectRecord) -> Option<Value> {
                 Entity::Text { at, value } => {
                     items.push(point_code(10, *at));
                     items.push(pair(1, Value::Str(value.clone())));
+                }
+                Entity::Polyline(pl) => {
+                    let n = i64::try_from(pl.vertices.len()).unwrap_or(i64::MAX);
+                    items.push(pair(90, Value::Int(n)));
+                    items.push(pair(70, Value::Int(i64::from(pl.closed))));
+                    for v in &pl.vertices {
+                        items.push(point_code(10, v.point));
+                        items.push(pair(42, Value::Real(v.bulge)));
+                    }
+                }
+                Entity::Ellipse(el) => {
+                    items.push(point_code(10, el.center));
+                    items.push(point_code(11, Point2::new(el.major.x, el.major.y)));
+                    items.push(pair(40, Value::Real(el.ratio)));
+                    items.push(pair(41, Value::Real(el.start)));
+                    items.push(pair(42, Value::Real(el.end)));
+                }
+                Entity::Spline(c) => {
+                    let degree = i64::try_from(c.degree()).unwrap_or(i64::MAX);
+                    items.push(pair(71, Value::Int(degree)));
+                    for p in c.control_points() {
+                        items.push(point_code(10, *p));
+                    }
+                    for k in c.knots() {
+                        items.push(pair(40, Value::Real(*k)));
+                    }
+                    for w in c.weights() {
+                        items.push(pair(41, Value::Real(*w)));
+                    }
+                }
+                Entity::Point(p) => {
+                    items.push(point_code(10, *p));
+                }
+                Entity::Ray { origin, direction } | Entity::Xline { origin, direction } => {
+                    items.push(point_code(10, *origin));
+                    items.push(point_code(11, Point2::new(direction.x, direction.y)));
                 }
             }
             for (code, raw) in extra {
@@ -481,6 +523,38 @@ fn entity_bounds(e: &Entity) -> Bounds2 {
         Entity::Circle(c) => around(c.center, c.radius),
         Entity::Arc { arc, .. } => around(arc.center, arc.radius),
         Entity::Text { at, .. } => Bounds2::from_corners(*at, *at),
+        Entity::Point(p) => Bounds2::from_corners(*p, *p),
+        Entity::Polyline(pl) => points_bounds(pl.vertices.iter().map(|v| v.point)),
+        // A bulge can reach past its vertices, so this box is not conservative for bulged
+        // segments. It is exact for straight polylines.
+        Entity::Ellipse(el) => {
+            let r = (el.major.x * el.major.x + el.major.y * el.major.y).sqrt();
+            around(el.center, r)
+        }
+        // A B-spline lies inside the hull of its control points when weights are positive.
+        Entity::Spline(c) => points_bounds(c.control_points().iter().copied()),
+        // Rays and xlines are unbounded. Their box is the origin only, so box selection is
+        // approximate for them.
+        Entity::Ray { origin, .. } | Entity::Xline { origin, .. } => {
+            Bounds2::from_corners(*origin, *origin)
+        }
+    }
+}
+
+/// The box around a set of points, or the origin when there are none.
+fn points_bounds(points: impl Iterator<Item = Point2>) -> Bounds2 {
+    let mut lo = Point2::new(f64::INFINITY, f64::INFINITY);
+    let mut hi = Point2::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut any = false;
+    for p in points {
+        any = true;
+        lo = Point2::new(lo.x.min(p.x), lo.y.min(p.y));
+        hi = Point2::new(hi.x.max(p.x), hi.y.max(p.y));
+    }
+    if any {
+        Bounds2::from_corners(lo, hi)
+    } else {
+        Bounds2::from_corners(Point2::new(0.0, 0.0), Point2::new(0.0, 0.0))
     }
 }
 

@@ -23,9 +23,9 @@ Every row that is not `none` must name its tests in the Tests column. `tools/cor
 | Round trip, DXF corpus | Files | none | — | The gate needs a real corpus. The repository has two seed files |
 | PDF / SVG / PNG export | Files | write | `crates/mcad-plot/tests` (pdf and raster unit tests) | Paths only. No text, hatches or images. No anti-aliasing. Not compared with reference output |
 | Lines, arcs, circles | Drawing model | round-trip | `crates/mcad-dxf/tests/roundtrip.rs`, `crates/mcad-db` tests | Entity model has LINE, CIRCLE and ARC. Round trip on our own corpus only |
-| Polylines and ellipses | Drawing model | none | — | Geometry exists (`mcad-geom`, P1.2). No entity in the drawing model, so they do not load or save |
-| Splines (NURBS) | Drawing model | none | `crates/mcad-geom` NURBS tests | Geometry only (P1.3). No entity in the drawing model |
-| Rays, xlines, points | Drawing model | none | — | Not in the entity model |
+| Polylines and ellipses | Drawing model | round-trip | `crates/mcad-dxf/tests/new_entities.rs`, `crates/mcad-cmd/src/dbcmd.rs` tests | LWPOLYLINE (with bulges) and ELLIPSE entities, drawn with PLINE and ELLIPSE. Round trip on our own documents only. Polylines without a vertex count are kept as unknown |
+| Splines (NURBS) | Drawing model | round-trip | `crates/mcad-dxf/tests/new_entities.rs`, `crates/mcad-cmd/src/dbcmd.rs` tests | SPLINE entity, drawn with SPLINE as an interpolating cubic. Round trip on our own documents only. Not checked against AutoCAD's knot rules |
+| Rays, xlines, points | Drawing model | round-trip | `crates/mcad-dxf/tests/new_entities.rs`, `crates/mcad-cmd/src/dbcmd.rs` tests | POINT, RAY and XLINE entities. Rays and xlines are unbounded, so box selection and clipping treat them approximately |
 | TEXT | Drawing model | round-trip | `crates/mcad-dxf/tests/roundtrip.rs` | Entity holds position and string only. No font or height is modelled |
 | MTEXT | Drawing model | none | `crates/mcad-text` tests | Inline-code parser and editor model only (P3.4, P6.5). No MTEXT entity |
 | Dimensions and DIMSTYLE | Drawing model | edit | `crates/mcad-dim` tests, `crates/mcad-db/src/dimstyle.rs` tests | Generation and 20 DIM variables in code. Not stored in drawings. Blocks unvalidated against AutoCAD |
@@ -47,11 +47,11 @@ Every row that is not `none` must name its tests in the Tests column. `tools/cor
 | 3D solids and surfaces | Drawing model | edit | `crates/mcad-brep/tests` | Planar booleans, blends, sections and curved primitives in code (Phase 10). No SAT or DWG 3D data |
 | SAT read/write | Drawing model | none | — | INCOMPLETE. Awaiting the SAT spec and AutoCAD files |
 | 3D views and visual styles | Drawing model | edit | `crates/mcad-render/tests/view3d.rs` | CPU renderer with hidden-line edges. No GPU path. Golden digests are regression baselines, not reference renders |
-| Command line and aliases | Interaction | edit | `crates/mcad-cmd/tests/customize.rs`, `crates/mcad-cmd` tests | Command framework and alias model. The typed command line does not reach the database yet |
+| Command line and aliases | Interaction | edit | `crates/mcad-cmd/tests/customize.rs`, `crates/mcad-cmd/src/dbcmd.rs` tests | Command framework, aliases and the draw commands (LINE, CIRCLE, ARC, RECTANG, POLYGON, POINT, RAY, XLINE, PLINE, ELLIPSE, SPLINE) store into an attached drawing. No UI prompt window |
 | System variables | Interaction | edit | `crates/mcad-cmd::sysvar` tests | Five variables. Defaults and ranges are ours |
 | Object snaps, tracking, dynamic input | Interaction | edit | `crates/mcad-cmd::snap` tests | Some snaps only. No tangent, extension, parallel or apparent intersection. No tracking or dynamic input |
 | Grips, selection modes, QSELECT | Interaction | edit | `crates/mcad-cmd::selection`, `manage` tests | Box selection uses bounding boxes, so it is approximate. No QSELECT dialog |
-| Undo and redo | Interaction | edit | `crates/mcad-db/src/txn.rs` tests, proptest | Journal works in the model. UNDO is not wired to the command line |
+| Undo and redo | Interaction | edit | `crates/mcad-db/src/txn.rs` tests, `crates/mcad-cmd/src/dbcmd.rs` tests | Journal works. UNDO and REDO are wired to the typed command line. A drafter `U` inside a LINE sequence does not reach the database (see dbcmd notes) |
 | Ribbon and workspaces | Interaction | edit | `crates/mcad-ui` ribbon, workspace and theme tests | Model only. Nothing is drawn |
 | Customization (CUI) | Interaction | edit | `crates/mcad-cmd/tests/customize.rs` | Aliases only. No CUI format, no editor UI |
 | Tool palettes | Interaction | edit | `crates/mcad-ui/tests/palette.rs` | Model only. Drag gesture and drawing not done |

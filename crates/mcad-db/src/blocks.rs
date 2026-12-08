@@ -128,11 +128,14 @@ pub enum BlockError {
     TooDeep,
     /// A circle or arc would become an ellipse under non-uniform scale.
     NonUniformScale,
+    /// A spline or polyline could not be rebuilt after the transform.
+    Rebuild(String),
 }
 
 impl std::fmt::Display for BlockError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Rebuild(what) => write!(f, "could not transform {what}"),
             Self::UndefinedBlock(n) => write!(f, "insert refers to undefined block {n}"),
             Self::Cycle(n) => write!(f, "block {n} contains itself"),
             Self::TooDeep => write!(f, "block nesting is deeper than {MAX_DEPTH}"),
@@ -254,7 +257,64 @@ pub fn transform_entity(e: &Entity, t: &Transform2) -> Result<Entity, BlockError
             at: t.apply(*at),
             value: value.clone(),
         },
+        Entity::Point(p) => Entity::Point(t.apply(*p)),
+        Entity::Ray { origin, direction } => Entity::Ray {
+            origin: t.apply(*origin),
+            direction: apply_vector(t, *direction),
+        },
+        Entity::Xline { origin, direction } => Entity::Xline {
+            origin: t.apply(*origin),
+            direction: apply_vector(t, *direction),
+        },
+        Entity::Polyline(pl) => {
+            // A bulge is an arc's shape, so it survives only uniform scale. A reflection
+            // turns it the other way round, so its sign flips.
+            scaled_radius(1.0, t)?;
+            let [a, b, c, d, _, _] = t.m;
+            let mirrored = a * d - b * c < 0.0;
+            Entity::Polyline(mcad_geom::Polyline2 {
+                vertices: pl
+                    .vertices
+                    .iter()
+                    .map(|v| mcad_geom::Vertex2 {
+                        point: t.apply(v.point),
+                        bulge: if mirrored { -v.bulge } else { v.bulge },
+                    })
+                    .collect(),
+                closed: pl.closed,
+            })
+        }
+        Entity::Ellipse(el) => {
+            scaled_radius(1.0, t)?;
+            Entity::Ellipse(mcad_geom::Ellipse2 {
+                center: t.apply(el.center),
+                major: apply_vector(t, el.major),
+                ratio: el.ratio,
+                start: el.start,
+                end: el.end,
+            })
+        }
+        Entity::Spline(curve) => {
+            let points: Vec<Point2> = curve.control_points().iter().map(|p| t.apply(*p)).collect();
+            let rebuilt = mcad_geom::NurbsCurve::new(
+                curve.degree(),
+                curve.knots().to_vec(),
+                points,
+                curve.weights().to_vec(),
+            )
+            .map_err(|e| BlockError::Rebuild(format!("spline: {e}")))?;
+            Entity::Spline(rebuilt)
+        }
     })
+}
+
+/// The linear part of `t` applied to a vector (no translation).
+fn apply_vector(t: &Transform2, v: mcad_geom::Vector2) -> mcad_geom::Vector2 {
+    let [a, b, c, d, _, _] = t.m;
+    mcad_geom::Vector2 {
+        x: a * v.x + c * v.y,
+        y: b * v.x + d * v.y,
+    }
 }
 
 /// The radius after `t`. A transform that is a uniform scale and rotation keeps circles round.

@@ -62,6 +62,28 @@ pub enum Entity {
         /// Text contents.
         value: String,
     },
+    /// LWPOLYLINE: vertices with bulges, and whether it is closed.
+    Polyline(mcad_geom::Polyline2),
+    /// ELLIPSE (a full ellipse, or an arc of one, by its parameter range).
+    Ellipse(mcad_geom::Ellipse2),
+    /// SPLINE: a NURBS curve, as stored in the file.
+    Spline(mcad_geom::NurbsCurve),
+    /// POINT.
+    Point(Point2),
+    /// RAY: starts at `origin` and runs in `direction` without end.
+    Ray {
+        /// Start point.
+        origin: Point2,
+        /// Direction (not normalised).
+        direction: mcad_geom::Vector2,
+    },
+    /// XLINE: a construction line through `origin` in both directions.
+    Xline {
+        /// A point on the line.
+        origin: Point2,
+        /// Direction (not normalised).
+        direction: mcad_geom::Vector2,
+    },
 }
 
 /// One group-code value kept verbatim for objects we do not understand.

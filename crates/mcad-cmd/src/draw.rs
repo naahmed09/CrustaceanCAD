@@ -31,6 +31,21 @@ pub enum Step {
 #[derive(Debug, Clone, PartialEq)]
 enum State {
     Idle,
+    Point,
+    Ray {
+        origin: Option<Point2>,
+        infinite: bool,
+    },
+    Pline {
+        points: Vec<Point2>,
+    },
+    Ellipse {
+        center: Option<Point2>,
+        axis: Option<Point2>,
+    },
+    Spline {
+        fit: Vec<Point2>,
+    },
     Line {
         prev: Option<Point2>,
         first: Option<Point2>,
@@ -154,6 +169,21 @@ impl Drafter {
             "ARC" | "A" => State::Arc { points: Vec::new() },
             "RECTANG" | "REC" => State::Rectang { first: None },
             "POLYGON" | "POL" => State::PolygonSides,
+            "POINT" | "PO" => State::Point,
+            "RAY" => State::Ray {
+                origin: None,
+                infinite: false,
+            },
+            "XLINE" | "XL" => State::Ray {
+                origin: None,
+                infinite: true,
+            },
+            "PLINE" | "PL" => State::Pline { points: Vec::new() },
+            "ELLIPSE" | "EL" => State::Ellipse {
+                center: None,
+                axis: None,
+            },
+            "SPLINE" | "SPL" => State::Spline { fit: Vec::new() },
             other => return Err(format!("{other} is not supported yet")),
         };
         Ok(Step::Ask(self.prompt()))
@@ -162,6 +192,23 @@ impl Drafter {
     fn prompt(&self) -> String {
         match &self.state {
             State::Idle => String::new(),
+            State::Point => "Specify a point:".to_string(),
+            State::Ray {
+                origin: None,
+                infinite: false,
+            } => "Specify start point:".to_string(),
+            State::Ray {
+                origin: None,
+                infinite: true,
+            } => "Specify a point:".to_string(),
+            State::Ray { .. } => "Specify through point:".to_string(),
+            State::Pline { points } if points.is_empty() => "Specify start point:".to_string(),
+            State::Pline { .. } => "Specify next point or [Close], Enter to finish:".to_string(),
+            State::Ellipse { center: None, .. } => "Specify center of ellipse:".to_string(),
+            State::Ellipse { axis: None, .. } => "Specify endpoint of first axis:".to_string(),
+            State::Ellipse { .. } => "Specify distance to other axis:".to_string(),
+            State::Spline { fit } if fit.is_empty() => "Specify first point:".to_string(),
+            State::Spline { .. } => "Specify next point, Enter to finish:".to_string(),
             State::Line { prev: None, .. } => "Specify first point:".to_string(),
             State::Line { .. } => "Specify next point or [Undo]:".to_string(),
             State::Circle { center: None, .. } => "Specify center point for circle:".to_string(),
@@ -179,12 +226,23 @@ impl Drafter {
         }
     }
 
+    /// The prompt the running command is waiting on, or an empty string when none is running.
+    #[must_use]
+    pub fn current_prompt(&self) -> String {
+        self.prompt()
+    }
+
     /// Gives one line of input to the running command.
     pub fn input(&mut self, text: &str) -> Step {
         let text = text.trim();
         let last = self.last_point;
         match self.state.clone() {
             State::Idle => Step::Error("no command is running".to_string()),
+            State::Point => self.point_input(text, last),
+            State::Ray { origin, infinite } => self.ray_input(text, origin, infinite, last),
+            State::Pline { points } => self.pline_input(text, points, last),
+            State::Ellipse { center, axis } => self.ellipse_input(text, center, axis, last),
+            State::Spline { fit } => self.spline_input(text, fit, last),
             State::Line { prev, first, count } => self.line_input(text, prev, first, count, last),
             State::Circle { center, diameter } => self.circle_input(text, center, diameter, last),
             State::Arc { points } => self.arc_input(text, points, last),
@@ -239,6 +297,211 @@ impl Drafter {
                     _ => Step::Error("expected a radius or a point".to_string()),
                 },
             },
+        }
+    }
+
+    fn point_input(&mut self, text: &str, last: Option<Point2>) -> Step {
+        if text.is_empty() {
+            self.state = State::Idle;
+            return Step::Done;
+        }
+        match parse_point(text, last) {
+            Some(p) => {
+                self.entities.push(Entity::Point(p));
+                self.last_point = Some(p);
+                Step::Ask(self.prompt())
+            }
+            None => Step::Error("expected a point".to_string()),
+        }
+    }
+
+    /// RAY and XLINE: a start point, then a through point. Each pair makes one entity, and the
+    /// command asks again until Enter.
+    fn ray_input(
+        &mut self,
+        text: &str,
+        origin: Option<Point2>,
+        infinite: bool,
+        last: Option<Point2>,
+    ) -> Step {
+        if text.is_empty() {
+            self.state = State::Idle;
+            return Step::Done;
+        }
+        let Some(p) = parse_point(text, last) else {
+            return Step::Error("expected a point".to_string());
+        };
+        match origin {
+            None => {
+                self.state = State::Ray {
+                    origin: Some(p),
+                    infinite,
+                };
+                self.last_point = Some(p);
+                Step::Ask(self.prompt())
+            }
+            Some(o) => {
+                let direction = mcad_geom::Vector2 {
+                    x: p.x - o.x,
+                    y: p.y - o.y,
+                };
+                if direction.x == 0.0 && direction.y == 0.0 {
+                    return Step::Error("the through point must differ from the start".to_string());
+                }
+                self.entities.push(if infinite {
+                    Entity::Xline {
+                        origin: o,
+                        direction,
+                    }
+                } else {
+                    Entity::Ray {
+                        origin: o,
+                        direction,
+                    }
+                });
+                self.state = State::Ray {
+                    origin: None,
+                    infinite,
+                };
+                self.last_point = Some(p);
+                Step::Ask(self.prompt())
+            }
+        }
+    }
+
+    /// PLINE: straight segments through the points. Enter finishes it, and `C` closes it.
+    fn pline_input(&mut self, text: &str, mut points: Vec<Point2>, last: Option<Point2>) -> Step {
+        let upper = text.to_ascii_uppercase();
+        if text.is_empty() {
+            if points.len() < 2 {
+                return Step::Error("a polyline needs at least two points".to_string());
+            }
+            self.push_pline(points, false);
+            self.state = State::Idle;
+            return Step::Done;
+        }
+        if upper == "C" && points.len() >= 3 {
+            self.push_pline(points, true);
+            self.state = State::Idle;
+            return Step::Done;
+        }
+        match parse_point(text, last) {
+            Some(p) => {
+                points.push(p);
+                self.last_point = Some(p);
+                self.state = State::Pline { points };
+                Step::Ask(self.prompt())
+            }
+            None => Step::Error("expected a point, C or Enter".to_string()),
+        }
+    }
+
+    fn push_pline(&mut self, points: Vec<Point2>, closed: bool) {
+        let vertices = points
+            .into_iter()
+            .map(|point| mcad_geom::Vertex2 { point, bulge: 0.0 })
+            .collect();
+        self.entities
+            .push(Entity::Polyline(mcad_geom::Polyline2 { vertices, closed }));
+    }
+
+    /// ELLIPSE: centre, endpoint of the first axis, then the distance to the other axis from the
+    /// centre (a point or a number). The ellipse's ratio is that distance over the axis length.
+    fn ellipse_input(
+        &mut self,
+        text: &str,
+        center: Option<Point2>,
+        axis: Option<Point2>,
+        last: Option<Point2>,
+    ) -> Step {
+        let Some(p) = parse_point(text, last) else {
+            if let (Some(c), Some(a)) = (center, axis) {
+                if let Ok(d) = text.parse::<f64>() {
+                    return self.finish_ellipse(c, a, d);
+                }
+            }
+            return Step::Error("expected a point or a distance".to_string());
+        };
+        match (center, axis) {
+            (None, _) => {
+                self.state = State::Ellipse {
+                    center: Some(p),
+                    axis: None,
+                };
+                self.last_point = Some(p);
+                Step::Ask(self.prompt())
+            }
+            (Some(c), None) => {
+                if p.x == c.x && p.y == c.y {
+                    return Step::Error(
+                        "the axis endpoint must differ from the centre".to_string(),
+                    );
+                }
+                self.state = State::Ellipse {
+                    center: Some(c),
+                    axis: Some(p),
+                };
+                self.last_point = Some(p);
+                Step::Ask(self.prompt())
+            }
+            (Some(c), Some(a)) => {
+                // Perpendicular distance from the centre to the point, measured from the axis.
+                let (ux, uy) = (a.x - c.x, a.y - c.y);
+                let len = (ux * ux + uy * uy).sqrt();
+                let dist = ((p.x - c.x) * uy - (p.y - c.y) * ux).abs() / len;
+                self.finish_ellipse(c, a, dist)
+            }
+        }
+    }
+
+    fn finish_ellipse(&mut self, center: Point2, axis: Point2, other: f64) -> Step {
+        let major = mcad_geom::Vector2 {
+            x: axis.x - center.x,
+            y: axis.y - center.y,
+        };
+        let len = (major.x * major.x + major.y * major.y).sqrt();
+        let ratio = other / len;
+        if !(ratio.is_finite() && ratio > 0.0 && ratio <= 1.0) {
+            return Step::Error(
+                "the other axis must be positive and no longer than the first".to_string(),
+            );
+        }
+        self.entities.push(Entity::Ellipse(mcad_geom::Ellipse2 {
+            center,
+            major,
+            ratio,
+            start: 0.0,
+            end: std::f64::consts::TAU,
+        }));
+        self.state = State::Idle;
+        Step::Done
+    }
+
+    /// SPLINE: fit points through a cubic (or lower, with two or three points) interpolating
+    /// curve. Enter finishes it.
+    fn spline_input(&mut self, text: &str, mut fit: Vec<Point2>, last: Option<Point2>) -> Step {
+        if text.is_empty() {
+            if fit.len() < 2 {
+                return Step::Error("a spline needs at least two points".to_string());
+            }
+            let degree = (fit.len() - 1).min(3);
+            return match mcad_geom::NurbsCurve::interpolate(&fit, degree) {
+                Ok(curve) => {
+                    self.entities.push(Entity::Spline(curve));
+                    self.state = State::Idle;
+                    Step::Done
+                }
+                Err(e) => Step::Error(format!("could not fit the spline: {e}")),
+            };
+        }
+        match parse_point(text, last) {
+            Some(p) => {
+                fit.push(p);
+                self.last_point = Some(p);
+                self.state = State::Spline { fit };
+                Step::Ask(self.prompt())
+            }
+            None => Step::Error("expected a point or Enter".to_string()),
         }
     }
 
@@ -545,8 +808,10 @@ mod tests {
     #[test]
     fn unsupported_commands_say_so() {
         let mut d = Drafter::new();
-        assert!(d.start("PLINE").is_err());
-        assert!(d.start("ELLIPSE").is_err());
+        assert!(d.start("MTEXT").is_err());
+        assert!(d.start("HATCH").is_err());
+        // The new kinds are supported now.
+        assert!(d.start("PLINE").is_ok());
     }
 
     #[test]

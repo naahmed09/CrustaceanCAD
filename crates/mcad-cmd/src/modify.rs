@@ -219,6 +219,43 @@ pub fn stretch(entities: &[Entity], window: &Bounds2, dx: f64, dy: f64) -> Vec<E
                 at: shift(*at),
                 value: value.clone(),
             },
+            Entity::Point(p) => Entity::Point(shift(*p)),
+            Entity::Ray { origin, direction } => Entity::Ray {
+                origin: shift(*origin),
+                direction: *direction,
+            },
+            Entity::Xline { origin, direction } => Entity::Xline {
+                origin: shift(*origin),
+                direction: *direction,
+            },
+            Entity::Polyline(pl) => Entity::Polyline(mcad_geom::Polyline2 {
+                vertices: pl
+                    .vertices
+                    .iter()
+                    .map(|v| mcad_geom::Vertex2 {
+                        point: shift(v.point),
+                        bulge: v.bulge,
+                    })
+                    .collect(),
+                closed: pl.closed,
+            }),
+            Entity::Ellipse(el) => Entity::Ellipse(mcad_geom::Ellipse2 {
+                center: shift(el.center),
+                ..*el
+            }),
+            Entity::Spline(c) => {
+                let points: Vec<Point2> = c.control_points().iter().map(|p| shift(*p)).collect();
+                // Shifting keeps the knots and weights valid, so the rebuild cannot fail.
+                match mcad_geom::NurbsCurve::new(
+                    c.degree(),
+                    c.knots().to_vec(),
+                    points,
+                    c.weights().to_vec(),
+                ) {
+                    Ok(curve) => Entity::Spline(curve),
+                    Err(_) => e.clone(),
+                }
+            }
         })
         .collect()
 }

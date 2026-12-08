@@ -179,6 +179,35 @@ impl XClip {
                         out.push(e.clone());
                     }
                 }
+                Entity::Point(p) => {
+                    if self.contains(*p) {
+                        out.push(e.clone());
+                    }
+                }
+                Entity::Polyline(pl) => {
+                    // Approximate, like circles: kept when its first vertex is inside.
+                    if pl.vertices.first().is_some_and(|v| self.contains(v.point)) {
+                        out.push(e.clone());
+                    }
+                }
+                Entity::Ellipse(el) => {
+                    if self.contains(el.center) {
+                        out.push(e.clone());
+                    }
+                }
+                Entity::Spline(c) => {
+                    if c.control_points()
+                        .first()
+                        .is_some_and(|p| self.contains(*p))
+                    {
+                        out.push(e.clone());
+                    }
+                }
+                Entity::Ray { origin, .. } | Entity::Xline { origin, .. } => {
+                    if self.contains(*origin) {
+                        out.push(e.clone());
+                    }
+                }
                 Entity::Text { at, .. } => {
                     if self.contains(*at) {
                         out.push(e.clone());

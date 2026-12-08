@@ -15,6 +15,7 @@
 pub mod blockcmd;
 pub mod clipedit;
 pub mod customize;
+pub mod dbcmd;
 pub mod draw;
 pub mod dynblock;
 pub mod geomods;
@@ -84,6 +85,15 @@ fn call_cmd(cmd: &Cmd, s: &mut Session, text: &str) -> Outcome {
     }
 }
 
+/// An open drawing: its database and the undo history of its changes.
+#[derive(Debug, Default)]
+pub struct Document {
+    /// The drawing's objects.
+    pub db: mcad_db::Database,
+    /// Undo and redo steps for `db`.
+    pub history: mcad_db::txn::History,
+}
+
 /// The state a running command needs: the last command for repeat, and the transcript.
 #[derive(Debug, Default)]
 pub struct Session {
@@ -94,6 +104,8 @@ pub struct Session {
     transcript: Vec<String>,
     scratch: Vec<String>,
     starts: u64,
+    doc: Option<Document>,
+    starting: bool,
 }
 
 /// Why a name could not be resolved.
@@ -251,7 +263,9 @@ impl Session {
             return Outcome::Error(format!("no handler for {name}"));
         };
         self.active = Some((name.to_string(), args.to_string()));
+        self.starting = true;
         let outcome = call_cmd(&handler, self, args);
+        self.starting = false;
         self.finish_or_continue(name, outcome)
     }
 
@@ -268,6 +282,31 @@ impl Session {
             }
         }
         outcome
+    }
+
+    /// Opens a drawing for the session. Commands that change geometry store it here.
+    pub fn attach_document(&mut self, db: mcad_db::Database) {
+        self.doc = Some(Document {
+            db,
+            history: mcad_db::txn::History::default(),
+        });
+    }
+
+    /// The open drawing, if one is attached.
+    #[must_use]
+    pub fn document(&self) -> Option<&Document> {
+        self.doc.as_ref()
+    }
+
+    /// The open drawing, mutably, if one is attached.
+    pub fn document_mut(&mut self) -> Option<&mut Document> {
+        self.doc.as_mut()
+    }
+
+    /// True while a command is handling the first call that starts it, rather than an answer.
+    #[must_use]
+    pub fn is_starting(&self) -> bool {
+        self.starting
     }
 
     /// Lines of the transcript so far.

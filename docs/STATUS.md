@@ -791,3 +791,22 @@ Grouped by what is needed from naahmed09.
 - Phase 11: UI for ribbon, palettes, sheet sets, collaboration conflicts; drawing wired to the sync store.
 - mcad-ui on wasm32 (a gap noted in Phase 0 and 10).
 - Matrix rows still `none` (see COMPATIBILITY.md): polylines, ellipses, splines, rays, xlines, points, MTEXT, hatches as entities, DWG and DXF binary and real corpus gates, CTB and STB, dynamic-block actions beyond stage 2, xrefs and viewports from files.
+
+## Engineering item 1: entity model and typed command line (P11.8, partial, 2026-12-08)
+
+Requested after the Phase 11 audit: "do everything you can without my files". This is item 1 of 6.
+
+- `mcad_db::Entity` has six new kinds: `Polyline` (LWPOLYLINE with bulges), `Ellipse`, `Spline` (NURBS), `Point`, `Ray` and `Xline`. The DXF reader and writer read and write all of them in ASCII and binary. Tests: `crates/mcad-dxf/tests/new_entities.rs` (4 tests). The existing sample test now expects POINT to be modelled.
+- Transforms (`mcad_db::blocks::transform_entity`) and the modify and grip code handle the new kinds. A polyline with bulges and an ellipse need uniform scale, and non-uniform scale returns an error. Grips for polylines and splines are capped at the first 256 points, because `GripKind::End` holds a u8.
+- Draw commands for the new kinds: POINT, RAY, XLINE, PLINE (with `C` to close, Enter to finish), ELLIPSE (centre, first axis endpoint, then the other axis as a point or a distance) and SPLINE (Enter to finish, cubic interpolation).
+- The typed command line is wired to the database. `mcad_cmd::Session::attach_document` opens a drawing. `mcad_cmd::dbcmd::install` registers the draw commands, their short aliases, UNDO and REDO. Each entity a command produces is stored in one undo step as it is made. Tests: `crates/mcad-cmd/src/dbcmd.rs` (5 tests).
+- Clipping, box selection and LISP entity access treat the new kinds approximately. Clipping keeps an entity when its anchor point is inside (the same rule as circles). Rays and xlines have a box at the origin only.
+
+**Not done or limited:**
+- A drafter `U` inside a LINE sequence removes the segment from the command's list only. If that segment was already stored, the database keeps it. UNDO is the way to remove it.
+- Entities are stored on layer `0`. The current layer (CLAYER) is not yet read.
+- No prompt window. The command line is a headless session, as before.
+- Polyline bulges can only be typed through the DXF file, not in the PLINE command.
+- Spline fitting is interpolating cubic only. Control-point editing and the AutoCAD spline fit options are not done.
+- Nothing is checked against AutoCAD. The DXF ellipse, spline and polyline encodings follow the public DXF conventions as we read them. They need comparison with real files.
+

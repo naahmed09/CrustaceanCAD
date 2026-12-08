@@ -273,6 +273,12 @@ fn read_entities(
             "CIRCLE" => build_circle(&codes),
             "ARC" => build_arc(&codes),
             "TEXT" => build_text(&codes),
+            "LWPOLYLINE" => build_polyline(&codes),
+            "ELLIPSE" => build_ellipse(&codes),
+            "SPLINE" => build_spline(&codes),
+            "POINT" => build_point(&codes),
+            "RAY" => build_ray(&codes, false),
+            "XLINE" => build_ray(&codes, true),
             _ => None,
         };
         match geometry {
@@ -381,6 +387,138 @@ fn build_arc(codes: &[(i32, RawValue)]) -> Option<(Entity, Vec<usize>)> {
         },
         vec![ia, ib, ic, id, ie],
     ))
+}
+
+fn find_int(codes: &[(i32, RawValue)], code: i32) -> Option<(usize, i64)> {
+    codes
+        .iter()
+        .enumerate()
+        .find(|(_, (c, _))| *c == code)
+        .and_then(|(i, (_, v))| match v {
+            RawValue::Int(n) => Some((i, *n)),
+            _ => None,
+        })
+}
+
+/// LWPOLYLINE: count (90) and closed flag (70), then vertices as 10, 20 and an optional 42 bulge.
+fn build_polyline(codes: &[(i32, RawValue)]) -> Option<(Entity, Vec<usize>)> {
+    let mut used = Vec::new();
+    let (ic, _) = find_int(codes, 90)?;
+    used.push(ic);
+    let closed = match find_int(codes, 70) {
+        Some((i, flag)) => {
+            used.push(i);
+            flag & 1 == 1
+        }
+        None => false,
+    };
+    let mut vertices: Vec<mcad_geom::Vertex2> = Vec::new();
+    for (i, (c, v)) in codes.iter().enumerate() {
+        match c {
+            10 => {
+                vertices.push(mcad_geom::Vertex2 {
+                    point: Point2::new(real_of(v)?, 0.0),
+                    bulge: 0.0,
+                });
+                used.push(i);
+            }
+            20 => {
+                vertices.last_mut()?.point.y = real_of(v)?;
+                used.push(i);
+            }
+            42 => {
+                vertices.last_mut()?.bulge = real_of(v)?;
+                used.push(i);
+            }
+            _ => {}
+        }
+    }
+    Some((
+        Entity::Polyline(mcad_geom::Polyline2 { vertices, closed }),
+        used,
+    ))
+}
+
+/// ELLIPSE: centre (10, 20), major axis end relative to the centre (11, 21), ratio (40), and the
+/// start and end parameters in radians (41, 42).
+fn build_ellipse(codes: &[(i32, RawValue)]) -> Option<(Entity, Vec<usize>)> {
+    let (ia, cx) = find_real(codes, 10)?;
+    let (ib, cy) = find_real(codes, 20)?;
+    let (ic, mx) = find_real(codes, 11)?;
+    let (id, my) = find_real(codes, 21)?;
+    let (ie, ratio) = find_real(codes, 40)?;
+    let (if_, start) = find_real(codes, 41)?;
+    let (ig, end) = find_real(codes, 42)?;
+    let ellipse = mcad_geom::Ellipse2 {
+        center: Point2::new(cx, cy),
+        major: mcad_geom::Vector2 { x: mx, y: my },
+        ratio,
+        start,
+        end,
+    };
+    Some((Entity::Ellipse(ellipse), vec![ia, ib, ic, id, ie, if_, ig]))
+}
+
+/// SPLINE: flags (70, kept as read), degree (71), knot and control counts (72, 73), knots (40),
+/// control points (10, 20) and weights (41).
+fn build_spline(codes: &[(i32, RawValue)]) -> Option<(Entity, Vec<usize>)> {
+    let mut used = Vec::new();
+    let (idg, degree) = find_int(codes, 71)?;
+    used.push(idg);
+    for c in [70, 72, 73] {
+        if let Some((i, _)) = find_int(codes, c) {
+            used.push(i);
+        }
+    }
+    let mut knots = Vec::new();
+    let mut weights = Vec::new();
+    let mut points: Vec<Point2> = Vec::new();
+    for (i, (c, v)) in codes.iter().enumerate() {
+        match c {
+            40 => {
+                knots.push(real_of(v)?);
+                used.push(i);
+            }
+            41 => {
+                weights.push(real_of(v)?);
+                used.push(i);
+            }
+            10 => {
+                points.push(Point2::new(real_of(v)?, 0.0));
+                used.push(i);
+            }
+            20 => {
+                points.last_mut()?.y = real_of(v)?;
+                used.push(i);
+            }
+            _ => {}
+        }
+    }
+    let degree = usize::try_from(degree).ok()?;
+    let curve = mcad_geom::NurbsCurve::new(degree, knots, points, weights).ok()?;
+    Some((Entity::Spline(curve), used))
+}
+
+fn build_point(codes: &[(i32, RawValue)]) -> Option<(Entity, Vec<usize>)> {
+    let (ia, x) = find_real(codes, 10)?;
+    let (ib, y) = find_real(codes, 20)?;
+    Some((Entity::Point(Point2::new(x, y)), vec![ia, ib]))
+}
+
+/// RAY and XLINE: origin (10, 20) and direction (11, 21).
+fn build_ray(codes: &[(i32, RawValue)], infinite_both: bool) -> Option<(Entity, Vec<usize>)> {
+    let (ia, x) = find_real(codes, 10)?;
+    let (ib, y) = find_real(codes, 20)?;
+    let (ic, dx) = find_real(codes, 11)?;
+    let (id, dy) = find_real(codes, 21)?;
+    let origin = Point2::new(x, y);
+    let direction = mcad_geom::Vector2 { x: dx, y: dy };
+    let geometry = if infinite_both {
+        Entity::Xline { origin, direction }
+    } else {
+        Entity::Ray { origin, direction }
+    };
+    Some((geometry, vec![ia, ib, ic, id]))
 }
 
 fn build_text(codes: &[(i32, RawValue)]) -> Option<(Entity, Vec<usize>)> {

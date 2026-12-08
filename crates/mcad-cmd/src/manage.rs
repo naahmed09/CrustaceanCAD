@@ -43,7 +43,35 @@ pub struct Grip {
 /// The grip points of an entity. Text has its anchor as the only grip.
 #[must_use]
 pub fn grips(entity: &Entity) -> Vec<Grip> {
+    // Vertices and control points are grips `End(n)`, which holds a u8, so only the first 256
+    // of a longer polyline or spline get grips.
+    let indexed = |points: &mut dyn Iterator<Item = Point2>| -> Vec<Grip> {
+        points
+            .take(256)
+            .enumerate()
+            .filter_map(|(i, p)| {
+                u8::try_from(i).ok().map(|n| Grip {
+                    kind: GripKind::End(n),
+                    point: p,
+                })
+            })
+            .collect()
+    };
     match entity {
+        Entity::Point(p) => vec![Grip {
+            kind: GripKind::Center,
+            point: *p,
+        }],
+        Entity::Polyline(pl) => indexed(&mut pl.vertices.iter().map(|v| v.point)),
+        Entity::Spline(c) => indexed(&mut c.control_points().iter().copied()),
+        Entity::Ellipse(el) => vec![Grip {
+            kind: GripKind::Center,
+            point: el.center,
+        }],
+        Entity::Ray { origin, .. } | Entity::Xline { origin, .. } => vec![Grip {
+            kind: GripKind::End(0),
+            point: *origin,
+        }],
         Entity::Line(s) => vec![
             Grip {
                 kind: GripKind::End(0),
