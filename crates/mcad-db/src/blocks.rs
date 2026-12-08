@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use mcad_geom::{Arc2, Circle2, LineSeg, Point2};
 
-use crate::Entity;
+use crate::{Database, Entity, Handle, ObjectKind};
 
 /// Deepest nesting allowed before expansion stops.
 pub const MAX_DEPTH: usize = 32;
@@ -355,6 +355,28 @@ fn scaled_radius(radius: f64, t: &Transform2) -> Result<f64, BlockError> {
 /// The rotation part of a uniform-scale transform, in radians.
 fn uniform_rotation(t: &Transform2) -> f64 {
     t.m[1].atan2(t.m[0])
+}
+
+/// The block definitions in a database, keyed by upper-case name.
+#[must_use]
+pub fn definitions(db: &Database) -> BTreeMap<String, Vec<BlockItem>> {
+    db.objects()
+        .filter_map(|rec| match &rec.kind {
+            ObjectKind::Block { name, items } => Some((name.clone(), items.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The entities an insert draws now, expanded from its definition in `db` (ADR-0016).
+///
+/// # Errors
+/// [`BlockError::UndefinedBlock`] when the handle is not an insert, or any error from [`expand`].
+pub fn drawn_entities(db: &Database, insert: Handle) -> Result<Vec<Entity>, BlockError> {
+    let Some(ObjectKind::Insert { spec, .. }) = db.get(insert).map(|r| &r.kind) else {
+        return Err(BlockError::UndefinedBlock(format!("{insert}")));
+    };
+    expand(&definitions(db), spec)
 }
 
 #[cfg(test)]

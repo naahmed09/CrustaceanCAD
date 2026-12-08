@@ -1,21 +1,21 @@
 //! Dimension, leader and layer commands on the typed command line (P11.9, partial).
 //!
 //! DIMLINEAR, DIMALIGNED, DIMRADIUS, DIMDIAMETER and LEADER collect their points one line at a
-//! time, then generate the geometry with `mcad-dim` using the drawing's `STANDARD` dimension
-//! style. The result is stored on the current layer as lines and text. CLAYER sets the current
-//! layer, creating it if needed.
+//! time, then generate the geometry with `mcad-dim` using the drawing's current dimension style.
+//! Linear, aligned, baseline and continue dimensions are stored as objects that keep their
+//! measured points and regenerate when their style changes (ADR-0017). Radius, diameter and
+//! leader results are plain lines and text. CLAYER sets the current layer, creating it if needed.
 //!
-//! Not done: dimensions are not stored as associative objects, so moving a measured point does
-//! not regenerate them. Arrowheads are stored as outlines (the filled arrow is not a model
-//! entity). Text is stored without its rotation. DIMSTYLE editing is not on the command line.
-//! The style defaults are unverified against AutoCAD.
+//! Not done: a dimension does not follow the entity it measures. Arrowheads are stored as
+//! outlines (the filled arrow is not a model entity). Text is stored without its rotation. The
+//! style defaults are unverified against AutoCAD.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use mcad_db::dimstyle::{DimStyles, DimValue};
+use mcad_db::dimstyle::{DimRecord, DimStyles, DimValue};
 use mcad_db::txn::Transaction;
-use mcad_db::{Entity, ObjectKind, TableKind};
+use mcad_db::{Database, Entity, Handle, ObjectKind, TableKind};
 use mcad_dim::DimError;
 use mcad_dim::leader::{LeaderStyle, leader};
 use mcad_dim::{DimBlock, DimParams, Piece};
@@ -61,31 +61,114 @@ fn prompt(kind: Kind, have: usize) -> String {
     }
 }
 
-fn real(styles: &DimStyles, name: &str) -> Option<f64> {
-    match styles.resolve("STANDARD", name) {
+fn real(styles: &DimStyles, style: &str, name: &str) -> Option<f64> {
+    match styles.resolve(style, name) {
         Ok(DimValue::Real(v)) => Some(v),
         Ok(DimValue::Int(i)) => Some(f64::from(i)),
         _ => None,
     }
 }
 
-/// The dimension parameters of the drawing's `STANDARD` style. Anything unset keeps the
-/// `mcad-dim` default.
+/// The dimension parameters of the `STANDARD` style. Anything unset keeps the `mcad-dim`
+/// default.
 #[must_use]
 pub fn dim_params(styles: &DimStyles) -> DimParams {
+    dim_params_for(styles, "STANDARD")
+}
+
+/// The dimension parameters of the named style, with its parents. Anything unset keeps the
+/// `mcad-dim` default.
+#[must_use]
+pub fn dim_params_for(styles: &DimStyles, style: &str) -> DimParams {
     let d = DimParams::default();
-    let decimals = match styles.resolve("STANDARD", "DIMDEC") {
+    let decimals = match styles.resolve(style, "DIMDEC") {
         Ok(DimValue::Int(i)) => usize::try_from(i).unwrap_or(d.decimals),
         _ => d.decimals,
     };
     DimParams {
-        arrow_size: real(styles, "DIMASZ").unwrap_or(d.arrow_size),
-        ext_offset: real(styles, "DIMEXO").unwrap_or(d.ext_offset),
-        ext_extension: real(styles, "DIMEXE").unwrap_or(d.ext_extension),
-        text_gap: real(styles, "DIMGAP").unwrap_or(d.text_gap),
-        text_height: real(styles, "DIMTXT").unwrap_or(d.text_height),
+        arrow_size: real(styles, style, "DIMASZ").unwrap_or(d.arrow_size),
+        ext_offset: real(styles, style, "DIMEXO").unwrap_or(d.ext_offset),
+        ext_extension: real(styles, style, "DIMEXE").unwrap_or(d.ext_extension),
+        text_gap: real(styles, style, "DIMGAP").unwrap_or(d.text_gap),
+        text_height: real(styles, style, "DIMTXT").unwrap_or(d.text_height),
         decimals,
     }
+}
+
+/// Regenerates the drawn entities of a stored linear dimension from its record and style, in
+/// the transaction. The old entities it owns are erased first (ADR-0017).
+///
+/// # Errors
+/// A text description when `dimension` is not a dimension or the geometry cannot be made.
+pub fn regenerate(
+    db: &mut Database,
+    txn: &mut Transaction,
+    dimension: Handle,
+    styles: &DimStyles,
+) -> Result<(), String> {
+    let record = match db.get(dimension).map(|r| &r.kind) {
+        Some(ObjectKind::Dimension(record)) => record.clone(),
+        _ => return Err(format!("{dimension} is not a dimension")),
+    };
+    let params = dim_params_for(styles, &record.style);
+    let block = mcad_dim::linear(
+        record.p1,
+        record.p2,
+        record.direction,
+        record.line_at,
+        &params,
+    )
+    .map_err(|e| e.to_string())?;
+    let old: Vec<Handle> = db
+        .objects()
+        .filter(|r| r.owner == Some(dimension) && matches!(r.kind, ObjectKind::Entity { .. }))
+        .map(|r| r.handle)
+        .collect();
+    for h in old {
+        txn.erase(db, h).map_err(|e| e.to_string())?;
+    }
+    for geometry in piece_entities(&block) {
+        txn.add(
+            db,
+            ObjectKind::Entity {
+                geometry,
+                layer: record.layer.clone(),
+                extra: Vec::new(),
+            },
+            Some(dimension),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Regenerates every stored dimension that uses the named style, as one undo step. Returns how
+/// many were regenerated.
+///
+/// # Errors
+/// A text description of the first failure. Nothing changes when this fails.
+pub fn regenerate_style(doc: &mut Document, style: &str) -> Result<usize, String> {
+    let styles = doc.dim_styles();
+    let users: Vec<Handle> = doc
+        .db
+        .objects()
+        .filter_map(|r| match &r.kind {
+            ObjectKind::Dimension(rec) if rec.style.eq_ignore_ascii_case(style) => Some(r.handle),
+            _ => None,
+        })
+        .collect();
+    let mut txn = Transaction::new();
+    for h in &users {
+        if let Err(e) = regenerate(&mut doc.db, &mut txn, *h, &styles) {
+            txn.abort(&mut doc.db);
+            return Err(e);
+        }
+    }
+    if !users.is_empty() {
+        txn.commit(&mut doc.history);
+        doc.record_db_change();
+    }
+    Ok(users.len())
 }
 
 /// Turns generated pieces into drawing entities. An arrowhead becomes its outline, and text
@@ -198,11 +281,16 @@ fn run(
     if points.len() < need {
         return Outcome::Ask(prompt(kind, points.len()));
     }
-    let params = s
-        .document()
-        .map(|d| dim_params(&d.dim_styles))
-        .unwrap_or_default();
-    let result = match (kind, points.as_slice()) {
+    let (style, layer, styles) = match s.document() {
+        Some(d) => (
+            d.current_dim_style(),
+            d.current_layer.clone(),
+            d.dim_styles(),
+        ),
+        None => return Outcome::Error("no drawing is open".to_string()),
+    };
+    let params = dim_params_for(&styles, &style);
+    let linear = match (kind, points.as_slice()) {
         (Kind::Linear | Kind::Baseline | Kind::Continue, &[p1, p2, dim]) => {
             // Measure along x when the feature points are more apart in x, otherwise along y.
             let direction = if (p2.x - p1.x).abs() >= (p2.y - p1.y).abs() {
@@ -211,13 +299,31 @@ fn run(
                 mcad_geom::Vector2::new(0.0, 1.0)
             };
             *memory.borrow_mut() = Some(LastLinear { p1, p2, direction });
-            mcad_dim::linear(p1, p2, direction, dim, &params)
+            Some((p1, p2, dim, direction, false))
         }
         (Kind::Aligned, &[p1, p2, dim]) => {
             let direction = mcad_geom::Vector2::new(p2.x - p1.x, p2.y - p1.y);
             *memory.borrow_mut() = Some(LastLinear { p1, p2, direction });
-            mcad_dim::linear(p1, p2, direction, dim, &params)
+            Some((p1, p2, dim, direction, true))
         }
+        _ => None,
+    };
+    if let Some((p1, p2, line_at, direction, aligned)) = linear {
+        points.clear();
+        return store_linear(
+            s,
+            DimRecord {
+                style,
+                p1,
+                p2,
+                line_at,
+                direction,
+                aligned,
+                layer,
+            },
+        );
+    }
+    let result = match (kind, points.as_slice()) {
         (Kind::Radius | Kind::Diameter, &[c, on]) => {
             let (dx, dy) = (on.x - c.x, on.y - c.y);
             let radius = (dx * dx + dy * dy).sqrt();
@@ -232,6 +338,30 @@ fn run(
     };
     points.clear();
     finish(s, result)
+}
+
+/// Stores a linear dimension as an object that keeps its points, and draws it (ADR-0017).
+fn store_linear(s: &mut Session, record: DimRecord) -> Outcome {
+    let Some(doc) = s.document_mut() else {
+        return Outcome::Error("no drawing is open".to_string());
+    };
+    let styles = doc.dim_styles();
+    let mut txn = Transaction::new();
+    let result = txn
+        .add(&mut doc.db, ObjectKind::Dimension(record), None)
+        .map_err(|e| e.to_string())
+        .and_then(|h| regenerate(&mut doc.db, &mut txn, h, &styles));
+    match result {
+        Ok(()) => {
+            txn.commit(&mut doc.history);
+            doc.record_db_change();
+            Outcome::Done
+        }
+        Err(e) => {
+            txn.abort(&mut doc.db);
+            Outcome::Error(format!("could not store the dimension: {e}"))
+        }
+    }
 }
 
 /// Stores a generated block on the current layer and ends the command. Failures end it too,
@@ -400,14 +530,12 @@ mod tests {
     #[test]
     fn dimension_style_changes_the_label_precision() {
         let mut s = session();
-        s.document_mut()
-            .expect("doc")
-            .dim_styles
-            .get("STANDARD")
-            .expect("standard");
         let mut style = mcad_db::dimstyle::DimStyle::new("STANDARD");
         style.set_text("DIMDEC", "1").expect("set");
-        s.document_mut().expect("doc").dim_styles.insert(style);
+        s.document_mut()
+            .expect("doc")
+            .store_dim_style(style)
+            .expect("store");
         typed(&mut s, "DIMRADIUS\n0,0\n3,0\n");
         let labels: Vec<String> = entities(&s)
             .into_iter()

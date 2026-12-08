@@ -1,0 +1,189 @@
+//! Round trips for block definitions, inserts, dimension styles and linear dimensions (ADR-0016,
+//! ADR-0017). Our own generated documents only. The group codes are not checked against AutoCAD.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
+use std::collections::BTreeMap;
+
+use mcad_db::dimstyle::{DimRecord, DimStyle, DimValue};
+use mcad_db::{BlockItem, Database, Entity, Handle, InsertSpec, ObjectKind};
+use mcad_dxf::ascii;
+use mcad_dxf::binary;
+use mcad_dxf::reader::read_pairs;
+use mcad_dxf::writer::{write_ascii, write_binary};
+use mcad_geom::{LineSeg, Point2, Vector2};
+
+struct Sample {
+    db: Database,
+    insert: Handle,
+    dimension: Handle,
+}
+
+fn sample() -> Sample {
+    let mut db = Database::new();
+    db.insert(
+        ObjectKind::Block {
+            name: "DOOR".into(),
+            items: vec![
+                BlockItem::Entity(Entity::Line(LineSeg {
+                    a: Point2::new(0.0, 0.0),
+                    b: Point2::new(1.0, 0.0),
+                })),
+                BlockItem::AttDef {
+                    tag: "NUM".into(),
+                    default: "1".into(),
+                    at: Point2::new(0.5, 0.5),
+                },
+            ],
+        },
+        None,
+    )
+    .expect("block");
+    let mut attribs = BTreeMap::new();
+    attribs.insert("NUM".to_string(), "7".to_string());
+    let spec = InsertSpec {
+        block: "DOOR".into(),
+        at: Point2::new(10.0, 20.0),
+        sx: 2.0,
+        sy: 2.0,
+        rotation_deg: 90.0,
+        rows: 1,
+        cols: 1,
+        row_spacing: 0.0,
+        col_spacing: 0.0,
+        attribs,
+    };
+    let insert = db
+        .insert(
+            ObjectKind::Insert {
+                spec,
+                layer: "0".into(),
+            },
+            None,
+        )
+        .expect("insert");
+    for geometry in mcad_db::blocks::drawn_entities(&db, insert).expect("expand") {
+        db.insert(
+            ObjectKind::Entity {
+                geometry,
+                layer: "0".into(),
+                extra: Vec::new(),
+            },
+            Some(insert),
+        )
+        .expect("child");
+    }
+    let mut style = DimStyle::new("arch");
+    style.set_text("DIMASZ", "3").expect("arrow size");
+    db.insert(ObjectKind::DimStyle(style), None).expect("style");
+    let dimension = db
+        .insert(
+            ObjectKind::Dimension(DimRecord {
+                style: "ARCH".into(),
+                p1: Point2::new(0.0, 0.0),
+                p2: Point2::new(5.0, 0.0),
+                line_at: Point2::new(0.0, 2.0),
+                direction: Vector2::new(1.0, 0.0),
+                aligned: false,
+                layer: "0".into(),
+            }),
+            None,
+        )
+        .expect("dimension");
+    Sample {
+        db,
+        insert,
+        dimension,
+    }
+}
+
+fn children(db: &Database, owner: Handle) -> usize {
+    db.objects()
+        .filter(|r| r.owner == Some(owner) && matches!(r.kind, ObjectKind::Entity { .. }))
+        .count()
+}
+
+fn check(again: &Database, original: &Sample) {
+    let block = again
+        .table_lookup(mcad_db::TableKind::BlockRecord, "DOOR")
+        .and_then(|h| again.get(h))
+        .expect("block read back");
+    let ObjectKind::Block { items, .. } = &block.kind else {
+        panic!("DOOR is not a block");
+    };
+    assert_eq!(items.len(), 2, "both items come back");
+    assert!(matches!(items.get(1), Some(BlockItem::AttDef { tag, .. }) if tag == "NUM"));
+
+    let insert = again
+        .get(original.insert)
+        .expect("insert kept under its handle");
+    let ObjectKind::Insert { spec, layer } = &insert.kind else {
+        panic!("not an insert");
+    };
+    assert_eq!(spec.block, "DOOR");
+    assert_eq!(spec.at, Point2::new(10.0, 20.0));
+    assert_eq!((spec.sx, spec.sy, spec.rotation_deg), (2.0, 2.0, 90.0));
+    assert_eq!(spec.attribs.get("NUM").map(String::as_str), Some("7"));
+    assert_eq!(layer, "0");
+    assert_eq!(
+        children(again, original.insert),
+        children(&original.db, original.insert),
+        "the insert redraws the entities it drew before saving"
+    );
+
+    let style = again.get(
+        again
+            .table_lookup(mcad_db::TableKind::DimStyle, "ARCH")
+            .expect("style"),
+    );
+    let style = style.expect("style record");
+    let ObjectKind::DimStyle(style) = &style.kind else {
+        panic!("not a dimension style");
+    };
+    assert_eq!(style.own("DIMASZ"), Some(&DimValue::Real(3.0)));
+
+    let dim = again.get(original.dimension).expect("dimension kept");
+    assert_eq!(
+        dim.kind,
+        ObjectKind::Dimension(DimRecord {
+            style: "ARCH".into(),
+            p1: Point2::new(0.0, 0.0),
+            p2: Point2::new(5.0, 0.0),
+            line_at: Point2::new(0.0, 2.0),
+            direction: Vector2::new(1.0, 0.0),
+            aligned: false,
+            layer: "0".into(),
+        })
+    );
+}
+
+#[test]
+fn ascii_round_trip_keeps_blocks_inserts_styles_and_dimensions() {
+    let original = sample();
+    let text = write_ascii(&original.db);
+    let again = read_pairs(&ascii::parse(&text).expect("parse")).expect("read");
+    check(&again.db, &original);
+    assert!(
+        !text.contains("\nLINE\n8\n0\n") || text.matches("LINE").count() == 1,
+        "the insert's drawn line is not written twice"
+    );
+}
+
+#[test]
+fn binary_round_trip_keeps_blocks_inserts_styles_and_dimensions() {
+    let original = sample();
+    let bytes = write_binary(&original.db);
+    let pairs = binary::parse(&bytes).expect("parse");
+    let again = read_pairs(&pairs).expect("read");
+    check(&again.db, &original);
+}
+
+#[test]
+fn a_block_named_like_model_space_is_not_read_as_a_user_block() {
+    let text = "0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n5\nA\n2\n*Model_Space\n0\nENDBLK\n5\nB\n0\nENDSEC\n0\nEOF\n";
+    let doc = read_pairs(&ascii::parse(text).expect("parse")).expect("read");
+    assert!(
+        doc.db
+            .table_lookup(mcad_db::TableKind::BlockRecord, "*Model_Space")
+            .is_none()
+    );
+}

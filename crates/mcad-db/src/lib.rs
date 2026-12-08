@@ -4,6 +4,9 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use mcad_geom::{Arc2, Circle2, LineSeg, Point2};
+
+pub use blocks::{BlockItem, InsertSpec};
+pub use dimstyle::{DimRecord, DimStyle};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -141,6 +144,27 @@ pub enum ObjectKind {
     Dictionary(BTreeMap<String, Handle>),
     /// An XRECORD holding raw group data, with the codes as read.
     Xrecord(Vec<(i32, RawValue)>),
+    /// A block definition (BLOCK). Registered in the block record table under its name.
+    /// Its drawn entities are not stored here; each insert of it owns its own.
+    Block {
+        /// The block name, upper-cased.
+        name: String,
+        /// The items the block draws, in order.
+        items: Vec<BlockItem>,
+    },
+    /// A placed block reference (INSERT). Its drawn entities are objects owned by it, and are
+    /// regenerated from the definition when the insert changes (ADR-0016).
+    Insert {
+        /// The insert's parameters.
+        spec: InsertSpec,
+        /// Layer of the insert (group code 8).
+        layer: String,
+    },
+    /// A dimension style (DIMSTYLE). Registered in the dimension style table under its name.
+    DimStyle(DimStyle),
+    /// A linear-family dimension that keeps the points it measures (ADR-0017). Its drawn
+    /// entities are objects owned by it.
+    Dimension(DimRecord),
     /// An object whose class we do not understand: kept so it can be written back unchanged.
     Unknown {
         /// The DXF class name.
@@ -148,6 +172,16 @@ pub enum ObjectKind {
         /// The group codes and values as read, in file order.
         raw: Vec<(i32, RawValue)>,
     },
+}
+
+/// The symbol table and name an object is registered under, if any.
+fn registered_name(kind: &ObjectKind) -> Option<(TableKind, String)> {
+    match kind {
+        ObjectKind::TableRecord { table, name, .. } => Some((*table, name.clone())),
+        ObjectKind::Block { name, .. } => Some((TableKind::BlockRecord, name.clone())),
+        ObjectKind::DimStyle(style) => Some((TableKind::DimStyle, style.name.clone())),
+        _ => None,
+    }
 }
 
 /// One object and its relationships.
@@ -264,11 +298,11 @@ impl Database {
         if self.objects.contains_key(&handle) {
             return Err(DbError::DuplicateHandle(handle));
         }
-        if let ObjectKind::TableRecord { table, name, .. } = &kind {
+        if let Some((table, name)) = registered_name(&kind) {
             let key = name.to_lowercase();
-            let names = self.tables.entry(*table).or_default();
+            let names = self.tables.entry(table).or_default();
             if names.contains_key(&key) {
-                return Err(DbError::DuplicateName(name.clone()));
+                return Err(DbError::DuplicateName(name));
             }
             names.insert(key, handle);
         }
@@ -288,8 +322,8 @@ impl Database {
     /// Removes an object. Table names are unregistered so the name can be reused.
     pub fn erase(&mut self, h: Handle) -> Result<ObjectRecord, DbError> {
         let record = self.objects.remove(&h).ok_or(DbError::NoSuchObject(h))?;
-        if let ObjectKind::TableRecord { table, name, .. } = &record.kind {
-            if let Some(names) = self.tables.get_mut(table) {
+        if let Some((table, name)) = registered_name(&record.kind) {
+            if let Some(names) = self.tables.get_mut(&table) {
                 names.remove(&name.to_lowercase());
             }
         }

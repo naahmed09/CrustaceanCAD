@@ -3,8 +3,12 @@
 //! written back. Problems are recorded in the [`ReadReport`]; reading never panics.
 
 use crate::pairs::Pair;
-use mcad_db::{Database, DbError, Entity, Handle, ObjectKind, RawValue, TableKind};
-use mcad_geom::{Arc2, Circle2, LineSeg, Point2};
+use crate::writer::DIMENSION_MARKER;
+use mcad_db::dimstyle::{self, DimKind, DimRecord, DimStyle, DimValue};
+use mcad_db::{
+    BlockItem, Database, DbError, Entity, Handle, InsertSpec, ObjectKind, RawValue, TableKind,
+};
+use mcad_geom::{Arc2, Circle2, LineSeg, Point2, Vector2};
 use std::collections::BTreeMap;
 
 /// What happened while reading: nothing silently dropped.
@@ -58,11 +62,13 @@ pub fn read_pairs(pairs: &[Pair]) -> Result<Document, ReadError> {
         match name.as_str() {
             "HEADER" => read_header(&mut db, body, &mut report),
             "TABLES" => read_tables(&mut db, body, &mut report)?,
+            "BLOCKS" => read_blocks(&mut db, body, &mut report)?,
             "ENTITIES" => read_entities(&mut db, body, &mut report)?,
             "OBJECTS" => read_objects(&mut db, body, &mut report)?,
             other => report.skipped_sections.push(other.to_string()),
         }
     }
+    draw_inserts(&mut db, &mut report)?;
     Ok(Document { db, report })
 }
 
@@ -226,7 +232,16 @@ fn read_tables(db: &mut Database, body: &[Pair], report: &mut ReadReport) -> Res
                     .push(format!("{table_name} record without a name skipped"));
                 continue;
             };
-            let kind = ObjectKind::TableRecord { table, name, color };
+            let kind = match table {
+                // Named blocks are created here, so their handles survive; BLOCKS fills them in.
+                // Anonymous ones such as *Model_Space stay plain records.
+                TableKind::BlockRecord if !name.starts_with('*') => ObjectKind::Block {
+                    name,
+                    items: Vec::new(),
+                },
+                TableKind::DimStyle => ObjectKind::DimStyle(dim_style_of(&name, &extra, report)),
+                _ => ObjectKind::TableRecord { table, name, color },
+            };
             place(db, handle, kind, owner)?;
         }
         i = end + 1;
@@ -250,70 +265,337 @@ fn place(
     }
 }
 
+/// Splits a record into its handle, owner, layer and remaining codes.
+type Split = (Option<Handle>, Option<Handle>, String, Vec<(i32, RawValue)>);
+
+fn split_record(rec: &[Pair]) -> Split {
+    let mut handle = None;
+    let mut owner = None;
+    let mut layer = String::from("0");
+    let mut codes: Vec<(i32, RawValue)> = Vec::new();
+    for p in rec {
+        match p.code {
+            5 => handle = handle_of(&p.value),
+            330 => owner = handle_of(&p.value),
+            8 => layer = str_of(&p.value).unwrap_or_else(|| "0".into()),
+            _ => codes.push((p.code, p.value.clone())),
+        }
+    }
+    (handle, owner, layer, codes)
+}
+
+/// The text of the first group with `code`.
+fn str_code(codes: &[(i32, RawValue)], code: i32) -> Option<String> {
+    codes
+        .iter()
+        .find(|(c, _)| *c == code)
+        .and_then(|(_, v)| str_of(v))
+}
+
+/// The modelled geometry of an entity record, with the codes it used.
+fn geometry_of(kind: &str, codes: &[(i32, RawValue)]) -> Option<(Entity, Vec<usize>)> {
+    match kind {
+        "LINE" => build_line(codes),
+        "CIRCLE" => build_circle(codes),
+        "ARC" => build_arc(codes),
+        "TEXT" => build_text(codes),
+        "LWPOLYLINE" => build_polyline(codes),
+        "ELLIPSE" => build_ellipse(codes),
+        "SPLINE" => build_spline(codes),
+        "POINT" => build_point(codes),
+        "RAY" => build_ray(codes, false),
+        "XLINE" => build_ray(codes, true),
+        _ => None,
+    }
+}
+
+/// The parameters of an INSERT record. Missing values take AutoCAD's defaults.
+fn insert_spec(codes: &[(i32, RawValue)], attribs: BTreeMap<String, String>) -> Option<InsertSpec> {
+    let block = str_code(codes, 2)?.trim().to_ascii_uppercase();
+    let (_, x) = find_real(codes, 10)?;
+    let (_, y) = find_real(codes, 20)?;
+    let real = |code: i32, default: f64| find_real(codes, code).map_or(default, |(_, v)| v);
+    let count =
+        |code: i32| find_int(codes, code).map_or(1, |(_, v)| v.clamp(1, i64::from(u32::MAX)));
+    let rows = count(71);
+    let cols = count(70);
+    Some(InsertSpec {
+        block,
+        at: Point2::new(x, y),
+        sx: real(41, 1.0),
+        sy: real(42, 1.0),
+        rotation_deg: real(50, 0.0),
+        rows: u32::try_from(rows).unwrap_or(1),
+        cols: u32::try_from(cols).unwrap_or(1),
+        row_spacing: real(45, 0.0),
+        col_spacing: real(44, 0.0),
+        attribs,
+    })
+}
+
 fn read_entities(
     db: &mut Database,
     body: &[Pair],
     report: &mut ReadReport,
 ) -> Result<(), ReadError> {
-    for (kind, rec) in records(body) {
-        let mut handle = None;
-        let mut owner = None;
-        let mut layer = String::from("0");
-        let mut codes: Vec<(i32, RawValue)> = Vec::new();
-        for p in rec {
-            match p.code {
-                5 => handle = handle_of(&p.value),
-                330 => owner = handle_of(&p.value),
-                8 => layer = str_of(&p.value).unwrap_or_else(|| "0".into()),
-                _ => codes.push((p.code, p.value.clone())),
+    let recs = records(body);
+    let mut i = 0;
+    while let Some((kind, rec)) = recs.get(i) {
+        i += 1;
+        if kind == "INSERT" {
+            // ATTRIB records follow their INSERT, ending with SEQEND.
+            let mut attribs: Vec<&[Pair]> = Vec::new();
+            while let Some((next, arec)) = recs.get(i) {
+                if next == "ATTRIB" {
+                    attribs.push(arec);
+                } else if next != "SEQEND" {
+                    break;
+                }
+                i += 1;
+                if next == "SEQEND" {
+                    break;
+                }
             }
+            read_insert(db, rec, &attribs, report)?;
+        } else {
+            read_entity(db, kind, rec, report)?;
         }
-        let geometry = match kind.as_str() {
-            "LINE" => build_line(&codes),
-            "CIRCLE" => build_circle(&codes),
-            "ARC" => build_arc(&codes),
-            "TEXT" => build_text(&codes),
-            "LWPOLYLINE" => build_polyline(&codes),
-            "ELLIPSE" => build_ellipse(&codes),
-            "SPLINE" => build_spline(&codes),
-            "POINT" => build_point(&codes),
-            "RAY" => build_ray(&codes, false),
-            "XLINE" => build_ray(&codes, true),
-            _ => None,
-        };
-        match geometry {
-            Some((geometry, modelled)) => {
-                let extra: Vec<(i32, RawValue)> = codes
-                    .into_iter()
-                    .enumerate()
-                    .filter(|(i, _)| !modelled.contains(i))
-                    .map(|(_, c)| c)
-                    .collect();
-                place(
-                    db,
-                    handle,
-                    ObjectKind::Entity {
-                        geometry,
-                        layer,
-                        extra,
-                    },
-                    owner,
-                )?;
+    }
+    Ok(())
+}
+
+fn read_insert(
+    db: &mut Database,
+    rec: &[Pair],
+    attribs: &[&[Pair]],
+    report: &mut ReadReport,
+) -> Result<(), ReadError> {
+    let (handle, owner, layer, codes) = split_record(rec);
+    let mut values = BTreeMap::new();
+    for a in attribs {
+        let (_, _, _, acodes) = split_record(a);
+        if let (Some(tag), Some(value)) = (str_code(&acodes, 2), str_code(&acodes, 1)) {
+            values.insert(tag.trim().to_ascii_uppercase(), value);
+        }
+    }
+    match insert_spec(&codes, values) {
+        Some(spec) => {
+            place(db, handle, ObjectKind::Insert { spec, layer }, owner)?;
+        }
+        None => report
+            .warnings
+            .push("INSERT without a block name or insertion point skipped".to_string()),
+    }
+    Ok(())
+}
+
+fn read_entity(
+    db: &mut Database,
+    kind: &str,
+    rec: &[Pair],
+    report: &mut ReadReport,
+) -> Result<(), ReadError> {
+    let (handle, owner, layer, codes) = split_record(rec);
+    match geometry_of(kind, &codes) {
+        Some((geometry, modelled)) => {
+            let extra: Vec<(i32, RawValue)> = codes
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| !modelled.contains(i))
+                .map(|(_, c)| c)
+                .collect();
+            place(
+                db,
+                handle,
+                ObjectKind::Entity {
+                    geometry,
+                    layer,
+                    extra,
+                },
+                owner,
+            )?;
+        }
+        None => {
+            report.unknown_objects += 1;
+            // Keep every pair after the class name verbatim, so the writer can reproduce the
+            // record in its original order.
+            let raw: Vec<(i32, RawValue)> = rec
+                .iter()
+                .filter(|p| p.code != 0)
+                .map(|p| (p.code, p.value.clone()))
+                .collect();
+            place(
+                db,
+                handle,
+                ObjectKind::Unknown {
+                    class: kind.to_string(),
+                    raw,
+                },
+                owner,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Reads BLOCKS: each named block fills in the items of the block object read from TABLES.
+/// Blocks whose names start with `*` (model and paper space) are skipped.
+fn read_blocks(db: &mut Database, body: &[Pair], report: &mut ReadReport) -> Result<(), ReadError> {
+    let mut current: Option<(Handle, String, Vec<BlockItem>)> = None;
+    let mut skipping = false;
+    for (kind, rec) in records(body) {
+        match kind.as_str() {
+            "BLOCK" => {
+                let (_, _, _, codes) = split_record(rec);
+                let name = str_code(&codes, 2)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_ascii_uppercase();
+                skipping = name.starts_with('*') || name.is_empty();
+                if skipping {
+                    report.warnings.push(format!("block {name:?} skipped"));
+                    current = None;
+                } else {
+                    let handle = match db.table_lookup(TableKind::BlockRecord, &name) {
+                        Some(h) => h,
+                        None => place(
+                            db,
+                            None,
+                            ObjectKind::Block {
+                                name: name.clone(),
+                                items: Vec::new(),
+                            },
+                            None,
+                        )?,
+                    };
+                    current = Some((handle, name, Vec::new()));
+                }
             }
-            None => {
-                report.unknown_objects += 1;
-                // Keep every pair after the class name verbatim, so the writer can
-                // reproduce the record in its original order.
-                let raw: Vec<(i32, RawValue)> = rec
-                    .iter()
-                    .filter(|p| p.code != 0)
-                    .map(|p| (p.code, p.value.clone()))
-                    .collect();
-                place(db, handle, ObjectKind::Unknown { class: kind, raw }, owner)?;
+            "ENDBLK" => {
+                if let Some((handle, name, items)) = current.take() {
+                    db.replace_kind(handle, ObjectKind::Block { name, items })?;
+                }
+            }
+            _ if skipping => {}
+            _ => {
+                let Some((_, _, items)) = current.as_mut() else {
+                    continue;
+                };
+                let (_, _, _, codes) = split_record(rec);
+                match kind.as_str() {
+                    "ATTDEF" => {
+                        let (Some(tag), Some((_, x)), Some((_, y))) = (
+                            str_code(&codes, 2),
+                            find_real(&codes, 10),
+                            find_real(&codes, 20),
+                        ) else {
+                            report
+                                .warnings
+                                .push("ATTDEF without a tag skipped".to_string());
+                            continue;
+                        };
+                        items.push(BlockItem::AttDef {
+                            tag,
+                            default: str_code(&codes, 1).unwrap_or_default(),
+                            at: Point2::new(x, y),
+                        });
+                    }
+                    "INSERT" => match insert_spec(&codes, BTreeMap::new()) {
+                        Some(spec) => items.push(BlockItem::Insert(spec)),
+                        None => report.warnings.push("nested INSERT skipped".to_string()),
+                    },
+                    other => match geometry_of(other, &codes) {
+                        Some((geometry, _)) => items.push(BlockItem::Entity(geometry)),
+                        None => report.unknown_objects += 1,
+                    },
+                }
             }
         }
     }
     Ok(())
+}
+
+/// Draws the entities of every insert from its block definition (ADR-0016). They are owned by
+/// the insert, as they are at run time.
+fn draw_inserts(db: &mut Database, report: &mut ReadReport) -> Result<(), ReadError> {
+    let inserts: Vec<(Handle, String)> = db
+        .objects()
+        .filter_map(|r| match &r.kind {
+            ObjectKind::Insert { layer, .. } => Some((r.handle, layer.clone())),
+            _ => None,
+        })
+        .collect();
+    for (handle, layer) in inserts {
+        match mcad_db::blocks::drawn_entities(db, handle) {
+            Ok(entities) => {
+                for geometry in entities {
+                    db.insert(
+                        ObjectKind::Entity {
+                            geometry,
+                            layer: layer.clone(),
+                            extra: Vec::new(),
+                        },
+                        Some(handle),
+                    )?;
+                }
+            }
+            Err(e) => report
+                .warnings
+                .push(format!("insert {handle} is not drawn: {e}")),
+        }
+    }
+    Ok(())
+}
+
+/// Reads a DIMSTYLE record: its name and the variables whose group codes are known.
+fn dim_style_of(name: &str, extra: &[(i32, RawValue)], report: &mut ReadReport) -> DimStyle {
+    let mut style = DimStyle::new(name);
+    for (code, value) in extra {
+        let Some(var) = dimstyle::var_for_code(*code) else {
+            continue;
+        };
+        let kind = dimstyle::var(var).map(|v| v.kind);
+        let parsed = match (kind, value) {
+            (Some(DimKind::Real), RawValue::Real(v)) => Some(DimValue::Real(*v)),
+            (Some(DimKind::Real), RawValue::Int(i)) => Some(DimValue::Real(*i as f64)),
+            (Some(DimKind::Int), RawValue::Int(i)) => i32::try_from(*i).ok().map(DimValue::Int),
+            _ => None,
+        };
+        let stored = parsed.is_some_and(|v| style.set_value(var, v).is_ok());
+        if !stored {
+            report
+                .warnings
+                .push(format!("DIMSTYLE {name}: {var} has an unexpected value"));
+        }
+    }
+    style
+}
+
+/// Reads a dimension record written by the writer, if this XRECORD is one.
+fn dimension_of(codes: &[(i32, RawValue)]) -> Option<DimRecord> {
+    let marked = codes
+        .iter()
+        .any(|(c, v)| *c == 2 && is_str(v, DIMENSION_MARKER));
+    if !marked {
+        return None;
+    }
+    let (_, lx) = find_real(codes, 10)?;
+    let (_, ly) = find_real(codes, 20)?;
+    let (_, p1x) = find_real(codes, 13)?;
+    let (_, p1y) = find_real(codes, 23)?;
+    let (_, p2x) = find_real(codes, 14)?;
+    let (_, p2y) = find_real(codes, 24)?;
+    let (_, dx) = find_real(codes, 11)?;
+    let (_, dy) = find_real(codes, 21)?;
+    Some(DimRecord {
+        style: str_code(codes, 3).unwrap_or_else(|| "STANDARD".to_string()),
+        p1: Point2::new(p1x, p1y),
+        p2: Point2::new(p2x, p2y),
+        line_at: Point2::new(lx, ly),
+        direction: Vector2::new(dx, dy),
+        aligned: find_int(codes, 70).is_some_and(|(_, v)| v != 0),
+        layer: str_code(codes, 8).unwrap_or_else(|| "0".to_string()),
+    })
 }
 
 /// Finds the first value for `code` among `codes`, returning its index too.
@@ -585,7 +867,10 @@ fn read_objects(
                 }
                 ObjectKind::Dictionary(map)
             }
-            "XRECORD" => ObjectKind::Xrecord(codes),
+            "XRECORD" => match dimension_of(&codes) {
+                Some(record) => ObjectKind::Dimension(record),
+                None => ObjectKind::Xrecord(codes),
+            },
             _ => {
                 report.unknown_objects += 1;
                 let raw: Vec<(i32, RawValue)> = rec

@@ -19,6 +19,8 @@ pub mod collab;
 pub mod customize;
 pub mod dbcmd;
 pub mod dimcmd;
+pub mod dimstylecmd;
+pub mod docsync;
 pub mod draw;
 pub mod dynblock;
 pub mod geomods;
@@ -94,9 +96,6 @@ fn call_cmd(cmd: &Cmd, s: &mut Session, text: &str) -> Outcome {
 enum Step {
     /// A committed change to the database. Its undo and redo live in `Document::history`.
     Db,
-    /// A block library state: the state before a change (on the undo side), or after it (on the
-    /// redo side).
-    Blocks(blockcmd::BlockLibrary),
 }
 
 /// An open drawing: its database, its block library, and the journal of their changes.
@@ -111,9 +110,8 @@ pub struct Document {
     pub history: mcad_db::txn::History,
     /// The layer new entities go on (CLAYER).
     pub current_layer: String,
-    /// The dimension styles of the drawing.
-    pub dim_styles: mcad_db::dimstyle::DimStyles,
-    /// The block definitions and inserts of the drawing.
+    /// The block definitions and inserts of the drawing. The database holds the same data
+    /// (ADR-0016); this is the model the block commands edit.
     pub blocks: blockcmd::BlockLibrary,
     undo_steps: Vec<Step>,
     redo_steps: Vec<Step>,
@@ -126,16 +124,108 @@ impl Document {
         self.redo_steps.clear();
     }
 
-    /// Applies a change to the block library as one journal step. A call that leaves the library
-    /// as it was adds no step.
+    /// Applies a change to the block library. The change is written to the database as one undo
+    /// step. A call that leaves the library as it was adds no step.
     pub fn change_blocks<R>(&mut self, f: impl FnOnce(&mut blockcmd::BlockLibrary) -> R) -> R {
+        self.change_blocks_checked(f).0
+    }
+
+    /// Like [`Document::change_blocks`], and also returns the database's answer. When the
+    /// database refuses the change, the library goes back to its state before the call.
+    pub fn change_blocks_checked<R>(
+        &mut self,
+        f: impl FnOnce(&mut blockcmd::BlockLibrary) -> R,
+    ) -> (R, Result<(), String>) {
         let before = self.blocks.clone();
         let result = f(&mut self.blocks);
-        if self.blocks != before {
-            self.undo_steps.push(Step::Blocks(before));
-            self.redo_steps.clear();
+        if self.blocks == before {
+            return (result, Ok(()));
         }
-        result
+        let layer = self.current_layer.clone();
+        match docsync::sync_blocks(
+            &mut self.db,
+            &mut self.history,
+            &before,
+            &self.blocks,
+            &layer,
+        ) {
+            Ok(()) => {
+                self.record_db_change();
+                (result, Ok(()))
+            }
+            Err(e) => {
+                self.blocks = before;
+                (result, Err(e))
+            }
+        }
+    }
+
+    /// Rebuilds the block library from the database after an undo or redo of a database step.
+    fn reload_blocks(&mut self) {
+        self.blocks = docsync::load_blocks(&self.db);
+    }
+
+    /// The dimension styles of the drawing, read from the database.
+    #[must_use]
+    pub fn dim_styles(&self) -> mcad_db::dimstyle::DimStyles {
+        docsync::styles(&self.db)
+    }
+
+    /// The current dimension style's name (header variable `$DIMSTYLE`), STANDARD when unset.
+    #[must_use]
+    pub fn current_dim_style(&self) -> String {
+        self.db
+            .header()
+            .iter()
+            .find(|h| h.name == "$DIMSTYLE")
+            .and_then(|h| match &h.value {
+                mcad_db::RawValue::Str(t) => Some(t.to_ascii_uppercase()),
+                _ => None,
+            })
+            .unwrap_or_else(|| "STANDARD".to_string())
+    }
+
+    /// Makes a style the current one (DIMSTYLE SET). The name must exist.
+    ///
+    /// # Errors
+    /// A text description when no style has that name.
+    pub fn set_current_dim_style(&mut self, name: &str) -> Result<(), String> {
+        let upper = name.to_ascii_uppercase();
+        // STANDARD exists implicitly: until a style is stored, it has the defaults.
+        if upper != "STANDARD" && self.dim_styles().get(&upper).is_none() {
+            return Err(format!("no dimension style named {upper}"));
+        }
+        self.db
+            .set_header("$DIMSTYLE", mcad_db::RawValue::Str(upper));
+        Ok(())
+    }
+
+    /// Adds a style, or replaces the one with its name, as one undo step.
+    ///
+    /// # Errors
+    /// A text description of the refusal.
+    pub fn store_dim_style(&mut self, style: mcad_db::dimstyle::DimStyle) -> Result<(), String> {
+        let mut txn = mcad_db::txn::Transaction::new();
+        let existing = self
+            .db
+            .table_lookup(mcad_db::TableKind::DimStyle, &style.name);
+        let result = match existing {
+            Some(h) => txn.modify(&mut self.db, h, mcad_db::ObjectKind::DimStyle(style)),
+            None => txn
+                .add(&mut self.db, mcad_db::ObjectKind::DimStyle(style), None)
+                .map(|_| ()),
+        };
+        match result {
+            Ok(()) => {
+                txn.commit(&mut self.history);
+                self.record_db_change();
+                Ok(())
+            }
+            Err(e) => {
+                txn.abort(&mut self.db);
+                Err(e.to_string())
+            }
+        }
     }
 
     /// Undoes the last journal step. Returns false when there is nothing to undo.
@@ -146,16 +236,12 @@ impl Document {
         match step {
             Step::Db => {
                 if crate::undo::undo(&mut self.db, &mut self.history) {
+                    self.reload_blocks();
                     self.redo_steps.push(Step::Db);
                     true
                 } else {
                     false
                 }
-            }
-            Step::Blocks(before) => {
-                let current = std::mem::replace(&mut self.blocks, before);
-                self.redo_steps.push(Step::Blocks(current));
-                true
             }
         }
     }
@@ -168,16 +254,12 @@ impl Document {
         match step {
             Step::Db => {
                 if crate::undo::redo(&mut self.db, &mut self.history) {
+                    self.reload_blocks();
                     self.undo_steps.push(Step::Db);
                     true
                 } else {
                     false
                 }
-            }
-            Step::Blocks(after) => {
-                let current = std::mem::replace(&mut self.blocks, after);
-                self.undo_steps.push(Step::Blocks(current));
-                true
             }
         }
     }
@@ -375,14 +457,12 @@ impl Session {
 
     /// Opens a drawing for the session. Commands that change geometry store it here.
     pub fn attach_document(&mut self, db: mcad_db::Database) {
-        let mut dim_styles = mcad_db::dimstyle::DimStyles::default();
-        dim_styles.insert(mcad_db::dimstyle::DimStyle::new("STANDARD"));
+        let blocks = docsync::load_blocks(&db);
         self.doc = Some(Document {
             db,
             history: mcad_db::txn::History::default(),
             current_layer: "0".to_string(),
-            dim_styles,
-            blocks: blockcmd::BlockLibrary::default(),
+            blocks,
             undo_steps: Vec::new(),
             redo_steps: Vec::new(),
         });
@@ -403,6 +483,11 @@ impl Session {
     #[must_use]
     pub fn is_starting(&self) -> bool {
         self.starting
+    }
+
+    /// Adds a line to the transcript, for a command that reports a result without a prompt.
+    pub fn note(&mut self, text: &str) {
+        self.transcript.push(text.to_string());
     }
 
     /// Lines of the transcript so far.

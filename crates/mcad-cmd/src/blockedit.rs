@@ -28,7 +28,6 @@ use crate::blockcmd::Defined;
 use crate::draw::parse_point;
 use crate::lispaccess::{entity_bounds, entity_type};
 use crate::selection::{Item, Mode, Selector};
-use crate::undo::add_entities;
 use crate::{Outcome, Session};
 
 use mcad_db::blocks::Transform2;
@@ -237,23 +236,13 @@ fn insert_cmd(state: &mut InsertState, s: &mut Session, text: &str, starting: bo
             let Some(doc) = s.document_mut() else {
                 return Outcome::Error("no drawing is open".to_string());
             };
-            let index =
-                match doc.change_blocks(|lib| lib.place(&name, at, scale, scale, rotation, &[])) {
-                    Ok(i) => i,
-                    Err(e) => return Outcome::Error(e.to_string()),
-                };
-            let entities = match doc.blocks.redraw(index) {
-                Ok(v) => v,
-                Err(e) => return Outcome::Error(e.to_string()),
-            };
-            let layer = doc.current_layer.clone();
-            match add_entities(&mut doc.db, &mut doc.history, &entities, &layer) {
-                Ok(_) => {
-                    if !entities.is_empty() {
-                        doc.record_db_change();
-                    }
-                    Outcome::Done
-                }
+            let (placed, stored) =
+                doc.change_blocks_checked(|lib| lib.place(&name, at, scale, scale, rotation, &[]));
+            if let Err(e) = placed {
+                return Outcome::Error(e.to_string());
+            }
+            match stored {
+                Ok(()) => Outcome::Done,
                 Err(e) => Outcome::Error(format!("could not store the insert: {e}")),
             }
         }
@@ -295,7 +284,11 @@ mod tests {
     }
 
     fn drawing_entities(s: &Session) -> usize {
-        s.document().map_or(0, |d| d.db.objects().count())
+        s.document().map_or(0, |d| {
+            d.db.objects()
+                .filter(|r| matches!(r.kind, mcad_db::ObjectKind::Entity { .. }))
+                .count()
+        })
     }
 
     #[test]

@@ -124,6 +124,28 @@ impl BlockLibrary {
             .map(Vec::as_slice)
     }
 
+    /// Builds a library from the definitions and inserts stored in a database (ADR-0016).
+    #[must_use]
+    pub fn load(defs: BTreeMap<String, Vec<BlockItem>>, inserts: Vec<InsertSpec>) -> Self {
+        Self {
+            defs,
+            editing: None,
+            inserts,
+        }
+    }
+
+    /// Every definition, by name.
+    #[must_use]
+    pub fn definitions(&self) -> &BTreeMap<String, Vec<BlockItem>> {
+        &self.defs
+    }
+
+    /// The placed inserts, in the order they were placed.
+    #[must_use]
+    pub fn inserts(&self) -> &[InsertSpec] {
+        &self.inserts
+    }
+
     /// Names of all defined blocks, in order.
     #[must_use]
     pub fn names(&self) -> Vec<&str> {

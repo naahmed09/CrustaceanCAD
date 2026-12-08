@@ -4,13 +4,18 @@
 
 use crate::binary::{SENTINEL, int_is_32_bit};
 use crate::pairs::{Pair, ValueKind, value_kind, value_text};
-use mcad_db::{Database, Entity, Handle, ObjectKind, RawValue, TableKind};
+use mcad_db::dimstyle::{self, DimValue};
+use mcad_db::{BlockItem, Database, Entity, Handle, InsertSpec, ObjectKind, RawValue, TableKind};
+use std::collections::BTreeSet;
 
 /// Converts the database to group pairs in a fixed section order.
 pub fn to_pairs(db: &Database) -> Vec<Pair> {
     let mut out = Vec::new();
     let mut push = |code: i32, value: RawValue| out.push(Pair { code, value });
     let s = |t: &str| RawValue::Str(t.to_string());
+    // Handles for entities that have no object of their own (block items, the BLOCK and
+    // ENDBLK records), above every handle in the database.
+    let mut fresh = db.objects().map(|r| r.handle.0).max().unwrap_or(0) + 1;
     // HEADER
     push(0, s("SECTION"));
     push(2, s("HEADER"));
@@ -38,40 +43,93 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
         push(0, s("TABLE"));
         push(2, s(kind_name));
         for rec in db.objects() {
-            if let ObjectKind::TableRecord {
-                table: t,
-                name,
-                color,
-            } = &rec.kind
-            {
-                if *t != table {
-                    continue;
+            let (name, color, style) = match &rec.kind {
+                ObjectKind::TableRecord {
+                    table: t,
+                    name,
+                    color,
+                } if *t == table => (name.clone(), *color, None),
+                ObjectKind::Block { name, .. } if table == TableKind::BlockRecord => {
+                    (name.clone(), 0, None)
                 }
-                push(0, s(kind_name));
-                push(5, s(&format!("{}", rec.handle)));
-                if let Some(o) = rec.owner {
-                    push(330, s(&format!("{o}")));
+                ObjectKind::DimStyle(style) if table == TableKind::DimStyle => {
+                    (style.name.clone(), 0, Some(style))
                 }
-                push(2, s(name));
-                if table == TableKind::Layer {
-                    push(62, RawValue::Int(i64::from(*color)));
+                _ => continue,
+            };
+            push(0, s(kind_name));
+            push(5, s(&format!("{}", rec.handle)));
+            if let Some(o) = rec.owner {
+                push(330, s(&format!("{o}")));
+            }
+            push(2, s(&name));
+            if table == TableKind::Layer {
+                push(62, RawValue::Int(i64::from(color)));
+            }
+            if let Some(style) = style {
+                push(70, RawValue::Int(0));
+                for (var, value) in style.own_values() {
+                    if let Some(code) = dimstyle::dxf_code(var) {
+                        push(code, dim_raw(value));
+                    }
                 }
             }
         }
         push(0, s("ENDTAB"));
     }
     push(0, s("ENDSEC"));
-    // ENTITIES
+    // BLOCKS: one BLOCK ... ENDBLK per block definition (ADR-0016).
+    push(0, s("SECTION"));
+    push(2, s("BLOCKS"));
+    for rec in db.objects() {
+        let ObjectKind::Block { name, items } = &rec.kind else {
+            continue;
+        };
+        let begin = take_fresh(&mut fresh);
+        push(0, s("BLOCK"));
+        push(5, s(&format!("{begin}")));
+        push(330, s(&format!("{}", rec.handle)));
+        push(100, s("AcDbEntity"));
+        push(8, s("0"));
+        push(100, s("AcDbBlockBegin"));
+        push(2, s(name));
+        push(70, RawValue::Int(0));
+        push(10, RawValue::Real(0.0));
+        push(20, RawValue::Real(0.0));
+        push(3, s(name));
+        for item in items {
+            write_block_item(&mut push, item, rec.handle, &mut fresh);
+        }
+        let end = take_fresh(&mut fresh);
+        push(0, s("ENDBLK"));
+        push(5, s(&format!("{end}")));
+        push(330, s(&format!("{}", rec.handle)));
+        push(100, s("AcDbEntity"));
+        push(8, s("0"));
+    }
+    push(0, s("ENDSEC"));
+    // ENTITIES. An insert's drawn entities are left out: the INSERT draws them (ADR-0016).
     push(0, s("SECTION"));
     push(2, s("ENTITIES"));
+    let inserts: BTreeSet<Handle> = db
+        .objects()
+        .filter(|r| matches!(r.kind, ObjectKind::Insert { .. }))
+        .map(|r| r.handle)
+        .collect();
     for rec in db.objects() {
-        if let ObjectKind::Entity {
-            geometry,
-            layer,
-            extra,
-        } = &rec.kind
-        {
-            write_entity(&mut push, rec.handle, rec.owner, geometry, layer, extra);
+        if rec.owner.is_some_and(|o| inserts.contains(&o)) {
+            continue;
+        }
+        match &rec.kind {
+            ObjectKind::Entity {
+                geometry,
+                layer,
+                extra,
+            } => write_entity(&mut push, rec.handle, rec.owner, geometry, layer, extra),
+            ObjectKind::Insert { spec, layer } => {
+                write_insert(&mut push, rec.handle, rec.owner, spec, layer);
+            }
+            _ => {}
         }
     }
     push(0, s("ENDSEC"));
@@ -101,6 +159,25 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
                     push(*c, v.clone());
                 }
             }
+            ObjectKind::Dimension(d) => {
+                // Written as an XRECORD, not a DIMENSION entity, so no anonymous block is
+                // needed. Its drawn entities are ordinary entities owned by it (ADR-0017).
+                push(0, s("XRECORD"));
+                push(5, s(&format!("{}", rec.handle)));
+                push(100, s("AcDbXrecord"));
+                push(2, s(DIMENSION_MARKER));
+                push(3, s(&d.style));
+                push(8, s(&d.layer));
+                push(70, RawValue::Int(i64::from(d.aligned)));
+                push(10, RawValue::Real(d.line_at.x));
+                push(20, RawValue::Real(d.line_at.y));
+                push(13, RawValue::Real(d.p1.x));
+                push(23, RawValue::Real(d.p1.y));
+                push(14, RawValue::Real(d.p2.x));
+                push(24, RawValue::Real(d.p2.y));
+                push(11, RawValue::Real(d.direction.x));
+                push(21, RawValue::Real(d.direction.y));
+            }
             ObjectKind::Unknown { class, raw } => {
                 push(0, s(class));
                 for (c, v) in raw {
@@ -113,6 +190,104 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
     push(0, s("ENDSEC"));
     push(0, s("EOF"));
     out
+}
+
+/// The text that marks a dimension record in the OBJECTS section.
+pub const DIMENSION_MARKER: &str = "MCAD_DIMENSION";
+
+/// Takes the next fresh handle.
+fn take_fresh(fresh: &mut u64) -> Handle {
+    let h = Handle(*fresh);
+    *fresh += 1;
+    h
+}
+
+/// A dimension style value as a DXF value.
+fn dim_raw(value: &DimValue) -> RawValue {
+    match value {
+        DimValue::Real(v) => RawValue::Real(*v),
+        DimValue::Int(i) => RawValue::Int(i64::from(*i)),
+        DimValue::Text(t) => RawValue::Str(t.clone()),
+    }
+}
+
+/// Writes one item of a block definition.
+fn write_block_item(
+    push: &mut impl FnMut(i32, RawValue),
+    item: &BlockItem,
+    owner: Handle,
+    fresh: &mut u64,
+) {
+    let s = |t: &str| RawValue::Str(t.to_string());
+    let r = RawValue::Real;
+    match item {
+        BlockItem::Entity(e) => {
+            let h = take_fresh(fresh);
+            write_entity(push, h, Some(owner), e, "0", &[]);
+        }
+        BlockItem::Insert(spec) => {
+            let h = take_fresh(fresh);
+            write_insert(push, h, Some(owner), spec, "0");
+        }
+        BlockItem::AttDef { tag, default, at } => {
+            let h = take_fresh(fresh);
+            push(0, s("ATTDEF"));
+            push(5, s(&format!("{h}")));
+            push(330, s(&format!("{owner}")));
+            push(100, s("AcDbEntity"));
+            push(8, s("0"));
+            push(100, s("AcDbText"));
+            push(10, r(at.x));
+            push(20, r(at.y));
+            push(40, r(mcad_db::DEFAULT_TEXT_HEIGHT));
+            push(1, s(default));
+            push(2, s(tag));
+        }
+    }
+}
+
+/// Writes an INSERT and its ATTRIB values, followed by SEQEND when there are any.
+fn write_insert(
+    push: &mut impl FnMut(i32, RawValue),
+    handle: Handle,
+    owner: Option<Handle>,
+    spec: &InsertSpec,
+    layer: &str,
+) {
+    let s = |t: &str| RawValue::Str(t.to_string());
+    let r = RawValue::Real;
+    push(0, s("INSERT"));
+    push(5, s(&format!("{handle}")));
+    if let Some(o) = owner {
+        push(330, s(&format!("{o}")));
+    }
+    push(100, s("AcDbEntity"));
+    push(8, s(layer));
+    push(100, s("AcDbBlockReference"));
+    push(2, s(&spec.block));
+    push(10, r(spec.at.x));
+    push(20, r(spec.at.y));
+    push(41, r(spec.sx));
+    push(42, r(spec.sy));
+    push(50, r(spec.rotation_deg));
+    push(70, RawValue::Int(i64::from(spec.cols)));
+    push(71, RawValue::Int(i64::from(spec.rows)));
+    push(44, r(spec.col_spacing));
+    push(45, r(spec.row_spacing));
+    for (tag, value) in &spec.attribs {
+        push(0, s("ATTRIB"));
+        push(100, s("AcDbEntity"));
+        push(8, s(layer));
+        push(100, s("AcDbAttribute"));
+        push(2, s(tag));
+        push(1, s(value));
+        push(10, r(spec.at.x));
+        push(20, r(spec.at.y));
+    }
+    if !spec.attribs.is_empty() {
+        push(0, s("SEQEND"));
+        push(8, s(layer));
+    }
 }
 
 fn write_entity(

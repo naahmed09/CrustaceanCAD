@@ -39,6 +39,16 @@ pub enum DimValue {
     Text(String),
 }
 
+impl fmt::Display for DimValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Real(v) => write!(f, "{v}"),
+            Self::Int(i) => write!(f, "{i}"),
+            Self::Text(t) => write!(f, "{t}"),
+        }
+    }
+}
+
 /// A dimension variable: its name, type and default.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DimVar {
@@ -485,6 +495,75 @@ impl DimStyle {
     }
 }
 
+impl DimStyle {
+    /// Sets a variable to a typed value. The caller checks the value's kind.
+    ///
+    /// # Errors
+    /// [`DimError::UnknownVariable`] for a name not modelled.
+    pub fn set_value(&mut self, name: &str, value: DimValue) -> Result<(), DimError> {
+        let v = var(name).ok_or_else(|| DimError::UnknownVariable(name.to_string()))?;
+        self.values.insert(v.name, value);
+        Ok(())
+    }
+
+    /// The values this style sets itself, in variable-table order.
+    pub fn own_values(&self) -> impl Iterator<Item = (&'static str, &DimValue)> {
+        DIM_VARS
+            .iter()
+            .filter_map(|v| self.values.get(v.name).map(|value| (v.name, value)))
+    }
+}
+
+/// The DXF group code a dimension variable is written with in a DIMSTYLE record.
+///
+/// Only a few variables have a code here. The others are not written, and are lost on
+/// save. The codes come from general DXF knowledge and are not checked against AutoCAD.
+#[must_use]
+pub fn dxf_code(name: &str) -> Option<i32> {
+    Some(match name {
+        "DIMSCALE" => 40,
+        "DIMASZ" => 41,
+        "DIMEXO" => 42,
+        "DIMEXE" => 44,
+        "DIMTAD" => 77,
+        "DIMTSZ" => 142,
+        "DIMTXT" => 140,
+        "DIMLFAC" => 144,
+        "DIMGAP" => 147,
+        "DIMDEC" => 271,
+        _ => return None,
+    })
+}
+
+/// The variable a DIMSTYLE group code names, if it is one of those in [`dxf_code`].
+#[must_use]
+pub fn var_for_code(code: i32) -> Option<&'static str> {
+    DIM_VARS
+        .iter()
+        .map(|v| v.name)
+        .find(|name| dxf_code(name) == Some(code))
+}
+
+/// A linear-family dimension's measured points (ADR-0017). The drawn entities are regenerated
+/// from these and the named style.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DimRecord {
+    /// The dimension style's name.
+    pub style: String,
+    /// First measured point.
+    pub p1: mcad_geom::Point2,
+    /// Second measured point.
+    pub p2: mcad_geom::Point2,
+    /// Where the dimension line sits.
+    pub line_at: mcad_geom::Point2,
+    /// The measuring direction. Not normalised.
+    pub direction: mcad_geom::Vector2,
+    /// True for an aligned dimension (measured along p1 to p2).
+    pub aligned: bool,
+    /// Layer of the dimension.
+    pub layer: String,
+}
+
 /// The styles in a drawing, looked up by name.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DimStyles {
@@ -495,6 +574,11 @@ impl DimStyles {
     /// Adds or replaces a style.
     pub fn insert(&mut self, style: DimStyle) {
         self.styles.insert(style.name.clone(), style);
+    }
+
+    /// Every style, in name order.
+    pub fn iter(&self) -> impl Iterator<Item = &DimStyle> {
+        self.styles.values()
     }
 
     /// Looks up a style by name, ignoring case.
