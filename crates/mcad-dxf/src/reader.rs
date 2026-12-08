@@ -481,7 +481,7 @@ fn read_blocks(db: &mut Database, body: &[Pair], report: &mut ReadReport) -> Res
                 let Some((_, _, items)) = current.as_mut() else {
                     continue;
                 };
-                let (_, _, _, codes) = split_record(rec);
+                let (_, _, layer, codes) = split_record(rec);
                 match kind.as_str() {
                     "ATTDEF" => {
                         let (Some(tag), Some((_, x)), Some((_, y))) = (
@@ -505,7 +505,10 @@ fn read_blocks(db: &mut Database, body: &[Pair], report: &mut ReadReport) -> Res
                         None => report.warnings.push("nested INSERT skipped".to_string()),
                     },
                     other => match geometry_of(other, &codes) {
-                        Some((geometry, _)) => items.push(BlockItem::Entity(geometry)),
+                        Some((geometry, _)) if layer == "0" => {
+                            items.push(BlockItem::Entity(geometry));
+                        }
+                        Some((geometry, _)) => items.push(BlockItem::Layered { geometry, layer }),
                         None => report.unknown_objects += 1,
                     },
                 }

@@ -117,8 +117,15 @@ pub struct InsertSpec {
 /// One item inside a block definition.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BlockItem {
-    /// A drawing entity.
+    /// A drawing entity on layer 0.
     Entity(Entity),
+    /// A drawing entity on a named layer. Written to DXF with its layer.
+    Layered {
+        /// The geometry.
+        geometry: Entity,
+        /// The layer name.
+        layer: String,
+    },
     /// A nested insert.
     Insert(InsertSpec),
     /// An attribute definition: text drawn when the insert carries no value for its tag.
@@ -213,7 +220,9 @@ fn expand_into(
             let cell = offset.then(&local).then(parent);
             for item in items {
                 match item {
-                    BlockItem::Entity(e) => out.push(transform_entity(e, &cell)?),
+                    BlockItem::Entity(e) | BlockItem::Layered { geometry: e, .. } => {
+                        out.push(transform_entity(e, &cell)?);
+                    }
                     BlockItem::Insert(nested) => {
                         expand_into(defs, nested, &cell, stack, out)?;
                     }

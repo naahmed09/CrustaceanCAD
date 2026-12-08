@@ -225,6 +225,10 @@ fn write_block_item(
             let h = take_fresh(fresh);
             write_entity(push, h, Some(owner), e, "0", &[]);
         }
+        BlockItem::Layered { geometry, layer } => {
+            let h = take_fresh(fresh);
+            write_entity(push, h, Some(owner), geometry, layer, &[]);
+        }
         BlockItem::Insert(spec) => {
             let h = take_fresh(fresh);
             write_insert(push, h, Some(owner), spec, "0");

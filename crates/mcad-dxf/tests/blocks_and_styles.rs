@@ -187,3 +187,45 @@ fn a_block_named_like_model_space_is_not_read_as_a_user_block() {
             .is_none()
     );
 }
+
+#[test]
+fn block_items_keep_their_layer() {
+    let mut db = Database::new();
+    db.insert(
+        ObjectKind::Block {
+            name: "WALL".into(),
+            items: vec![
+                BlockItem::Entity(Entity::Line(LineSeg {
+                    a: Point2::new(0.0, 0.0),
+                    b: Point2::new(1.0, 0.0),
+                })),
+                BlockItem::Layered {
+                    geometry: Entity::Line(LineSeg {
+                        a: Point2::new(0.0, 1.0),
+                        b: Point2::new(1.0, 1.0),
+                    }),
+                    layer: "WALLS".into(),
+                },
+            ],
+        },
+        None,
+    )
+    .expect("block");
+    let text = write_ascii(&db);
+    assert!(
+        text.contains("WALLS"),
+        "the layered item is written with its layer"
+    );
+    let again = read_pairs(&ascii::parse(&text).expect("parse")).expect("read");
+    let block = again
+        .db
+        .table_lookup(mcad_db::TableKind::BlockRecord, "WALL")
+        .and_then(|h| again.db.get(h))
+        .expect("block");
+    let ObjectKind::Block { items, .. } = &block.kind else {
+        panic!("not a block");
+    };
+    assert_eq!(items.len(), 2);
+    assert!(matches!(&items[1], BlockItem::Layered { layer, .. } if layer == "WALLS"));
+    assert!(matches!(&items[0], BlockItem::Entity(_)));
+}

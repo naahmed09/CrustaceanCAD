@@ -47,7 +47,7 @@ struct BlockState {
     stage: Stage,
     name: String,
     base: Option<Point2>,
-    picked: Vec<(u64, Entity)>,
+    picked: Vec<(u64, Entity, String)>,
 }
 
 #[derive(Debug, Default)]
@@ -106,7 +106,7 @@ fn block_cmd(state: &mut BlockState, s: &mut Session, text: &str, starting: bool
                 return Outcome::Error("no drawing is open".to_string());
             };
             let mut selector = Selector::new();
-            let mut by_id: Vec<(u64, Entity)> = Vec::new();
+            let mut by_id: Vec<(u64, Entity, String)> = Vec::new();
             for rec in doc.db.objects() {
                 if let ObjectKind::Entity {
                     geometry, layer, ..
@@ -119,15 +119,15 @@ fn block_cmd(state: &mut BlockState, s: &mut Session, text: &str, starting: bool
                         layer: layer.clone(),
                         kind: entity_type(geometry).to_string(),
                     });
-                    by_id.push((id, geometry.clone()));
+                    by_id.push((id, geometry.clone(), layer.clone()));
                 }
             }
             for id in selector.select(&Mode::Window(window), None) {
-                if state.picked.iter().any(|(p, _)| *p == id) {
+                if state.picked.iter().any(|(p, _, _)| *p == id) {
                     continue;
                 }
-                if let Some((_, e)) = by_id.iter().find(|(i, _)| *i == id) {
-                    state.picked.push((id, e.clone()));
+                if let Some((_, e, layer)) = by_id.iter().find(|(i, _, _)| *i == id) {
+                    state.picked.push((id, e.clone(), layer.clone()));
                 }
             }
             Outcome::Ask(select_prompt(state.picked.len()))
@@ -148,9 +148,13 @@ fn finish_block(state: &mut BlockState, s: &mut Session) -> Outcome {
     let base = state.base.unwrap_or(Point2::new(0.0, 0.0));
     let to_base = Transform2::insert(Point2::new(-base.x, -base.y), 1.0, 1.0, 0.0);
     let mut items = Vec::with_capacity(state.picked.len());
-    for (_, e) in &state.picked {
+    for (_, e, layer) in &state.picked {
         match transform_entity(e, &to_base) {
-            Ok(moved) => items.push(BlockItem::Entity(moved)),
+            Ok(moved) if layer == "0" => items.push(BlockItem::Entity(moved)),
+            Ok(moved) => items.push(BlockItem::Layered {
+                geometry: moved,
+                layer: layer.clone(),
+            }),
             Err(err) => {
                 return Outcome::Error(format!("could not move an entity into the block: {err}"));
             }
