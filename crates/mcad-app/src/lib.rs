@@ -30,6 +30,7 @@ mod clip;
 mod edit;
 mod edit2;
 pub mod file;
+mod help;
 mod inquiry;
 mod layers;
 mod modify;
@@ -98,6 +99,8 @@ pub struct App {
     shift_held: bool,
     /// The right button was clicked in the viewport while a command ran: it means Enter.
     right_click_enter: bool,
+    /// QUIT was confirmed: the window closes on the next frame.
+    quit: bool,
     styled: bool,
     /// Radius FILLET uses.
     fillet_radius: f64,
@@ -199,6 +202,7 @@ impl App {
             pending: None,
             shift_held: false,
             right_click_enter: false,
+            quit: false,
             styled: false,
             fillet_radius: 0.0,
             fillet_radius_pending: false,
@@ -482,14 +486,15 @@ impl App {
             "MENUBAR" => self.shell.acad.menubar = !self.shell.acad.menubar,
             "COMMANDLINE" => self.shell.acad.show_cmdline = true,
             "TOOLPALETTES" => self.shell.acad.show_palettes = !self.shell.acad.show_palettes,
-            "HELP" => self
-                .log
-                .push("Help is not available in this edition yet.".to_string()),
+            "HELP" => self.show_help(),
+            "ABOUT" => self.show_about(),
+            "CLOSE" => self.begin_replace(file::Then::New),
+            "QUIT" => self.begin_replace(file::Then::Quit),
             "NEW" | "OPEN" | "QSAVE" | "SAVEAS" | "SAVE" => {
                 self.run_file_command(&resolved);
             }
             "PLOT" | "EXPORT" | "EXPORTPDF" => self.start_plot(),
-            "PUBLISH" | "CLOSE" | "QUIT" | "OPTIONS" | "DWGPROPS" => {
+            "PUBLISH" | "OPTIONS" | "DWGPROPS" => {
                 self.log.push(format!(
                     "{resolved} needs file access, which this edition does not have yet."
                 ));
@@ -1010,6 +1015,9 @@ impl mcad_ui::shell::ShellApp for App {
                 }
             }
         }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
+            self.submit("HELP");
+        }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)) {
             self.submit("UNDO");
         }
@@ -1086,6 +1094,9 @@ impl mcad_ui::shell::ShellApp for App {
             self.delete_selection();
         }
 
+        if std::mem::take(&mut self.quit) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         let note_lines: Vec<String> = std::mem::take(&mut self.shell.acad.notes);
         self.log.extend(note_lines);
         self.shell.acad.current_layer = self

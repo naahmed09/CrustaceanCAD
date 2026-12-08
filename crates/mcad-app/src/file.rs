@@ -29,6 +29,7 @@ pub enum FileRequest {
 pub(crate) enum Then {
     New,
     Open,
+    Quit,
 }
 
 /// State of the drawing's file.
@@ -326,6 +327,17 @@ impl App {
         match then {
             Then::New => self.new_drawing(),
             Then::Open => self.start_open(),
+            Then::Quit => {
+                #[cfg(target_arch = "wasm32")]
+                self.log.push(
+                    "A browser tab cannot be closed from the page. Close the tab to exit."
+                        .to_string(),
+                );
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.quit = true;
+                }
+            }
         }
     }
 
