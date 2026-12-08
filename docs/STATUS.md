@@ -965,3 +965,24 @@ Item 6 (mcad-ui on wasm32) has not started. `winit` is not wasm-ready in the cur
 - **DIMSTYLE command and DXF DIMSTYLE records.** The style table exists (`mcad-cmd` `DimStyles`, with STANDARD), but the command to list, create, set current, and set a variable is not built. `dim_params` still resolves STANDARD. DXF DIMSTYLE group codes are not in the model, so any codes added would come from general DXF knowledge and are unvalidated against AutoCAD. This depends on the persistence decision above.
 - **Associative dimensions.** A dimension is not linked to the geometry it measures, so it does not update when that geometry changes. This needs a design decision: store the measured points on the dimension and regenerate it on change (recommended), or keep dimensions as plain geometry.
 - **Not tested against AutoCAD.** Any DXF output for block or dimension records is unvalidated until checked in AutoCAD, which this project cannot run.
+
+## Batch item 3, continued: blocks, inserts and dimension styles in the database (P11.5, P11.8, 2026-12-08)
+
+Decisions recorded as ADR-0016 (blocks, inserts and dimension styles in the database) and ADR-0017 (linear dimensions keep their measured points and regenerate).
+
+**Done:**
+- **Storage.** Block definitions, placed inserts and dimension styles are database objects (`ObjectKind::Block`, `Insert`, `DimStyle`). `BlockLibrary` stays as the editing model and is synced into the database as one transaction per change. The library is rebuilt from the database on attach and after UNDO or REDO.
+- **Undo.** Block changes are `Db` journal steps, so UNDO and REDO have one path. The separate block snapshot step is removed. Test: `undo_goes_back_through_database_and_block_changes_in_order`.
+- **DXF.** BLOCKS section (entities, ATTDEF, nested INSERT), INSERT with its scale, rotation, rows, columns and ATTRIB values, DIMSTYLE table records for ten variables, and the linear dimension record. Reader and writer round trips: `crates/mcad-dxf/tests/blocks_and_styles.rs` (ASCII and binary).
+- **INSERT.** The drawn entities of an insert are owned by it and are not written to DXF. The reader draws them again from the block definition.
+- **DIMSTYLE command.** List, Create (inherits the current style), Set (make current), Variable (sets a value in the current style). The current style is the header variable `$DIMSTYLE`. Tests in `crates/mcad-cmd/src/dimstylecmd.rs` (6).
+- **Associative linear dimensions.** DIMLINEAR, DIMALIGNED, DIMBASELINE and DIMCONTINUE store their points. Changing a style variable regenerates every dimension that uses it, as one undo step. Tests: `changing_a_variable_regenerates_the_dimensions_that_use_the_style`, `a_style_change_is_one_undo_step_and_undo_restores_the_label`.
+
+**Not done or limited:**
+- **A dimension does not follow the entity it measures.** Moving a line's grip does not move its dimension. This needs entity references on the record, which is the next step under ADR-0017.
+- Radius, diameter and leader dimensions are still plain lines and text.
+- DXF DIMSTYLE records carry only ten variables (`dimstyle::dxf_code`). The others are lost on save. The parent style link is not written.
+- Block contents are on layer 0 in DXF, because `BlockItem` has no layer. This was already true before this change.
+- ATTRIB records and the SEQEND written after an INSERT have no handles. Attribute values of an INSERT nested in a block are not kept.
+- A picked entity inside an insert is picked as a plain entity. Picking the insert itself is not built.
+- **Everything DXF here is unvalidated against AutoCAD.** The group codes for BLOCKS, INSERT, DIMSTYLE and the dimension XRECORD come from general DXF knowledge. The dimension record is an XRECORD marked `MCAD_DIMENSION`, not a DIMENSION entity, so AutoCAD will not draw it. Owner links from drawn entities to that XRECORD may not be accepted by AutoCAD.
