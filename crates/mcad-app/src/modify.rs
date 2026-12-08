@@ -171,7 +171,7 @@ pub(crate) fn transform(e: &Entity, xf: Xf) -> Option<Entity> {
 }
 
 /// Reads `x,y` or `@dx,dy` (relative to `from`).
-fn parse_point(text: &str, from: Option<[f64; 2]>) -> Option<[f64; 2]> {
+pub(crate) fn parse_point(text: &str, from: Option<[f64; 2]>) -> Option<[f64; 2]> {
     let (rel, body) = text
         .strip_prefix('@')
         .map_or((false, text), |rest| (true, rest));
@@ -336,7 +336,7 @@ impl App {
         }
     }
 
-    fn selected_entities(&self) -> Vec<(Handle, Entity)> {
+    pub(crate) fn selected_entities(&self) -> Vec<(Handle, Entity)> {
         self.selected_handles()
             .into_iter()
             .filter_map(|h| match &self.document()?.db.get(h)?.kind {
