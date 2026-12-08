@@ -12,9 +12,11 @@ pub mod container;
 pub mod entities;
 pub mod error;
 pub mod lz77;
+pub mod objbuild;
 pub mod objects;
 pub mod raw;
 pub mod read;
+pub mod write;
 pub mod write_container;
 
 pub use error::DwgError;

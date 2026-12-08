@@ -13,3 +13,11 @@ Sources: the public ODA Open Design Specification for .dwg files, and the experi
 
 ## Not yet confirmed (need samples)
 CIRCLE, ARC, POINT, TEXT, LWPOLYLINE, INSERT and blocks, layer state flags, other versions (AC1027, AC1024, AC1018, AC1021), templates.
+
+## Writing (observed from the sample, used by `write.rs`)
+- Object CRC: CRC-16, polynomial 0xA001 reflected, initial value 0xC0C1, over the `MS` size, the handle-size byte(s) and the data; stored little-endian after the object. Objects are contiguous from byte 4 of `AcDb:AcDbObjects`.
+- The handle-stream bit count in each object includes the zero bits that pad the object to a byte, so the handle stream is right-aligned to the object's end. The flag bit for the string stream sits immediately before the handle stream.
+- `AcDb:Handles` pages: big-endian size (including its own 2 bytes), pairs of (unsigned modular handle delta, signed modular offset delta), big-endian CRC-16 over size and data; a final empty page `00 02` plus its CRC ends the section.
+- Data page header (32 bytes, masked with `0x4164536B ^ page address`): type, section number, compressed size, page size on disk, start offset, 0, header checksum, data checksum. The data checksum is the Adler-style checksum (seed 0) of the compressed bytes; the header checksum uses the data checksum as its seed over the header with both checksum words zeroed. System pages checksum their 20-byte header (checksum word zeroed) plus the compressed data.
+- Next free handle ("handle seed"): a copy as a 32-bit value in `AcDb:AuxHeader`, and one as a handle reference (code 0, two bytes) in `AcDb:Header`, whose section ends with a CRC-16 (little-endian) over the size field and data. In the sample the seed is 0x275 while the DXF export says 0x27E.
+- Model space's block header lists its entities in its handle stream, with their count in the main stream (a `BL` after seven flag bits). The layer table control lists layers the same way.

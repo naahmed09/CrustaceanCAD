@@ -451,7 +451,11 @@ fn handle_file_request(host: &Rc<RefCell<Host>>, request: FileRequest) -> Result
             let array = js_sys::Uint8Array::from(bytes.as_slice());
             let parts = js_sys::Array::of1(&array);
             let options = web_sys::BlobPropertyBag::new();
-            options.set_type("application/dxf");
+            options.set_type(if name.to_ascii_lowercase().ends_with(".dwg") {
+                "application/acad"
+            } else {
+                "application/dxf"
+            });
             let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options)?;
             let url = web_sys::Url::create_object_url_with_blob(&blob)?;
             let link: HtmlAnchorElement = document.create_element("a")?.dyn_into()?;
