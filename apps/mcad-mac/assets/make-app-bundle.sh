@@ -1,0 +1,12 @@
+#!/bin/sh
+# Builds target/release/RustCad.app from the release binary, with the app icon.
+set -eu
+cd "$(dirname "$0")/../../.."
+cargo build --release -p mcad-mac
+APP=target/release/RustCad.app
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp target/release/mcad-mac "$APP/Contents/MacOS/mcad-mac"
+cp apps/mcad-mac/assets/Info.plist "$APP/Contents/Info.plist"
+cp apps/mcad-mac/assets/RustCad.icns "$APP/Contents/Resources/RustCad.icns"
+echo "Built $APP"

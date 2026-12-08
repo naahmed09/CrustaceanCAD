@@ -660,6 +660,34 @@ pub fn top(ctx: &Context, st: &mut ShellState, title: &str) {
     crate::drafting::settings_window(ctx, &mut st.cad);
 }
 
+/// The RustCad mark: a rust-orange gear around a cream R, centred on `c` with outer radius `r`.
+fn logo_mark(p: &egui::Painter, c: Pos2, r: f32) {
+    let orange = Color32::from_rgb(226, 104, 42);
+    let teeth = 12;
+    for i in 0..teeth {
+        let a = std::f32::consts::TAU * i as f32 / teeth as f32;
+        let (dx, dy) = (a.cos(), a.sin());
+        let (nx, ny) = (-dy, dx);
+        let (w0, w1) = (r * 0.17, r * 0.12);
+        let (r0, r1) = (r * 0.78, r);
+        let q = |rad: f32, w: f32| c + vec2(dx * rad + nx * w, dy * rad + ny * w);
+        p.add(egui::Shape::convex_polygon(
+            vec![q(r0, -w0), q(r1, -w1), q(r1, w1), q(r0, w0)],
+            orange,
+            egui::Stroke::NONE,
+        ));
+    }
+    p.circle_filled(c, r * 0.88, orange);
+    p.circle_filled(c, r * 0.66, Color32::from_rgb(35, 37, 43));
+    p.text(
+        c,
+        Align2::CENTER_CENTER,
+        "R",
+        FontId::proportional(r * 1.05),
+        Color32::from_rgb(246, 236, 217),
+    );
+}
+
 fn title_bar(ctx: &Context, st: &mut ShellState, title: &str) {
     egui::TopBottomPanel::top("cad_title")
         .exact_height(TITLE_H)
@@ -674,18 +702,12 @@ fn title_bar(ctx: &Context, st: &mut ShellState, title: &str) {
                 app,
                 5.0,
                 if r.hovered() {
-                    Color32::from_rgb(40, 110, 200)
+                    Color32::from_rgb(52, 55, 64)
                 } else {
-                    ACCENT
+                    Color32::from_rgb(35, 37, 43)
                 },
             );
-            p.text(
-                app.center(),
-                Align2::CENTER_CENTER,
-                "R",
-                FontId::proportional(17.0),
-                Color32::WHITE,
-            );
+            logo_mark(&p, app.center(), 12.5);
             if r.clicked() {
                 st.cad.menu_open = !st.cad.menu_open;
             }
