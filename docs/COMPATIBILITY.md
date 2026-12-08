@@ -16,7 +16,7 @@ Every row that is not `none` must name its tests in the Tests column. `tools/cor
 
 | Feature | Area | Status | Tests | Notes |
 |---|---|---|---|---|
-| DWG R13–AC1032 read | Files | none | — | Blocked (Phase 2). P2.1 bit primitives exist in `mcad-dwg::bits`. No container or object decoders. Needs DWG samples and the ODA spec |
+| DWG R13–AC1032 read | Files | read | `crates/mcad-dwg/tests/sample_ac1032.rs`, `crates/mcad-dwg/src/lz77.rs` tests, `crates/mcad-app/src/file.rs` tests | AC1024, AC1027 and AC1032 only, model space only. Checked against one AC1032 sample and its DXF export (4 LINEs, 1 MTEXT; `dwg-inspect compare-dxf` matches). LINE and MTEXT are validated by that sample. CIRCLE, ARC, POINT, TEXT and LWPOLYLINE are decoded from the specification and not yet checked against a real file. INSERT, blocks, paper space, dimensions, hatches, splines, ellipses and class-based types are skipped and counted in the read report. Layer on/off, frozen and locked flags are not applied. AC1018 and AC1021 (R2007) and older files are not read. Page checksums are not verified |
 | DWG write | Files | none | — | Blocked (Phase 4). `mcad-dwg::raw::RawBits` only |
 | DXF ASCII read/write | Files | round-trip | `crates/mcad-dxf/tests/roundtrip.rs` | Own writer and reader. Two seed files and generated documents only. Not checked against producer files |
 | DXF binary read/write | Files | round-trip | `crates/mcad-dxf/tests/roundtrip.rs` | Self-consistency only. The 2-byte group code width is assumed, not checked against a real fixture (P1.8) |

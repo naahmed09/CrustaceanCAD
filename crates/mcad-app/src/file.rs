@@ -1,4 +1,4 @@
-//! File commands: NEW, OPEN, QSAVE, SAVE, SAVEAS. Drawings are read and written as DXF.
+//! File commands: NEW, OPEN, QSAVE, SAVE, SAVEAS. Drawings are read as DXF or DWG and written as DXF.
 //!
 //! The application owns the prompts, as AutoCAD does with FILEDIA set to 0: the file name is typed
 //! on the command line. Moving bytes is the host's job. On native targets the application reads and
@@ -73,6 +73,19 @@ pub fn read_dxf(bytes: &[u8]) -> Result<(Database, String), String> {
     Ok((db, note.trim().to_string()))
 }
 
+/// Reads a DWG file (AC1024 and later) into a database, with a note for the log about what was
+/// left out.
+///
+/// # Errors
+///
+/// Returns a message when the file is not a supported DWG.
+pub fn read_dwg(bytes: &[u8]) -> Result<(Database, String), String> {
+    let (mut db, report) = mcad_dwg::read_dwg(bytes).map_err(|e| e.to_string())?;
+    // Multiline text comes out of the file as a record; draw it, as for DXF.
+    mcad_cmd::annotgeom::draw_missing(&mut db, 4);
+    Ok((db, report.note()))
+}
+
 /// The name with `.dxf` added when it has no extension, and with no folder part for display.
 fn with_extension(name: &str) -> String {
     let name = name.trim().trim_matches('"');
@@ -125,12 +138,33 @@ impl App {
 
     /// Opens a drawing from DXF bytes, as the OPEN command does once it has the file's contents.
     pub fn open_bytes(&mut self, name: &str, bytes: &[u8]) {
-        match read_dxf(bytes) {
+        let is_dwg = matches!(mcad_dwg::sniff(bytes), mcad_dwg::FileKind::Dwg { .. });
+        let read = if is_dwg {
+            read_dwg(bytes)
+        } else {
+            read_dxf(bytes)
+        };
+        match read {
             Ok((db, note)) => {
                 let n = db.objects().count();
-                self.install(db, Some(display_name(name).to_string()));
+                // Saving writes DXF, so a drawing opened from DWG is saved under a .dxf name.
+                let shown = display_name(name);
+                let file_name = if is_dwg {
+                    format!(
+                        "{}.dxf",
+                        shown.rsplit_once('.').map_or(shown, |(stem, _)| stem)
+                    )
+                } else {
+                    shown.to_string()
+                };
+                self.install(db, Some(file_name));
                 self.log
                     .push(format!("Opened {} ({n} objects).", display_name(name)));
+                if is_dwg {
+                    self.log.push(
+                        "DWG files are read only for now; SAVE writes a DXF copy.".to_string(),
+                    );
+                }
                 if !note.is_empty() {
                     self.log.push(note);
                 }
@@ -471,6 +505,27 @@ mod tests {
         assert_eq!(count(&app), 0);
         app.submit("UNDO");
         assert_eq!(hatches(&app), 1);
+    }
+
+    #[test]
+    fn dwg_sample_opens_and_saves_under_a_dxf_name() {
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/corpus/dwg/drawing-sample-ac1032.dwg"
+        ))
+        .expect("corpus sample");
+        let mut app = App::new();
+        app.open_bytes("C:\\work\\sample.dwg", &bytes);
+        assert_eq!(app.file_name(), Some("sample.dxf"));
+        let lines = app
+            .document()
+            .expect("doc")
+            .db
+            .objects()
+            .filter(|r| matches!(&r.kind, mcad_db::ObjectKind::Entity { .. }))
+            .count();
+        // Four lines, plus whatever draws the multiline text.
+        assert!(lines >= 5, "{lines}");
     }
 
     #[test]

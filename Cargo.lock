@@ -419,7 +419,9 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 name = "dwg-inspect"
 version = "0.0.0"
 dependencies = [
+ "mcad-db",
  "mcad-dwg",
+ "mcad-dxf",
 ]
 
 [[package]]
@@ -1008,6 +1010,7 @@ dependencies = [
  "egui",
  "mcad-cmd",
  "mcad-db",
+ "mcad-dwg",
  "mcad-dxf",
  "mcad-geom",
  "mcad-plot",
@@ -1056,6 +1059,8 @@ dependencies = [
 name = "mcad-dwg"
 version = "0.0.0"
 dependencies = [
+ "mcad-db",
+ "mcad-geom",
  "proptest",
 ]
 

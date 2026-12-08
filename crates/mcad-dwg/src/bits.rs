@@ -78,6 +78,17 @@ impl<'a> BitReader<'a> {
         self.pos
     }
 
+    /// Moves to an absolute bit position. Positions past the end make the next read fail.
+    pub fn seek_bit(&mut self, pos: usize) {
+        self.pos = pos;
+    }
+
+    /// Total length of the data in bits.
+    #[must_use]
+    pub fn len_bits(&self) -> usize {
+        self.data.len() * 8
+    }
+
     /// Bits not yet read.
     #[must_use]
     pub fn bits_left(&self) -> usize {

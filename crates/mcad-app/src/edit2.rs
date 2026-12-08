@@ -651,7 +651,7 @@ mod tests {
         a.view = crate::View {
             center: [0.0, 0.0],
             px_per_unit: 20.0,
-            ..Default::default()
+            twist: 0.0,
         };
         a
     }

@@ -13,6 +13,7 @@ workspace = true
 egui = { version = "0.33.3", default-features = false }
 mcad-cmd = { path = "../mcad-cmd" }
 mcad-db = { path = "../mcad-db" }
+mcad-dwg = { path = "../mcad-dwg" }
 mcad-dxf = { path = "../mcad-dxf" }
 mcad-geom = { path = "../mcad-geom" }
 mcad-render = { path = "../mcad-render" }
