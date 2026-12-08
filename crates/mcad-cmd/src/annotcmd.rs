@@ -268,7 +268,7 @@ fn mtext(s: &mut Session, input: &str) -> Outcome {
 }
 
 /// The name of a cell, such as `A1` for the first row and column.
-fn cell_name(row: usize, col: usize) -> String {
+pub(crate) fn cell_name(row: usize, col: usize) -> String {
     let mut letters = String::new();
     let mut n = col;
     loop {

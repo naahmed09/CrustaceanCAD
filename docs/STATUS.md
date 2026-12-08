@@ -1089,3 +1089,7 @@ Not done, and said so in the command line when used: most Modify and Annotate co
 - A command in progress can show a ghost of what the next point would add (`Session::register_preview`, drawn by the viewport). Done for every draw command (CIRCLE, ARC, RECTANG, POLYGON, ELLIPSE, RAY/XLINE, and the path so far of PLINE and SPLINE), all dimension types and LEADER, TEXT (height, then rotation), MTEXT (box), MLEADER, TABLE (follows the cursor), HATCH (outline and pattern under the cursor), INSERT (block at the cursor, then scaled, then turned) and OFFSET (the copy on the cursor's side).
 - SCALE (factor from the cursor distance over the selection's farthest point), STRETCH (window, then the stretched objects), FILLET and CHAMFER (the result over the second line) also preview.
 - ARRAY (spacing from the cursor, polar ring) and BREAK (the pieces left) preview too, so every command has one. Not done: dimension text content in the preview.
+
+## Text and table editing (2026-12-08)
+- DDEDIT (alias ED, Annotate > Text > Edit Text) changes the text of multiline text or single-line text: pick it, then type the new text (Enter keeps it). TABLEDIT (alias TE, Annotate > Tables > Edit Cell) picks a table cell and sets its text, or inserts or deletes the row or column (IR, IC, DR, DC); it repeats until Enter. Each change is one undo step.
+- Not done: an in-place editor, text formatting from the keyboard, cell merging, resizing rows and columns by dragging, editing rotated single-line text.
