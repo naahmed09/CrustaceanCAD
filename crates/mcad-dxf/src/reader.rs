@@ -232,6 +232,10 @@ fn read_tables(db: &mut Database, body: &[Pair], report: &mut ReadReport) -> Res
                     .push(format!("{table_name} record without a name skipped"));
                 continue;
             };
+            if table == TableKind::AppId && name == crate::writer::STYLE_APP {
+                // Written by the writer for dimension style extended data; not a user object.
+                continue;
+            }
             let kind = match table {
                 // Named blocks are created here, so their handles survive; BLOCKS fills them in.
                 // Anonymous ones such as *Model_Space stay plain records.
@@ -553,6 +557,14 @@ fn draw_inserts(db: &mut Database, report: &mut ReadReport) -> Result<(), ReadEr
 /// Reads a DIMSTYLE record: its name and the variables whose group codes are known.
 fn dim_style_of(name: &str, extra: &[(i32, RawValue)], report: &mut ReadReport) -> DimStyle {
     let mut style = DimStyle::new(name);
+    // Extended data: the parent follows the PARENT tag.
+    let parent = extra.windows(2).find_map(|w| match (&w[0], &w[1]) {
+        ((1000, RawValue::Str(tag)), (1000, RawValue::Str(name))) if tag == "PARENT" => {
+            Some(name.clone())
+        }
+        _ => None,
+    });
+    style.parent = parent;
     for (code, value) in extra {
         let Some(var) = dimstyle::var_for_code(*code) else {
             continue;
@@ -562,6 +574,11 @@ fn dim_style_of(name: &str, extra: &[(i32, RawValue)], report: &mut ReadReport) 
             (Some(DimKind::Real), RawValue::Real(v)) => Some(DimValue::Real(*v)),
             (Some(DimKind::Real), RawValue::Int(i)) => Some(DimValue::Real(*i as f64)),
             (Some(DimKind::Int), RawValue::Int(i)) => i32::try_from(*i).ok().map(DimValue::Int),
+            (Some(DimKind::Text), RawValue::Str(t)) => Some(DimValue::Text(t.clone())),
+            (Some(DimKind::Text), RawValue::Int(i)) => u32::try_from(*i)
+                .ok()
+                .and_then(char::from_u32)
+                .map(|c| DimValue::Text(c.to_string())),
             _ => None,
         };
         let stored = parsed.is_some_and(|v| style.set_value(var, v).is_ok());

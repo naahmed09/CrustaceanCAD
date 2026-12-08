@@ -70,10 +70,25 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
                 push(70, RawValue::Int(0));
                 for (var, value) in style.own_values() {
                     if let Some(code) = dimstyle::dxf_code(var) {
-                        push(code, dim_raw(value));
+                        push(code, dim_raw(code, value));
                     }
                 }
+                // The parent style is not a DXF group, so it goes in extended data (group 1001).
+                if let Some(parent) = &style.parent {
+                    push(1001, s(STYLE_APP));
+                    push(1000, s("PARENT"));
+                    push(1000, s(parent));
+                }
             }
+        }
+        if table == TableKind::AppId && !db.objects().any(|r| matches!(&r.kind, ObjectKind::TableRecord { table: TableKind::AppId, name, .. } if name == STYLE_APP)) {
+            // The application name used by the extended data of dimension styles.
+            push(0, s("APPID"));
+            push(5, s(&format!("{}", take_fresh(&mut fresh))));
+            push(100, s("AcDbSymbolTableRecord"));
+            push(100, s("AcDbRegAppTableRecord"));
+            push(2, s(STYLE_APP));
+            push(70, RawValue::Int(0));
         }
         push(0, s("ENDTAB"));
     }
@@ -192,6 +207,9 @@ pub fn to_pairs(db: &Database) -> Vec<Pair> {
     out
 }
 
+/// The application name whose extended data carries a dimension style's parent.
+pub const STYLE_APP: &str = "MCAD_DIMSTYLE";
+
 /// The text that marks a dimension record in the OBJECTS section.
 pub const DIMENSION_MARKER: &str = "MCAD_DIMENSION";
 
@@ -203,8 +221,12 @@ fn take_fresh(fresh: &mut u64) -> Handle {
 }
 
 /// A dimension style value as a DXF value.
-fn dim_raw(value: &DimValue) -> RawValue {
+fn dim_raw(code: i32, value: &DimValue) -> RawValue {
     match value {
+        // DIMDSEP is a character, written as its code point (group 278 is an integer in DXF).
+        DimValue::Text(t) if code == 278 => {
+            RawValue::Int(t.chars().next().map_or(46, |c| i64::from(u32::from(c))))
+        }
         DimValue::Real(v) => RawValue::Real(*v),
         DimValue::Int(i) => RawValue::Int(i64::from(*i)),
         DimValue::Text(t) => RawValue::Str(t.clone()),

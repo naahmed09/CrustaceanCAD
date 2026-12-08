@@ -29,7 +29,7 @@ pub fn value_kind(code: i32) -> ValueKind {
         60..=79 | 170..=179 | 270..=279 | 280..=289 | 370..=379 | 380..=389 | 1060..=1070 => {
             ValueKind::Int
         }
-        90..=99 | 1071 => ValueKind::Int,
+        90..=99 | 290..=299 | 1071 => ValueKind::Int,
         _ => ValueKind::Str,
     }
 }

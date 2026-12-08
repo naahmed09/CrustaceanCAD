@@ -229,3 +229,50 @@ fn block_items_keep_their_layer() {
     assert!(matches!(&items[1], BlockItem::Layered { layer, .. } if layer == "WALLS"));
     assert!(matches!(&items[0], BlockItem::Entity(_)));
 }
+
+#[test]
+fn every_dimension_variable_round_trips_in_a_dimstyle_record() {
+    use mcad_db::dimstyle::{DIM_VARS, dxf_code};
+    let mut db = Database::new();
+    let mut base = DimStyle::new("BASE");
+    let mut child = DimStyle::new("CHILD");
+    child.parent = Some("BASE".into());
+    for v in DIM_VARS {
+        assert!(dxf_code(v.name).is_some(), "{} has no DXF code", v.name);
+        base.set_text(v.name, v.default).expect("default parses");
+    }
+    child.set_text("DIMASZ", "3").expect("arrow size");
+    let expected: Vec<(String, String)> = base
+        .own_values()
+        .map(|(n, v)| (n.to_string(), v.to_string()))
+        .collect();
+    db.insert(ObjectKind::DimStyle(base.clone()), None)
+        .expect("base");
+    db.insert(ObjectKind::DimStyle(child.clone()), None)
+        .expect("child");
+    let text = write_ascii(&db);
+    let again = read_pairs(&ascii::parse(&text).expect("parse")).expect("read");
+    assert!(
+        again.report.warnings.is_empty(),
+        "{:?}",
+        again.report.warnings
+    );
+    let read = |name: &str| {
+        again
+            .db
+            .table_lookup(mcad_db::TableKind::DimStyle, name)
+            .and_then(|h| again.db.get(h))
+            .and_then(|r| match &r.kind {
+                ObjectKind::DimStyle(s) => Some(s.clone()),
+                _ => None,
+            })
+            .expect("style read back")
+    };
+    let base_back = read("BASE");
+    let got: Vec<(String, String)> = base_back
+        .own_values()
+        .map(|(n, v)| (n.to_string(), v.to_string()))
+        .collect();
+    assert_eq!(got, expected, "all {} variables come back", DIM_VARS.len());
+    assert_eq!(read("CHILD").parent.as_deref(), Some("BASE"));
+}
