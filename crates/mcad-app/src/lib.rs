@@ -1080,8 +1080,12 @@ impl mcad_ui::shell::ShellApp for App {
                 self.paper_escape();
             }
         }
-        if ctx.input(|i| i.key_pressed(egui::Key::Delete))
-            && (!ctx.wants_keyboard_input() || self.command_line.is_empty())
+        // Delete, or Backspace when no command is running, erases the selection while the
+        // command line is empty.
+        let idle = self.session.active_command().is_none() && self.pending.is_none();
+        if ctx.input(|i| {
+            i.key_pressed(egui::Key::Delete) || (idle && i.key_pressed(egui::Key::Backspace))
+        }) && (!ctx.wants_keyboard_input() || self.command_line.is_empty())
         {
             self.delete_selection();
         }
@@ -1466,6 +1470,53 @@ mod pointer_tests {
             } => Some([l.b.x, l.b.y]),
             _ => None,
         }
+    }
+
+    fn key(k: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key: k,
+            physical_key: Some(k),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::default(),
+        }
+    }
+
+    #[test]
+    fn delete_and_backspace_erase_the_selection_when_idle() {
+        for k in [egui::Key::Delete, egui::Key::Backspace] {
+            let ctx = egui::Context::default();
+            let (mut app, h) = app_with_line();
+            frame(&ctx, &mut app, vec![]);
+            app.set_selected(vec![h]);
+            frame(&ctx, &mut app, vec![key(k)]);
+            assert!(
+                app.entity_of(h).is_none(),
+                "{k:?} should erase the selection"
+            );
+        }
+    }
+
+    #[test]
+    fn the_shortcut_menu_opens_where_the_mouse_was_clicked() {
+        let ctx = egui::Context::default();
+        let (mut app, _h) = app_with_line();
+        frame(&ctx, &mut app, vec![]);
+        let at = egui::pos2(640.0, 500.0);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(
+            &ctx,
+            &mut app,
+            vec![press(at, egui::PointerButton::Secondary, true)],
+        );
+        frame(
+            &ctx,
+            &mut app,
+            vec![press(at, egui::PointerButton::Secondary, false)],
+        );
+        frame(&ctx, &mut app, vec![]);
+        assert_eq!(app.shell.cad.popup.as_deref(), Some("ctx"));
+        assert_eq!(app.shell.popup_anchor, Some(at));
     }
 
     #[test]

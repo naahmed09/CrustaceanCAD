@@ -716,8 +716,8 @@ fn title_bar(ctx: &Context, st: &mut ShellState, title: &str) {
             caret(&p, cb.center(), TEXT);
             if r.clicked() {
                 st.cad.popup = Some("qat".to_string());
+                st.popup_anchor = Some(pos2(cb.min.x, cb.max.y));
             }
-            st.popup_anchor = Some(pos2(cb.min.x, cb.max.y));
             // Title in the centre.
             let full_title = format!(
                 "{title}  [{}]",
