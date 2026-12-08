@@ -506,6 +506,40 @@ impl App {
                 out.push(line(*base, cursor));
                 out
             }
+            (Kind::Break, Stage::BreakSecond) => self
+                .break_result(op, cursor)
+                .ok()
+                .map(|(_, a, b)| {
+                    let mut v = vec![Entity::Line(a)];
+                    v.extend(b.map(Entity::Line));
+                    v
+                })
+                .unwrap_or_default(),
+            (Kind::Array, Stage::RowSpacing | Stage::ColSpacing) => {
+                let (Some(&rows), Some(&cols)) = (op.nums.first(), op.nums.get(1)) else {
+                    return Vec::new();
+                };
+                let origin = self.array_origin();
+                // The spacing follows the cursor's offset from the selection, row spacing
+                // vertically and column spacing horizontally.
+                let (rs, cs) = if op.stage == Stage::RowSpacing {
+                    let d = cursor[1] - origin[1];
+                    (d, d)
+                } else {
+                    (
+                        op.nums.get(2).copied().unwrap_or(0.0),
+                        cursor[0] - origin[0],
+                    )
+                };
+                self.array_rect_items(rows as u32, cols as u32, rs, cs)
+            }
+            (Kind::Array, Stage::PolarCount | Stage::PolarAngle) => {
+                let Some(&centre) = op.pts.first() else {
+                    return Vec::new();
+                };
+                let n = op.nums.first().map_or(6, |n| *n as u32);
+                self.array_polar_items(centre, n, 360.0)
+            }
             (Kind::Chamfer, Stage::PickSecond) => {
                 let (Some(h1), Some((h2, Entity::Line(l2)))) = (
                     op.first,
@@ -534,6 +568,17 @@ impl App {
         }
     }
 
+    /// A reference point of the selection (its first grip), which array spacing is measured from.
+    fn array_origin(&self) -> P {
+        self.selected_handles()
+            .into_iter()
+            .filter_map(|h| self.entity_of(h))
+            .flat_map(|e| mcad_db::grip_points(&e))
+            .map(pt)
+            .next()
+            .unwrap_or([0.0, 0.0])
+    }
+
     fn chamfer_lines(&mut self, h1: Handle, h2: Handle) {
         let (Some(Entity::Line(l1)), Some(Entity::Line(l2))) =
             (self.entity_of(h1), self.entity_of(h2))
@@ -554,13 +599,18 @@ impl App {
         }
     }
 
-    /// Finishes BREAK once the second point is given (by click or typed).
-    pub(crate) fn finish_break(&mut self, op: &Op, second: P) {
+    /// What BREAK leaves with the break from the first point to `second`: the shortened line and
+    /// the other piece, if there is one.
+    fn break_result(
+        &self,
+        op: &Op,
+        second: P,
+    ) -> Result<(Handle, LineSeg, Option<LineSeg>), String> {
         let (Some(h), Some(first)) = (op.first, op.pts.first().copied()) else {
-            return;
+            return Err("no break point was given".to_string());
         };
         let Some(Entity::Line(l)) = self.entity_of(h) else {
-            return;
+            return Err("BREAK works on lines in this edition.".to_string());
         };
         let project = |p: P| {
             let (a, b) = (pt(l.a), pt(l.b));
@@ -570,17 +620,23 @@ impl App {
             [a[0] + t * d[0], a[1] + t * d[1]]
         };
         let (q1, q2) = (project(first), project(second));
-        // Snap tiny rounding so the endpoint test inside the engine passes.
-        match geomods::break_line(l, p2(q1), p2(q2)) {
-            Ok((a, b)) => {
+        geomods::break_line(l, p2(q1), p2(q2))
+            .map(|(a, b)| (h, a, (b.a != b.b).then_some(b)))
+            .map_err(|e| format!("{e}"))
+    }
+
+    /// Finishes BREAK once the second point is given (by click or typed).
+    pub(crate) fn finish_break(&mut self, op: &Op, second: P) {
+        match self.break_result(op, second) {
+            Ok((h, a, b)) => {
                 if let Some(doc) = self.session.document_mut() {
                     replace_geometry(doc, h, Entity::Line(a));
                 }
-                if b.a != b.b {
+                if let Some(b) = b {
                     self.add_entity(Entity::Line(b));
                 }
             }
-            Err(e) => self.log.push(format!("{e}")),
+            Err(e) => self.log.push(e),
         }
         self.after_change();
     }
@@ -610,36 +666,36 @@ impl App {
         self.after_change();
     }
 
-    fn finish_array_rect(&mut self, op: &Op) {
-        let [rows, cols, rs, cs] = [op.nums[0], op.nums[1], op.nums[2], op.nums[3]];
+    /// The copies a rectangular array adds: `rows` by `cols` of the selection, spaced `rs` and
+    /// `cs`, not counting the original.
+    fn array_rect_items(&self, rows: u32, cols: u32, rs: f64, cs: f64) -> Vec<Entity> {
         let items: Vec<Entity> = self
             .selected_handles()
             .into_iter()
             .filter_map(|h| self.entity_of(h))
             .collect();
-        let mut added = 0;
-        for r in 0..rows as u32 {
-            for c in 0..cols as u32 {
+        let mut out = Vec::new();
+        for r in 0..rows {
+            for c in 0..cols {
                 if r == 0 && c == 0 {
                     continue;
                 }
                 let d = [f64::from(c) * cs, f64::from(r) * rs];
-                for e in &items {
-                    if let Some(n) = modify::transform(e, modify::Xf::Translate(d)) {
-                        self.add_entity(n);
-                        added += 1;
-                    }
-                }
+                out.extend(
+                    items
+                        .iter()
+                        .filter_map(|e| modify::transform(e, modify::Xf::Translate(d))),
+                );
             }
         }
-        self.log.push(format!("{added} object(s) added."));
+        out
     }
 
-    fn finish_array_polar(&mut self, op: &Op) {
-        let Some(&centre) = op.pts.first() else {
-            return;
-        };
-        let (n, angle) = (op.nums[0] as u32, op.nums[1]);
+    /// The copies a polar array adds: `n` items about `centre` over `angle` degrees.
+    fn array_polar_items(&self, centre: P, n: u32, angle: f64) -> Vec<Entity> {
+        if n < 2 {
+            return Vec::new();
+        }
         let step = if (angle.abs() - 360.0).abs() < 1e-9 {
             angle / f64::from(n)
         } else {
@@ -650,17 +706,38 @@ impl App {
             .into_iter()
             .filter_map(|h| self.entity_of(h))
             .collect();
-        let mut added = 0;
+        let mut out = Vec::new();
         for k in 1..n {
             let rad = (step * f64::from(k)).to_radians();
-            for e in &items {
-                if let Some(x) = modify::transform(e, modify::Xf::Rotate { c: centre, rad }) {
-                    self.add_entity(x);
-                    added += 1;
-                }
-            }
+            out.extend(
+                items
+                    .iter()
+                    .filter_map(|e| modify::transform(e, modify::Xf::Rotate { c: centre, rad })),
+            );
         }
-        self.log.push(format!("{added} object(s) added."));
+        out
+    }
+
+    fn finish_array_rect(&mut self, op: &Op) {
+        let [rows, cols, rs, cs] = [op.nums[0], op.nums[1], op.nums[2], op.nums[3]];
+        let added = self.array_rect_items(rows as u32, cols as u32, rs, cs);
+        let n = added.len();
+        for e in added {
+            self.add_entity(e);
+        }
+        self.log.push(format!("{n} object(s) added."));
+    }
+
+    fn finish_array_polar(&mut self, op: &Op) {
+        let Some(&centre) = op.pts.first() else {
+            return;
+        };
+        let added = self.array_polar_items(centre, op.nums[0] as u32, op.nums[1]);
+        let n = added.len();
+        for e in added {
+            self.add_entity(e);
+        }
+        self.log.push(format!("{n} object(s) added."));
     }
 
     fn join_selection(&mut self) {
@@ -777,6 +854,38 @@ mod tests {
                 .any(|e| matches!(e, Entity::Line(l) if l.a.x == 0.0 && l.b.x == 7.0))
         );
         assert_eq!(count(&a), 2);
+    }
+
+    #[test]
+    fn break_and_array_preview_without_changing_the_drawing() {
+        let mut a = app();
+        a.add_entity(line([0.0, 0.0], [10.0, 0.0]));
+        a.submit("BR");
+        a.click_world([3.0, 0.0]);
+        assert_eq!(a.edit2_preview([6.0, 0.0]).len(), 2, "the two pieces left");
+        assert_eq!(count(&a), 1);
+        a.submit("");
+        a.select_all();
+        a.submit("AR");
+        a.submit("R");
+        a.submit("2");
+        a.submit("3");
+        let g = a.edit2_preview([0.0, 2.0]);
+        assert_eq!(g.len(), 5, "2 by 3 copies without the original");
+        assert_eq!(count(&a), 1);
+        a.submit("2");
+        assert_eq!(a.edit2_preview([4.0, 0.0]).len(), 5);
+        a.submit("2");
+        a.set_selected(Vec::new());
+        a.select_all();
+        a.submit("AR");
+        a.submit("PO");
+        a.submit("0,0");
+        a.submit("4");
+        assert_eq!(
+            a.edit2_preview([1.0, 1.0]).len(),
+            a.selected_handles().len() * 3
+        );
     }
 
     #[test]
