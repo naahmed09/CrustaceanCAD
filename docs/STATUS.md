@@ -650,3 +650,19 @@ Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with th
 - Import of other products' customization files. The importer reads only the simple alias list above.
 
 **Needs outside resources, labelled:** the comma-separated alias list format is modelled on common alias files, and the importer has not been checked against real user files. That needs example files from users, which are not available here.
+
+### P11.3 Tool palettes: **partial**. Model only, in `mcad-ui::palette`, with tests (`tests/palette.rs`):
+
+- Palettes: named, ordered lists of tools. Each tool has a label, an icon key, and an action, which is either a command or a block insert. `PaletteSet` keeps the palettes unique by name without regard to case, and supports add, get and remove.
+- Defaults, our own content: Draw (LINE, CIRCLE, ARC, TEXT), Modify (MOVE, COPY, ROTATE, SCALE, MIRROR), and Blocks (one block insert, `SAMPLE_BLOCK`).
+- Drag to drawing: `drop_tool(set, palette, index, point, known)` turns a drop into a `DropRequest` with the command, its arguments and the drop point. A command tool runs its command at the point. A block tool becomes `INSERT` with the block name. The drop is refused for a missing palette or tool, a command the program does not know, a blank block name, or a point that is not finite.
+- Tests: 10 tests.
+
+**Not done (P11.3 exit not met):**
+- Drawing the palettes, and the drag gesture itself. Nothing is rendered, and no window test exists.
+- Running a `DropRequest` through the command session. The request is produced, but it is not yet executed.
+- Palette icons, which are keys only.
+- The Blocks palette's `SAMPLE_BLOCK` is a placeholder. It needs a block library, which Phase 7 covers, and it has no block definition behind it yet.
+- Saving and loading palettes. P11.2 covers the customization format, and palettes are not in it yet.
+
+**Needs outside resources, labelled:** the palette content is ours. No other product's palettes were used or inspected.
