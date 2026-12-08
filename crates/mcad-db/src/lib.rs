@@ -369,6 +369,7 @@ impl std::error::Error for DbError {}
 pub mod blocks;
 pub mod diff;
 pub mod dimstyle;
+pub mod sync;
 pub mod txn;
 pub mod xref;
 pub mod xrefmgr;

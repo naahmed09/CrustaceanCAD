@@ -619,7 +619,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 
 Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with the limits listed above. P10.5 (SAT read/write) is INCOMPLETE, awaiting the SAT specification and AutoCAD files.
 
-## Phase 11 – Polish and parity: IN PROGRESS (P11.1 partial, P11.2 partial, P11.3 partial, P11.4 partial, P11.5 partial)
+## Phase 11 – Polish and parity: IN PROGRESS (P11.1 partial, P11.2 partial, P11.3 partial, P11.4 partial, P11.5 partial, P11.6 partial)
 
 ### P11.1 Ribbon and workspaces: **partial**. Model only, in `mcad-ui::ribbon`, `mcad-ui::workspace` and `mcad-ui::theme`, with tests:
 
@@ -697,3 +697,20 @@ Accepted by the coordinator. P10.0 to P10.4, P10.6 and P10.7 are partial with th
 - No cloud file in the open and save dialogs (P0.7 file dialogs).
 
 **Needs outside resources, labelled:** the provider APIs and their terms have not been checked against live services. That needs test accounts and credentials, which are not available here, so it is unvalidated.
+
+### P11.6 Real-time collaboration: **partial**. Sync model in `mcad-db::sync`, with ADR-0014 and tests (`tests/sync.rs`, 12 tests, plus unit tests):
+
+- The decision (ADR-0014): our own operation-based last-writer-wins store, not OT and not a CRDT library. No new dependency, so the license policy is unaffected.
+- Each entity is an independent register with a value or a tombstone. Each op has a unique Lamport id and the id its author had seen. Ops wait until their base has been applied, so the result does not depend on arrival order. Duplicates are ignored.
+- Edits go through a transaction. Commit applies the changes and returns the ops to send. Abort changes nothing.
+- A concurrent change that loses is recorded as a conflict, with the discarded value kept for the user to review.
+- Concurrency tests: edits to different entities merge, concurrent puts converge with the loser recorded, erase against edit converges, duplicates and out-of-order delivery converge, a late replica joins by replaying the log, and a seeded random run of three replicas with reordering and duplicates converges across 20 seeds.
+
+**Not done (P11.6 exit not met):**
+- The drawing application does not use the sync store. Entities are not yet mapped to database handles.
+- No network transport, presence, or cursors.
+- Two people editing the same entity keep one edit and record the other as a conflict. There is no field-level or geometry-level merge.
+- The op log is never pruned, and there is no snapshot protocol for joining a long session.
+- No user interface shows conflicts.
+
+**Needs outside resources, labelled:** multi-user behaviour has been tested only in one process with simulated replicas. Real network latency, disconnects and multi-machine runs have not been tried, and they need separate hardware and a server.

@@ -761,5 +761,5 @@ Suggestions only. Nothing here is acted on until you approve it.
 - [~] P11.3 Tool palettes: partial, model only, no drawing or drag gesture (see docs/STATUS.md)
 - [~] P11.4 Sheet sets: partial, model and text format only, no manager window or templates (see docs/STATUS.md)
 - [~] P11.5 Cloud storage: partial, trait and virtual provider only, no real provider or sign-in (see docs/STATUS.md)
-- [ ] P11.6 Real-time collaboration
+- [~] P11.6 Real-time collaboration: partial, sync model only (ADR-0014), not connected to the drawing or network (see docs/STATUS.md)
 - [ ] P11.7 Parity sweep
