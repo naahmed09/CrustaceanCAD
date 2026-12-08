@@ -731,7 +731,7 @@ fn title_bar(ctx: &Context, st: &mut ShellState, title: &str) {
                 FontId::proportional(13.0),
                 TEXT,
             );
-            // Search box, sign in, help on the right.
+            // Search box and help on the right. There is no sign-in.
             let help =
                 Rect::from_min_size(pos2(full.max.x - 30.0, full.min.y + 5.0), vec2(22.0, 22.0));
             let r = hit(ui, help, "help").on_hover_text("Help (F1)");
@@ -740,24 +740,8 @@ fn title_bar(ctx: &Context, st: &mut ShellState, title: &str) {
             if r.clicked() {
                 st.commands.push("HELP".to_string());
             }
-            let sign =
-                Rect::from_min_size(pos2(help.min.x - 82.0, full.min.y + 5.0), vec2(78.0, 22.0));
-            let r = hit(ui, sign, "signin").on_hover_text("Sign in");
-            hover_bg(&p, sign, &r, false);
-            icons::draw(
-                &p,
-                Rect::from_min_size(sign.min + vec2(3.0, 3.0), vec2(16.0, 16.0)),
-                "user",
-            );
-            p.text(
-                sign.min + vec2(24.0, 11.0),
-                Align2::LEFT_CENTER,
-                "Sign In",
-                FontId::proportional(12.0),
-                TEXT,
-            );
             let search = Rect::from_min_size(
-                pos2(sign.min.x - 218.0, full.min.y + 5.0),
+                pos2(help.min.x - 224.0, full.min.y + 5.0),
                 vec2(212.0, 22.0),
             );
             p.rect_filled(search, 2.0, Color32::from_rgb(34, 40, 50));
