@@ -484,7 +484,7 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - Exit 3 (one CPU-hour fuzz of the reader and parser): property tests exist, and the one-hour fuzz run is not done.
 - Exit 4 (a sample Rust plugin and a sample WASM plugin on desktop and web): the Rust sample exists; the WASM sample runs only on the test runtime, and the real runtimes are open questions.
 
-## Phase 10 – 3D: INCOMPLETE (P10.0 partial, P10.3 partial, P10.4 partial, P10.5 INCOMPLETE, P10.6 partial)
+## Phase 10 – 3D: INCOMPLETE (P10.0 partial, P10.3 partial, P10.4 partial, P10.5 INCOMPLETE, P10.6 partial, P10.7 partial)
 
 ### P10.0 Kernel spike and decision: **partial**. Decision in ADR-0013; spike in `mcad-brep` with tests:
 
@@ -594,4 +594,23 @@ All eight milestones are partial. Phase 9's exit checks are not met yet:
 - Sections, flatten and mesh editing, which belong to P10.7.
 
 **Needs AutoCAD, unvalidated:** the visual styles have not been compared with AutoCAD's own VSCURRENT or hidden-line output, since no AutoCAD files or reference renders are available.
+
+### P10.7 Sections, flatten and meshes: **partial**. Implemented in `mcad-brep::section` with tests:
+
+- `section(triangles, plane)` (SECTIONPLANE): the outline loops where a plane cuts a closed mesh. Each crossing triangle gives a segment, and the segments are chained into loops by matching end points. Collinear corners from triangulated faces are removed, so a box section has 4 corners. Each `Loop` says whether it closes.
+- `slice(mesh, plane, keep_positive)` (SLICE): the part of a closed mesh on one side of a plane. The mesh becomes a body, and the cut is a planar boolean (intersect) against a large prism cutter sized from the mesh and the plane origin.
+- `flatten(triangles)` (FLATTEN): the feature edges of a mesh (boundary edges and creases) projected onto the XY plane. Hidden lines are not removed, so this is flatten without hidden-line removal.
+- `flip` and `translate`: the mesh editing that is done. Splitting and merging faces is not.
+- `SectionPlane::new` refuses a zero normal and normalises the rest.
+- Tests: 10 tests (`tests/section.rs`). A section through a box is a 4-unit square. A section through an L prism is an L of area 3. A diagonal section of a box is a rectangle of area 4√2. A plane that misses gives no loops. Slicing a box in half keeps 4 on either side, an oblique slice keeps half, and flatten of a box gives 12 segments inside the unit square. A property test over random boxes checks that a section at height t is the w by d rectangle, and that the two slices add up to the box volume. Flip negates the volume, and translate keeps it. A zero normal is refused.
+
+**Not done (P10.7 exit not met):**
+- Hidden-line removal in FLATTEN. The 2D hidden-line view exists in `mcad-render::mesh_view`, but it is not wired into flatten.
+- Section caps and hatching of the section area.
+- Open meshes: slice treats the mesh as closed, and the result is not checked for an open input.
+- Plane through a face: the section there is degenerate, and slicing a box at its face is not tested.
+- Mesh editing beyond flip and translate: no face split, merge, weld as an operation, or edit of a single face.
+- Curved faces: sections and slices work only on triangles, so they need tessellation first.
+
+**Needs AutoCAD, unvalidated:** SECTIONPLANE, FLATTEN and SLICE output has not been compared with AutoCAD's own results, since no AutoCAD files are available.
 

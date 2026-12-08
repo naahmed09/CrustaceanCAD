@@ -577,3 +577,16 @@ pub fn mesh_to_body(mesh: &Mesh, tol: f64) -> Result<Body, BooleanError> {
     }
     Ok(Body { vertices, faces })
 }
+
+/// The triangles of a planar body, as a mesh, with each face ear-clipped.
+///
+/// # Errors
+///
+/// Returns [`BooleanError::Body`] when the body is not closed and oriented, and
+/// [`BooleanError::Degenerate`] when a face cannot be triangulated.
+pub fn to_mesh(body: &Body) -> Result<Mesh, BooleanError> {
+    body.validate()?;
+    Ok(Mesh {
+        triangles: triangulate(body)?,
+    })
+}

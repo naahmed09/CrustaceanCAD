@@ -753,7 +753,7 @@ Suggestions only. Nothing here is acted on until you approve it.
 - [~] P10.4 Edge blends: partial, convex edges only, no corner blends (see docs/STATUS.md)
 - [ ] P10.5 SAT read/write: INCOMPLETE, awaiting the SAT spec and AutoCAD files (see docs/STATUS.md)
 - [~] P10.6 3D views and visual styles: partial, CPU renderer only, no near-plane clipping (see docs/STATUS.md)
-- [ ] P10.7 Sections, flatten, meshes
+- [~] P10.7 Sections, flatten, meshes: partial, no hidden-line flatten or face editing (see docs/STATUS.md)
 
 ### Phase 11 – Polish and parity
 - [ ] P11.1 Ribbon and workspaces
