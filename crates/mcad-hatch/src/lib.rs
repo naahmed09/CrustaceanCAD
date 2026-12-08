@@ -10,6 +10,7 @@
     clippy::indexing_slicing
 )]
 
+pub mod builtin;
 pub mod generate;
 pub mod pat;
 

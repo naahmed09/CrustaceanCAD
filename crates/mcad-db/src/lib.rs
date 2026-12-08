@@ -5,6 +5,8 @@
 
 use mcad_geom::{Arc2, Circle2, LineSeg, Point2};
 
+pub mod annot;
+pub use annot::{AnnotShape, Annotation};
 pub use blocks::{BlockItem, InsertSpec};
 pub use dimstyle::{DimRecord, DimStyle};
 use std::collections::BTreeMap;
@@ -162,6 +164,9 @@ pub enum ObjectKind {
     },
     /// A dimension style (DIMSTYLE). Registered in the dimension style table under its name.
     DimStyle(DimStyle),
+    /// A hatch, multiline text, table, multileader or angular dimension. Its drawn entities are
+    /// objects owned by it.
+    Annotation(Annotation),
     /// A linear-family dimension that keeps the points it measures (ADR-0017). Its drawn
     /// entities are objects owned by it.
     Dimension(DimRecord),

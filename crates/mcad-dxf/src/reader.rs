@@ -5,6 +5,7 @@
 use crate::pairs::Pair;
 use crate::writer::DIMENSION_MARKER;
 use mcad_db::dimstyle::{self, Anchor, DimKind, DimRecord, DimShape, DimStyle, DimValue};
+use mcad_db::{AnnotShape, Annotation};
 use mcad_db::{
     BlockItem, Database, DbError, Entity, Handle, InsertSpec, ObjectKind, RawValue, TableKind,
 };
@@ -453,6 +454,16 @@ fn read_entity(
     report: &mut ReadReport,
 ) -> Result<(), ReadError> {
     let (handle, owner, layer, codes) = split_record(rec);
+    if let Some(shape) = annotation_of(kind, &codes) {
+        place(
+            db,
+            handle,
+            ObjectKind::Annotation(Annotation { layer, shape }),
+            // A HATCH's group 330 names source objects, not an owner.
+            None,
+        )?;
+        return Ok(());
+    }
     match geometry_of(kind, &codes) {
         Some((geometry, modelled)) => {
             let extra: Vec<(i32, RawValue)> = codes
@@ -1053,4 +1064,185 @@ fn read_objects(
         place(db, handle, object, owner)?;
     }
     Ok(())
+}
+
+fn real_at(codes: &[(i32, RawValue)], i: usize, code: i32) -> Option<f64> {
+    match codes.get(i)? {
+        (c, RawValue::Real(v)) if *c == code => Some(*v),
+        (c, RawValue::Int(v)) if *c == code => Some(*v as f64),
+        _ => None,
+    }
+}
+
+fn int_at(codes: &[(i32, RawValue)], i: usize, code: i32) -> Option<i64> {
+    match codes.get(i)? {
+        (c, RawValue::Int(v)) if *c == code => Some(*v),
+        (c, RawValue::Real(v)) if *c == code => Some(*v as i64),
+        _ => None,
+    }
+}
+
+/// The boundary loops of a HATCH, from the first group 91. Polyline paths and edge paths made of
+/// lines and arcs are read; anything else (ellipse or spline edges) gives `None`.
+fn hatch_loops(codes: &[(i32, RawValue)], start: usize) -> Option<(Vec<Vec<Point2>>, usize)> {
+    let count = usize::try_from(int_at(codes, start, 91)?).ok()?;
+    let mut i = start + 1;
+    let mut loops = Vec::new();
+    for _ in 0..count {
+        let flags = int_at(codes, i, 92)?;
+        i += 1;
+        let mut pts: Vec<Point2> = Vec::new();
+        if flags & 2 != 0 {
+            let bulges = int_at(codes, i, 72)? != 0;
+            let closed = int_at(codes, i + 1, 73)? != 0;
+            let n = usize::try_from(int_at(codes, i + 2, 93)?).ok()?;
+            i += 3;
+            let mut verts: Vec<(Point2, f64)> = Vec::new();
+            for _ in 0..n {
+                let x = real_at(codes, i, 10)?;
+                let y = real_at(codes, i + 1, 20)?;
+                i += 2;
+                let b = if bulges {
+                    let b = real_at(codes, i, 42)?;
+                    i += 1;
+                    b
+                } else {
+                    0.0
+                };
+                verts.push((Point2::new(x, y), b));
+            }
+            let m = verts.len();
+            let segs = if closed { m } else { m.saturating_sub(1) };
+            for k in 0..segs {
+                let (a, b) = (verts.get(k)?, verts.get((k + 1) % m)?);
+                let mut seg = mcad_geom::curve2::bulge_points(a.0, b.0, a.1);
+                seg.pop();
+                pts.extend(seg);
+            }
+            if !closed {
+                pts.push(verts.last()?.0);
+            }
+        } else {
+            let edges = usize::try_from(int_at(codes, i, 93)?).ok()?;
+            i += 1;
+            for _ in 0..edges {
+                match int_at(codes, i, 72)? {
+                    1 => {
+                        let a = Point2::new(real_at(codes, i + 1, 10)?, real_at(codes, i + 2, 20)?);
+                        pts.push(a);
+                        // The end point is the next edge's start, or the loop's first point.
+                        real_at(codes, i + 3, 11)?;
+                        i += 5;
+                    }
+                    2 => {
+                        let c = Point2::new(real_at(codes, i + 1, 10)?, real_at(codes, i + 2, 20)?);
+                        let r = real_at(codes, i + 3, 40)?;
+                        let a0 = real_at(codes, i + 4, 50)?.to_radians();
+                        let a1 = real_at(codes, i + 5, 51)?.to_radians();
+                        let ccw = int_at(codes, i + 6, 73)? != 0;
+                        i += 7;
+                        let sweep = if ccw {
+                            (a1 - a0).rem_euclid(std::f64::consts::TAU)
+                        } else {
+                            -(a0 - a1).rem_euclid(std::f64::consts::TAU)
+                        };
+                        let n =
+                            ((sweep.abs() / (std::f64::consts::TAU / 72.0)).ceil() as usize).max(2);
+                        for k in 0..n {
+                            let t = a0 + sweep * (k as f64) / (n as f64);
+                            pts.push(Point2::new(c.x + r * t.cos(), c.y + r * t.sin()));
+                        }
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        // Source object count (group 97). The handles that follow are group 330, which the
+        // record split has already taken as the owner, so they are not in `codes`.
+        int_at(codes, i, 97)?;
+        i += 1;
+        if pts.len() < 3 {
+            return None;
+        }
+        loops.push(pts);
+    }
+    Some((loops, i))
+}
+
+/// A HATCH or MTEXT as an annotation. `None` when the record is not one, or it uses something
+/// this model does not hold (such as a pattern it does not know), so it is kept as read.
+fn annotation_of(kind: &str, codes: &[(i32, RawValue)]) -> Option<AnnotShape> {
+    match kind {
+        "HATCH" => {
+            let start = codes.iter().position(|(c, _)| *c == 91)?;
+            let (loops, _) = hatch_loops(codes, start)?;
+            let name = str_code(codes, 2)?.trim().to_ascii_uppercase();
+            let solid = codes
+                .iter()
+                .any(|(c, v)| *c == 70 && matches!(v, RawValue::Int(1)));
+            let pattern = if solid { "SOLID".to_string() } else { name };
+            if pattern != "SOLID" && mcad_hatch::builtin::builtin(&pattern).is_none() {
+                return None;
+            }
+            let after = codes.get(start..)?;
+            let value = |code: i32, default: f64| {
+                after
+                    .iter()
+                    .find(|(c, _)| *c == code)
+                    .and_then(|(_, v)| match v {
+                        RawValue::Real(x) => Some(*x),
+                        RawValue::Int(x) => Some(*x as f64),
+                        RawValue::Str(_) => None,
+                    })
+                    .unwrap_or(default)
+            };
+            let scale = value(41, 1.0);
+            Some(AnnotShape::Hatch {
+                loops,
+                pattern,
+                scale: if scale > 0.0 { scale } else { 1.0 },
+                angle_deg: value(52, 0.0),
+            })
+        }
+        "MTEXT" => {
+            let (_, x) = find_real(codes, 10)?;
+            let (_, y) = find_real(codes, 20)?;
+            let height = find_real(codes, 40)
+                .map(|(_, h)| h)
+                .filter(|h| *h > 0.0)
+                .unwrap_or(mcad_db::DEFAULT_TEXT_HEIGHT);
+            let width = find_real(codes, 41).map_or(0.0, |(_, w)| w.max(0.0));
+            let attach = codes
+                .iter()
+                .find(|(c, _)| *c == 71)
+                .and_then(|(_, v)| match v {
+                    RawValue::Int(i) => Some(*i),
+                    _ => None,
+                })
+                .unwrap_or(1);
+            // Only the horizontal part of the attachment point is honoured: the box is held by
+            // its top-left corner, so centre and right attachments shift by the width.
+            let shift = match (attach - 1).rem_euclid(3) {
+                1 => width / 2.0,
+                2 => width,
+                _ => 0.0,
+            };
+            let mut text = String::new();
+            for (c, v) in codes {
+                if let (3, RawValue::Str(t)) = (c, v) {
+                    text.push_str(t);
+                }
+            }
+            if let Some(t) = str_code(codes, 1) {
+                text.push_str(&t);
+            }
+            Some(AnnotShape::MText {
+                at: Point2::new(x - shift, y),
+                width,
+                height,
+                text,
+            })
+        }
+        _ => None,
+    }
 }

@@ -12,6 +12,8 @@
     clippy::indexing_slicing
 )]
 
+pub mod annotcmd;
+pub mod annotgeom;
 pub mod blockcmd;
 pub mod blockedit;
 pub mod clipedit;
@@ -126,8 +128,13 @@ impl Document {
         // a changed entity update in a step of their own, which is then joined to that change
         // so one UNDO reverts both (ADR-0018).
         let depth = self.history.undo_depth();
-        if depth > 0 && dimcmd::refresh_anchored(self) {
-            self.history.merge_since(depth - 1);
+        if depth > 0 {
+            let followed = dimcmd::refresh_anchored(self);
+            // An annotation whose drawn entities were all erased goes with them.
+            let pruned = annotgeom::prune_orphans(self);
+            if followed || pruned {
+                self.history.merge_since(depth - 1);
+            }
         }
     }
 

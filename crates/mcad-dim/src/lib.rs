@@ -14,6 +14,7 @@
 //! Not done: angular, ordinate, arc length and jogged; QDIM; reading the parameters
 //! from `mcad-db::dimstyle`.
 
+pub mod angular;
 pub mod chain;
 pub mod leader;
 
