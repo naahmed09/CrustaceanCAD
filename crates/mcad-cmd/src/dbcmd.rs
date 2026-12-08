@@ -89,6 +89,7 @@ pub fn install(session: &mut Session) {
     crate::dimstylecmd::install(session);
     crate::blockedit::install(session);
     crate::textcmd::install(session);
+    crate::annotcmd::install(session);
     session.register("REDO", redo_command);
 }
 

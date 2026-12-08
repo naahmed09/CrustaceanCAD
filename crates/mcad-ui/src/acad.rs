@@ -473,6 +473,8 @@ pub struct AcadState {
     pub show_cmdline: bool,
     /// Annotation scale label.
     pub anno_scale: String,
+    /// Layers and object properties: the manager, the palette and the drop-down values.
+    pub props: crate::layers_ui::PropsUi,
 }
 
 impl Default for AcadState {
@@ -508,6 +510,7 @@ impl Default for AcadState {
             show_navbar: true,
             show_cmdline: true,
             anno_scale: "1:1".to_string(),
+            props: crate::layers_ui::PropsUi::default(),
         }
     }
 }
@@ -1334,7 +1337,8 @@ fn property_group(ui: &mut Ui, st: &mut ShellState, at: Pos2) -> f32 {
     .enumerate()
     {
         let rect = Rect::from_min_size(at + vec2(0.0, 1.0 + n as f32 * ROW_H), vec2(w, 22.0));
-        let r = combo(ui, rect, key, &[ic], "ByLayer").on_hover_text(format!("{key} control"));
+        let label = st.acad.props.display(key);
+        let r = combo(ui, rect, key, &[ic], &label).on_hover_text(format!("{key} control"));
         if r.clicked() {
             st.acad.popup = Some(format!("prop:{key}"));
             st.popup_anchor = Some(pos2(rect.min.x, rect.max.y));
@@ -1557,12 +1561,42 @@ fn popups(ctx: &Context, st: &mut ShellState) {
                         chosen = Some("LAYER".to_string());
                     }
                 } else if let Some(k) = kind.strip_prefix("prop:") {
-                    for v in ["ByLayer", "ByBlock", "Select..."] {
-                        if ui.selectable_label(v == "ByLayer", v).clicked() {
-                            note = Some(format!(
-                                "{k} {v}: only ByLayer is available in this edition."
-                            ));
+                    let sel = st.acad.props.sel.clone();
+                    let cur = st.acad.props.current.clone();
+                    let mut edit: Option<crate::layers_ui::UiEdit> = None;
+                    match k {
+                        "Color" => {
+                            let now = sel.as_ref().map_or(Some(cur.color), |s| s.color);
+                            match crate::layers_ui::color_menu(ui, now, true) {
+                                Some(-1) => {
+                                    action = Some(Box::new(|a: &mut AcadState| {
+                                        a.props.color_dialog =
+                                            Some(crate::layers_ui::ColorTarget::Object);
+                                    }));
+                                }
+                                Some(c) => edit = Some(crate::layers_ui::UiEdit::SetColor(c)),
+                                None => {}
+                            }
                         }
+                        "Linetype" => {
+                            let now = sel
+                                .as_ref()
+                                .map_or(Some(cur.linetype.clone()), |s| s.linetype.clone());
+                            if let Some(n) =
+                                crate::layers_ui::linetype_menu(ui, now.as_deref(), true)
+                            {
+                                edit = Some(crate::layers_ui::UiEdit::SetLinetype(n));
+                            }
+                        }
+                        _ => {
+                            let now = sel.as_ref().map_or(Some(cur.lineweight), |s| s.lineweight);
+                            if let Some(w) = crate::layers_ui::weight_menu(ui, now, true) {
+                                edit = Some(crate::layers_ui::UiEdit::SetLineweight(w));
+                            }
+                        }
+                    }
+                    if let Some(e) = edit {
+                        action = Some(Box::new(move |a: &mut AcadState| a.props.edits.push(e)));
                     }
                 } else if let Some(rest) = kind.strip_prefix("panel:") {
                     let mut it = rest.split(':');

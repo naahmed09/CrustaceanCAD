@@ -117,17 +117,31 @@ fn segment_hits_rect(a: Pos2, b: Pos2, r: Rect) -> bool {
 }
 
 impl App {
+    /// The entities on layers that are shown (on and not frozen).
     pub(crate) fn entities(&self) -> Vec<(Handle, Entity)> {
         self.document()
             .map(|d| {
                 d.db.objects()
                     .filter_map(|o| match &o.kind {
-                        ObjectKind::Entity { geometry, .. } => Some((o.handle, geometry.clone())),
+                        ObjectKind::Entity {
+                            geometry, layer, ..
+                        } if self.layer_visible(layer) => Some((o.handle, geometry.clone())),
                         _ => None,
                     })
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// The shown entities that are not on a locked layer: the ones a selection can take.
+    pub(crate) fn selectable_entities(&self) -> Vec<(Handle, Entity)> {
+        self.entities()
+            .into_iter()
+            .filter(|(h, _)| {
+                self.props_of_handle(*h)
+                    .is_some_and(|p| !self.layer_locked(&p.layer))
+            })
+            .collect()
     }
 
     pub(crate) fn entity_of(&self, h: Handle) -> Option<Entity> {
@@ -156,7 +170,11 @@ impl App {
 
     /// Selects everything, as Ctrl+A does.
     pub fn select_all(&mut self) {
-        let all: Vec<Handle> = self.entities().into_iter().map(|(h, _)| h).collect();
+        let all: Vec<Handle> = self
+            .selectable_entities()
+            .into_iter()
+            .map(|(h, _)| h)
+            .collect();
         self.set_selected(all);
     }
 
@@ -164,7 +182,7 @@ impl App {
     /// inside; a crossing takes any entity the rectangle touches.
     fn select_in_rect(&self, rect: Rect, center: Pos2, crossing: bool) -> Vec<Handle> {
         let mut out = Vec::new();
-        for (h, e) in self.entities() {
+        for (h, e) in self.selectable_entities() {
             let pts: Vec<Pos2> = match &e {
                 Entity::Text { at, .. } => vec![to_screen(&self.view, center, [at.x, at.y])],
                 _ => pick::outline(&e)
@@ -536,7 +554,6 @@ impl App {
         }
         let view = self.view;
         let selected = self.selected_handles();
-        let stroke = Stroke::new(1.2_f32, ENTITY);
         let pre = Stroke::new(2.4_f32, Color32::from_rgb(190, 225, 255));
         let preview = Stroke::new(1.2_f32, Color32::from_rgb(130, 200, 255));
 
@@ -559,9 +576,25 @@ impl App {
 
         if let Some(doc) = self.session.document() {
             for o in doc.db.objects() {
-                let ObjectKind::Entity { geometry, .. } = &o.kind else {
+                let ObjectKind::Entity {
+                    geometry,
+                    layer,
+                    extra,
+                } = &o.kind
+                else {
                     continue;
                 };
+                if !self.layer_visible(layer) {
+                    continue;
+                }
+                let (color, width, pattern) = self.entity_style(layer, extra, ENTITY);
+                // Objects on a locked layer are drawn dimmer.
+                let color = if self.layer_locked(layer) {
+                    color.gamma_multiply(0.55)
+                } else {
+                    color
+                };
+                let stroke = Stroke::new(width, color);
                 let is_sel = selected.contains(&o.handle);
                 let dragging = self.grip_drag.as_ref().filter(|d| d.handle == o.handle);
                 if let Some(d) = dragging {
@@ -581,7 +614,7 @@ impl App {
                 } else if hovered_entity == Some(o.handle) {
                     draw_entity(&painter, &view, center, geometry, pre, false);
                 } else {
-                    draw_entity(&painter, &view, center, geometry, stroke, false);
+                    App::draw_patterned(&painter, &view, center, geometry, stroke, pattern);
                 }
             }
             // Grips.
@@ -1013,6 +1046,59 @@ mod shots {
             frames,
             [33, 40, 48],
         )
+    }
+
+    /// Layers: coloured objects, dashed linetypes and heavy lineweights, with the Layer Properties
+    /// Manager and the Properties palette open.
+    #[test]
+    fn layer_windows_draw() -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = App::new();
+        app.load_sample_drawing();
+        app.submit("CLAYER");
+        app.submit("Walls");
+        app.shell
+            .acad
+            .props
+            .edits
+            .push(mcad_ui::layers_ui::UiEdit::SetColor(1));
+        app.shell
+            .acad
+            .props
+            .edits
+            .push(mcad_ui::layers_ui::UiEdit::SetLinetype(
+                "DASHED".to_string(),
+            ));
+        app.apply_ui_edits();
+        app.submit("LINE");
+        app.submit("0,0");
+        app.submit("10,6");
+        app.submit("");
+        app.submit("CLAYER");
+        app.submit("Hidden");
+        app.shell
+            .acad
+            .props
+            .edits
+            .push(mcad_ui::layers_ui::UiEdit::SetColor(4));
+        app.shell
+            .acad
+            .props
+            .edits
+            .push(mcad_ui::layers_ui::UiEdit::SetLinetype(
+                "CENTER".to_string(),
+            ));
+        app.apply_ui_edits();
+        app.submit("LINE");
+        app.submit("0,6");
+        app.submit("10,0");
+        app.submit("");
+        app.shell.acad.lweight = true;
+        app.submit("LAYER");
+        app.submit("PROPERTIES");
+        let img = shot(&mut app, vec![vec![], vec![], vec![]]);
+        assert!(img.count_not([33, 40, 48, 255]) > 20_000);
+        save("layers-and-properties.png", &img)?;
+        Ok(())
     }
 
     /// Writes the workspace screenshots when `MCAD_SCREENSHOT_DIR` is set; always checks that each
