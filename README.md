@@ -24,6 +24,8 @@ python3 apps/mcad-web/www/serve.py 8080   # then open http://localhost:8080
 
 The server sends the COOP/COEP headers that threads will need later (ADR-0006).
 
+Pushes to `main` deploy the web edition to GitHub Pages through `.github/workflows/pages.yml`. GitHub Pages cannot send COOP/COEP headers, so the hosted build has no threads yet. Nothing needs them until the Web Worker work lands.
+
 ## Native smoke test
 
 ```sh
