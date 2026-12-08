@@ -71,6 +71,12 @@ impl Transaction {
         Ok(())
     }
 
+    /// How many changes the transaction holds so far.
+    #[must_use]
+    pub fn change_count(&self) -> usize {
+        self.changes.len()
+    }
+
     /// Commits: the changes become one undo step. Empty transactions record nothing.
     pub fn commit(self, history: &mut History) {
         if !self.changes.is_empty() {
