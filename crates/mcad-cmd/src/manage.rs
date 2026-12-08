@@ -62,6 +62,25 @@ pub fn grips(entity: &Entity) -> Vec<Grip> {
             kind: GripKind::Center,
             point: *p,
         }],
+        // 3D entities get plan-view grips; moving a grip keeps Z (see `move_grip`).
+        Entity::Point3(p) => vec![Grip {
+            kind: GripKind::Center,
+            point: Point2::new(p.x, p.y),
+        }],
+        Entity::Line3 { a, b } => vec![
+            Grip {
+                kind: GripKind::End(0),
+                point: Point2::new(a.x, a.y),
+            },
+            Grip {
+                kind: GripKind::End(1),
+                point: Point2::new(b.x, b.y),
+            },
+            Grip {
+                kind: GripKind::Mid,
+                point: Point2::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0),
+            },
+        ],
         Entity::Polyline(pl) => indexed(&mut pl.vertices.iter().map(|v| v.point)),
         Entity::Spline(c) => indexed(&mut c.control_points().iter().copied()),
         Entity::Ellipse(el) => vec![Grip {

@@ -798,11 +798,25 @@ fn build_line(codes: &[(i32, RawValue)]) -> Option<(Entity, Vec<usize>)> {
     let (ib, y1) = find_real(codes, 20)?;
     let (ic, x2) = find_real(codes, 11)?;
     let (id, y2) = find_real(codes, 21)?;
+    // Z values (30, 31) make a 3D line only when one is non-zero. A zero or missing Z leaves
+    // the codes in the extra data, as before, so 2D files round-trip unchanged.
+    let z1 = find_real(codes, 30);
+    let z2 = find_real(codes, 31);
+    let mut used = vec![ia, ib, ic, id];
+    if z1.is_some_and(|(_, z)| z != 0.0) || z2.is_some_and(|(_, z)| z != 0.0) {
+        used.extend(z1.map(|(i, _)| i));
+        used.extend(z2.map(|(i, _)| i));
+        let geometry = Entity::Line3 {
+            a: mcad_geom::Point3::new(x1, y1, z1.map_or(0.0, |(_, z)| z)),
+            b: mcad_geom::Point3::new(x2, y2, z2.map_or(0.0, |(_, z)| z)),
+        };
+        return Some((geometry, used));
+    }
     let geometry = Entity::Line(LineSeg {
         a: Point2::new(x1, y1),
         b: Point2::new(x2, y2),
     });
-    Some((geometry, vec![ia, ib, ic, id]))
+    Some((geometry, used))
 }
 
 fn build_circle(codes: &[(i32, RawValue)]) -> Option<(Entity, Vec<usize>)> {
@@ -970,6 +984,12 @@ fn build_spline(codes: &[(i32, RawValue)]) -> Option<(Entity, Vec<usize>)> {
 fn build_point(codes: &[(i32, RawValue)]) -> Option<(Entity, Vec<usize>)> {
     let (ia, x) = find_real(codes, 10)?;
     let (ib, y) = find_real(codes, 20)?;
+    if let Some((ic, z)) = find_real(codes, 30).filter(|(_, z)| *z != 0.0) {
+        return Some((
+            Entity::Point3(mcad_geom::Point3::new(x, y, z)),
+            vec![ia, ib, ic],
+        ));
+    }
     Some((Entity::Point(Point2::new(x, y)), vec![ia, ib]))
 }
 

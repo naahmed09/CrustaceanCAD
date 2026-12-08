@@ -118,6 +118,33 @@ fn describe(e: &Entity, layer: &str) -> Vec<String> {
                 ));
             }
         }
+        Entity::Line3 { a, b } => {
+            v.push(format!("LINE    Layer: {layer}"));
+            v.push(format!(
+                "  from point, X={:.4}  Y={:.4}  Z={:.4}",
+                a.x, a.y, a.z
+            ));
+            v.push(format!(
+                "    to point, X={:.4}  Y={:.4}  Z={:.4}",
+                b.x, b.y, b.z
+            ));
+            let (dx, dy, dz) = (b.x - a.x, b.y - a.y, b.z - a.z);
+            v.push(format!(
+                "  Length = {:.4},  Angle in XY Plane = {:.0}",
+                (dx * dx + dy * dy + dz * dz).sqrt(),
+                dy.atan2(dx).to_degrees().rem_euclid(360.0)
+            ));
+            v.push(format!(
+                "  Delta X = {dx:.4}, Delta Y = {dy:.4}, Delta Z = {dz:.4}"
+            ));
+        }
+        Entity::Point3(p) => {
+            v.push(format!("POINT    Layer: {layer}"));
+            v.push(format!(
+                "  at point, X={:.4}  Y={:.4}  Z={:.4}",
+                p.x, p.y, p.z
+            ));
+        }
         Entity::Point(p) => {
             v.push(format!("POINT    Layer: {layer}"));
             v.push(format!("  at point, X={:.4}  Y={:.4}", p.x, p.y));

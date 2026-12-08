@@ -227,6 +227,17 @@ pub fn stretch(entities: &[Entity], window: &Bounds2, dx: f64, dy: f64) -> Vec<E
                 rotation_deg: *rotation_deg,
             },
             Entity::Point(p) => Entity::Point(shift(*p)),
+            Entity::Line3 { a, b } => {
+                let (pa, pb) = (shift(Point2::new(a.x, a.y)), shift(Point2::new(b.x, b.y)));
+                Entity::Line3 {
+                    a: mcad_geom::Point3::new(pa.x, pa.y, a.z),
+                    b: mcad_geom::Point3::new(pb.x, pb.y, b.z),
+                }
+            }
+            Entity::Point3(p) => {
+                let q = shift(Point2::new(p.x, p.y));
+                Entity::Point3(mcad_geom::Point3::new(q.x, q.y, p.z))
+            }
             Entity::Ray { origin, direction } => Entity::Ray {
                 origin: shift(*origin),
                 direction: *direction,

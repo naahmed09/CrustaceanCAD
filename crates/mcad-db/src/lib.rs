@@ -89,6 +89,16 @@ pub enum Entity {
         /// Direction (not normalised).
         direction: mcad_geom::Vector2,
     },
+    /// LINE with a Z coordinate on either end (DXF group codes 10/20/30 and 11/21/31).
+    /// A LINE whose two Z values are both zero stays [`Entity::Line`].
+    Line3 {
+        /// Start point.
+        a: mcad_geom::Point3,
+        /// End point.
+        b: mcad_geom::Point3,
+    },
+    /// POINT with a Z coordinate (group codes 10/20/30). A POINT at Z = 0 stays [`Entity::Point`].
+    Point3(mcad_geom::Point3),
     /// XLINE: a construction line through `origin` in both directions.
     Xline {
         /// A point on the line.
@@ -200,6 +210,9 @@ pub fn grip_points(e: &Entity) -> Vec<Point2> {
         Entity::Ellipse(el) => vec![el.center],
         Entity::Spline(_) => Vec::new(),
         Entity::Point(p) => vec![*p],
+        // 3D entities grip at their plan-view (X, Y) position.
+        Entity::Line3 { a, b } => vec![Point2::new(a.x, a.y), Point2::new(b.x, b.y)],
+        Entity::Point3(p) => vec![Point2::new(p.x, p.y)],
         Entity::Ray { origin, .. } | Entity::Xline { origin, .. } => vec![*origin],
     }
 }

@@ -193,6 +193,17 @@ fn point_code(code: i64, p: Point2) -> Value {
     Value::cons(Value::Int(code), point_value(p))
 }
 
+/// A 3D point as a dotted-list group, `(code x y z)`, the way a reference application's
+/// entity list shows a point with a Z value.
+fn point3_code(code: i64, p: mcad_geom::Point3) -> Value {
+    Value::list(vec![
+        Value::Int(code),
+        Value::Real(p.x),
+        Value::Real(p.y),
+        Value::Real(p.z),
+    ])
+}
+
 fn raw_value(raw: &RawValue) -> Value {
     match raw {
         RawValue::Str(s) => Value::Str(s.clone()),
@@ -234,6 +245,8 @@ pub(crate) fn entity_type(e: &Entity) -> &'static str {
         Entity::Ellipse(_) => "ELLIPSE",
         Entity::Spline(_) => "SPLINE",
         Entity::Point(_) => "POINT",
+        Entity::Line3 { .. } => "LINE",
+        Entity::Point3(_) => "POINT",
         Entity::Ray { .. } => "RAY",
         Entity::Xline { .. } => "XLINE",
     }
@@ -310,6 +323,13 @@ fn object_alist(h: Handle, rec: &ObjectRecord) -> Option<Value> {
                 }
                 Entity::Point(p) => {
                     items.push(point_code(10, *p));
+                }
+                Entity::Line3 { a, b } => {
+                    items.push(point3_code(10, *a));
+                    items.push(point3_code(11, *b));
+                }
+                Entity::Point3(p) => {
+                    items.push(point3_code(10, *p));
                 }
                 Entity::Ray { origin, direction } | Entity::Xline { origin, direction } => {
                     items.push(point_code(10, *origin));
@@ -526,6 +546,11 @@ pub(crate) fn entity_bounds(e: &Entity) -> Bounds2 {
         Entity::Arc { arc, .. } => around(arc.center, arc.radius),
         Entity::Text { at, .. } => Bounds2::from_corners(*at, *at),
         Entity::Point(p) => Bounds2::from_corners(*p, *p),
+        // The plan-view box of a 3D entity.
+        Entity::Line3 { a, b } => {
+            Bounds2::from_corners(Point2::new(a.x, a.y), Point2::new(b.x, b.y))
+        }
+        Entity::Point3(p) => Bounds2::from_corners(Point2::new(p.x, p.y), Point2::new(p.x, p.y)),
         Entity::Polyline(pl) => points_bounds(pl.vertices.iter().map(|v| v.point)),
         // A bulge can reach past its vertices, so this box is not conservative for bulged
         // segments. It is exact for straight polylines.

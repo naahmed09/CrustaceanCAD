@@ -172,6 +172,17 @@ fn stretch_entity(e: &Entity, lo: P, hi: P, d: P) -> Entity {
             }
         }
         Entity::Point(p) => Entity::Point(sh(*p)),
+        Entity::Point3(p) => {
+            let q = sh(Point2::new(p.x, p.y));
+            Entity::Point3(mcad_geom::Point3::new(q.x, q.y, p.z))
+        }
+        Entity::Line3 { a, b } => {
+            let (pa, pb) = (sh(Point2::new(a.x, a.y)), sh(Point2::new(b.x, b.y)));
+            Entity::Line3 {
+                a: mcad_geom::Point3::new(pa.x, pa.y, a.z),
+                b: mcad_geom::Point3::new(pb.x, pb.y, b.z),
+            }
+        }
         Entity::Text {
             at,
             value,

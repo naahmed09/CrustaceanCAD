@@ -1097,3 +1097,10 @@ PEDIT works on polylines, and turns a line or arc into one when asked: Close or 
 ## Text and table editing (2026-12-08)
 - DDEDIT (alias ED, Annotate > Text > Edit Text) changes the text of multiline text or single-line text: pick it, then type the new text (Enter keeps it). TABLEDIT (alias TE, Annotate > Tables > Edit Cell) picks a table cell and sets its text, or inserts or deletes the row or column (IR, IC, DR, DC); it repeats until Enter. Each change is one undo step.
 - Not done: an in-place editor, text formatting from the keyboard, cell merging, resizing rows and columns by dragging, editing rotated single-line text.
+
+## 3D.1: 3D points and lines in the database (2026-12-08)
+
+- `Entity::Line3 { a, b }` and `Entity::Point3(p)` hold Z values. DXF LINE and POINT read as these only when a Z (group 30 or 31) is non-zero; zero or missing Z stays `Entity::Line` and `Entity::Point`, so existing 2D files round-trip unchanged. The writer emits 30 and 31.
+- Plan-view behaviour for now: they draw, pick and grip at their X and Y, and 2D move, copy and block transforms keep Z. LIST and the LISP entity list show Z. A real 3D view arrives in 3D.2 (see `docs/3D-PLAN.md`).
+- Not done: DWG read/write of 3D lines (DWG keeps them as before), polylines with Z, and Z-aware snaps (3D.4).
+- Tests: `crates/mcad-dxf/tests/entities3d.rs` (ASCII and binary round trip, Z threshold) and a pick/grip test in `mcad-app::pick`.

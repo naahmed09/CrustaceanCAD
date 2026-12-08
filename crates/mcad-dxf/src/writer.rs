@@ -509,14 +509,14 @@ fn write_entity(
     let s = |t: &str| RawValue::Str(t.to_string());
     let r = RawValue::Real;
     let type_name = match geometry {
-        Entity::Line(_) => "LINE",
+        Entity::Line(_) | Entity::Line3 { .. } => "LINE",
         Entity::Circle(_) => "CIRCLE",
         Entity::Arc { .. } => "ARC",
         Entity::Text { .. } => "TEXT",
         Entity::Polyline(_) => "LWPOLYLINE",
         Entity::Ellipse(_) => "ELLIPSE",
         Entity::Spline(_) => "SPLINE",
-        Entity::Point(_) => "POINT",
+        Entity::Point(_) | Entity::Point3(_) => "POINT",
         Entity::Ray { .. } => "RAY",
         Entity::Xline { .. } => "XLINE",
     };
@@ -611,6 +611,19 @@ fn write_entity(
         Entity::Point(p) => {
             push(10, r(p.x));
             push(20, r(p.y));
+        }
+        Entity::Line3 { a, b } => {
+            push(10, r(a.x));
+            push(20, r(a.y));
+            push(30, r(a.z));
+            push(11, r(b.x));
+            push(21, r(b.y));
+            push(31, r(b.z));
+        }
+        Entity::Point3(p) => {
+            push(10, r(p.x));
+            push(20, r(p.y));
+            push(30, r(p.z));
         }
         Entity::Ray { origin, direction } | Entity::Xline { origin, direction } => {
             push(10, r(origin.x));
