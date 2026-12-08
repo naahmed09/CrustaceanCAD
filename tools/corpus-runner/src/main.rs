@@ -15,6 +15,7 @@ struct Entry {
     source: String,
     license: String,
     expected: String,
+    sha256: Option<String>,
 }
 
 /// Parses the restricted TOML subset the manifest uses: `[[file]]` tables and
@@ -53,6 +54,7 @@ fn parse_manifest(text: &str) -> Result<Vec<Entry>, String> {
             "source" => entry.source = value.into(),
             "license" => entry.license = value.into(),
             "expected" => entry.expected = value.into(),
+            "sha256" => entry.sha256 = Some(value.into()),
             other => return Err(format!("line {}: unknown key '{other}'", n + 1)),
         }
     }
@@ -81,6 +83,11 @@ fn check_entry(e: &Entry) -> Vec<String> {
     ] {
         if value.trim().is_empty() {
             problems.push(format!("{field} is empty"));
+        }
+    }
+    if let Some(hash) = &e.sha256 {
+        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            problems.push("sha256 must be 64 hex digits".into());
         }
     }
     problems
@@ -138,6 +145,7 @@ mod tests {
             source: "s".into(),
             license: "l".into(),
             expected: expected.into(),
+            sha256: None,
         }
     }
 
@@ -168,6 +176,16 @@ mod parse_tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path, "a.dxf");
         assert_eq!(entries[0].expected, "opens");
+    }
+
+    #[test]
+    fn accepts_sha256_and_rejects_malformed_one() {
+        let good = "[[file]]\npath = \"a.dwg\"\nformat = \"dwg\"\nversion = \"AC1032\"\nproducer = \"p\"\nsource = \"s\"\nlicense = \"l\"\nexpected = \"opens\"\nsha256 = \"9a250e96e2e972179dbc9c811e0c99a15f2dcd9d906c1312268b97cc589ddc3a\"\n";
+        let entries = parse_manifest(good).expect("valid");
+        assert!(check_entry(&entries[0]).is_empty());
+        let mut bad = entries.into_iter().next().expect("one entry");
+        bad.sha256 = Some("xyz".into());
+        assert_eq!(check_entry(&bad).len(), 1);
     }
 
     #[test]

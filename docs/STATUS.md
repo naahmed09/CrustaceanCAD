@@ -1035,3 +1035,16 @@ This list replaces the older consolidated list above for current work. Items are
 - **MTEXT** is not implemented. **Spline grips** are not available.
 - **Phase 5 to 11 engineering gaps** listed in the older sections, including the cloud sync transport, DIM text rotation, and the remaining matrix rows in `docs/COMPATIBILITY.md`.
 
+
+## First real DWG sample (2026-12-08)
+- Supplied by the project owner: `tests/corpus/dwg/drawing-sample-ac1032.dwg` (34,617 bytes originally; SHA-256 `9a250e96…ddc3a` after redaction). Header magic is **AC1032** (AutoCAD 2018 family). Producer build not yet identified. The owner confirmed in the project thread that the file may be stored in this repository. Personal data is redacted: the `$LASTSAVEDBY` name and the user name in the file's path were changed to `naahmed09`, in both the DWG (same byte length) and the DXF export.
+- DXF export of the same drawing: `tests/corpus/dwg/drawing-sample-ac1032-export.dxf` (SHA-256 `32d1c755…83ccf`, redacted the same way). It is AC1032, with four LINE entities and one MTEXT ("NAS"), layer 0 only, inches.
+- **What parses:** `sniff` identifies it as `dwg AC1032`, and `dwg-inspect sniff` exits 0. A unit test covers this against the corpus file. `corpus-runner validate` accepts the new entry, and the manifest now supports the `sha256` key that the schema lists (format checked, not yet verified against file contents).
+- **What does not parse:** nothing beyond the version code. `dwg-inspect dump` and `compare-dxf` still return "unsupported". The DXF export is in the corpus as the reference, so `compare-dxf` has its input once the reader exists. The R2004-family container (P2.3, which covers AC1032), the section map, the object map, classes, header variables and objects are all unimplemented. The reader has no decoding code yet, so there was no reader bug to fix from this file.
+- **Phase 2 gates this sample does not close:**
+  - P2.0 spike is not done. The spike is specified on AC1015 (R2000), and this file is AC1032.
+  - The "opens 99%+ of corpus" gate needs a corpus of many files across R13→AC1032, which one file cannot provide.
+  - "dwg-inspect output matches DXF export" needs a DXF export of this same drawing from the same producer. None was supplied.
+  - Per-version tests for AC1012/AC1014/AC1015/AC1021/AC1024/AC1027 need their own samples.
+- **Still needed from the owner:** a DXF export of this drawing (same application, same save), and ideally further DWG files from other versions and producers. Confirmation that the file may live in the repository would also help.
+- Phase 2 remains **not started** in the checklist. No P2 item is marked done.
