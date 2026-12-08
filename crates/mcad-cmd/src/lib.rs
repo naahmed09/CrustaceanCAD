@@ -31,6 +31,7 @@ pub mod reactors;
 pub mod selection;
 pub mod snap;
 pub mod sysvar;
+pub mod textcmd;
 pub mod undo;
 
 use std::cell::RefCell;

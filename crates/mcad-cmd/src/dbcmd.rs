@@ -87,6 +87,7 @@ pub fn install(session: &mut Session) {
     session.register("UNDO", undo_command);
     crate::dimcmd::install(session);
     crate::blockedit::install(session);
+    crate::textcmd::install(session);
     session.register("REDO", redo_command);
 }
 

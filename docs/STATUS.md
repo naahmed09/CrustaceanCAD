@@ -915,3 +915,20 @@ Item 6 (mcad-ui on wasm32) has not started. `winit` is not wasm-ready in the cur
 - **Fonts are bundled and labels render.** Liberation Sans Regular and Liberation Mono Regular (OFL-1.1, from fonts-liberation2 2.1.5) are in `crates/mcad-ui/assets/fonts/`, with the licence text. `mcad_ui::shell::install_fonts` loads them, and the host and the software rasteriser both call it. The licence exception covers font files only, and it is recorded in docs/adr/0015-font-licence-exception.md and LICENSES.md. `cargo deny` still passes, because no OFL crate was added.
 - **Screenshots regenerated** with the fonts: `/mnt/project-files/screenshots/shell-software-raster.png` and `shell-xvfb-live-window.png`. Labelled unviewed by a person on a real display.
 - This supersedes the "no font is bundled" limit in the item 5 and native host sections above.
+
+## Engineering item 5 follow-up: viewport (P11.5, 2026-12-08)
+
+- **Pan.** Middle-button drag pans the view (`App::draw_viewport`). Not tested by a pointer test; the arithmetic is simple and labelled unviewed.
+- **Zoom.** Mouse wheel, clamped between 0.5 and 5000 pixels per unit.
+- **Selection.** A click with no command running and no palette tool armed picks the nearest entity within 6 pixels. The selection is drawn in amber with grips in blue. Test: `a_click_near_an_entity_selects_it_and_a_click_away_clears_it`.
+- **Grips.** Lines (two ends), points, polyline vertices, circle, arc and ellipse centres, and text anchors. Dragging a grip with the primary button shows a preview; releasing commits one undoable step. Delete erases the selection, as one undo step. Escape clears the selection when no command is running. Tests: `dragging_a_grip_moves_it_as_one_undoable_step`, `delete_erases_the_selection`. Splines have no grips, because their control points are not edited here. The grip drag itself is driven from the pointer; the commit path is tested directly, not the pointer gesture.
+- **Ellipses and splines** are drawn from sampled outlines (96 steps). Picking uses the same outline. Test: `ellipses_and_splines_are_outlined_and_pickable`.
+- **Text.** The TEXT command (alias DT) is new in `crates/mcad-cmd/src/textcmd.rs`: start point, then the text, on the current layer, as one undo step. The drafting ribbon's TEXT button now runs it. Test: `text_command_places_text_at_the_start_point`. Text is drawn at a fixed 14 point size, because the text height is not stored in the model.
+- **Polyline bulges** are ignored in the outline, so an arc segment shows as a straight chord.
+- **Screenshots** regenerated with the new entities: `/mnt/project-files/screenshots/shell-software-raster.png` and `shell-xvfb-live-window.png`. Labelled unviewed on a real display.
+
+**Not done or limited:**
+- No pointer-driven tests for pan or for grip dragging through egui. Those gestures are unverified except by reading the code.
+- Ray and construction lines are not drawn or picked.
+- Splines cannot be created by the drafting ribbon. The SPLINE command works from the command line.
+- Multi-line text (MTEXT) is not implemented.

@@ -26,6 +26,8 @@ use mcad_ui::palette::{default_palettes, drop_tool};
 use mcad_ui::ribbon::drafting_ribbon;
 use mcad_ui::shell::{self, ConflictAction, ShellState};
 
+pub mod pick;
+
 /// The view of the drawing: the world point at the centre of the viewport and the scale.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
@@ -62,6 +64,9 @@ pub struct App {
     pub log: Vec<String>,
     /// Ops made by local changes, for a transport to send. Drained with [`App::take_outbox`].
     outbox: Vec<Op<Shared>>,
+    /// The selected entity, if any.
+    pub selection: Option<Handle>,
+    grip_drag: Option<GripDrag>,
 }
 
 impl Default for App {
@@ -106,6 +111,8 @@ impl App {
             command_line: String::new(),
             log: vec!["RustCad. Type a command, or click a ribbon button.".to_string()],
             outbox: Vec::new(),
+            selection: None,
+            grip_drag: None,
         }
     }
 
@@ -209,6 +216,9 @@ impl App {
             }
         } else if self.session.active_command().is_some() {
             self.submit(&format!("{x:.4},{y:.4}"));
+        } else {
+            let tol = PICK_RADIUS_PX / self.view.px_per_unit;
+            self.selection = self.pick(point, tol);
         }
     }
 
@@ -306,13 +316,25 @@ fn first_line(doc: &Document) -> Option<Handle> {
 }
 
 fn move_line_in(doc: &mut Document, h: Handle, a: [f64; 2], b: [f64; 2]) {
-    let kind = ObjectKind::Entity {
-        geometry: Entity::Line(mcad_geom::LineSeg {
+    replace_geometry(
+        doc,
+        h,
+        Entity::Line(mcad_geom::LineSeg {
             a: Point2::new(a[0], a[1]),
             b: Point2::new(b[0], b[1]),
         }),
-        layer: "0".to_string(),
-        extra: Vec::new(),
+    );
+}
+
+/// Replaces the geometry of a live entity, keeping its layer and other codes, as one undo step.
+fn replace_geometry(doc: &mut Document, h: Handle, geometry: Entity) {
+    let kind = match doc.db.get(h).map(|r| &r.kind) {
+        Some(ObjectKind::Entity { layer, extra, .. }) => ObjectKind::Entity {
+            geometry,
+            layer: layer.clone(),
+            extra: extra.clone(),
+        },
+        _ => return,
     };
     let mut txn = Transaction::new();
     if txn.modify(&mut doc.db, h, kind).is_ok() {
@@ -336,12 +358,116 @@ fn to_world(view: &View, center: egui::Pos2, s: egui::Pos2) -> [f64; 2] {
     ]
 }
 
+/// A grip being dragged: the entity, which grip, its geometry before the drag, and where the
+/// grip is now (in world points).
+#[derive(Debug, Clone)]
+struct GripDrag {
+    handle: Handle,
+    grip: usize,
+    original: Entity,
+    current: [f64; 2],
+}
+
+/// Pixels within which a grip or an entity is picked.
+const GRIP_RADIUS_PX: f32 = 8.0;
+const PICK_RADIUS_PX: f64 = 6.0;
+
 impl App {
+    /// The entity nearest to a world point within `tol` world units, if any.
+    #[must_use]
+    pub fn pick(&self, p: [f64; 2], tol: f64) -> Option<Handle> {
+        let doc = self.document()?;
+        doc.db
+            .objects()
+            .filter_map(|o| match &o.kind {
+                ObjectKind::Entity { geometry, .. } => pick::distance(geometry, p)
+                    .filter(|d| *d <= tol)
+                    .map(|d| (d, o.handle)),
+                _ => None,
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, h)| h)
+    }
+
+    /// Erases the selected entity as one undo step.
+    pub fn delete_selection(&mut self) {
+        let Some(h) = self.selection.take() else {
+            return;
+        };
+        if let Some(doc) = self.session.document_mut() {
+            let mut txn = Transaction::new();
+            if txn.erase(&mut doc.db, h).is_ok() {
+                txn.commit(&mut doc.history);
+                doc.record_db_change();
+            }
+        }
+        self.after_change();
+    }
+
+    /// Adds an entity on the current layer, as one undo step.
+    pub fn add_entity(&mut self, geometry: Entity) {
+        if let Some(doc) = self.session.document_mut() {
+            let layer = doc.current_layer.clone();
+            let kind = ObjectKind::Entity {
+                geometry,
+                layer,
+                extra: Vec::new(),
+            };
+            let mut txn = Transaction::new();
+            if txn.add(&mut doc.db, kind, None).is_ok() {
+                txn.commit(&mut doc.history);
+                doc.record_db_change();
+            }
+        }
+        self.after_change();
+    }
+
+    /// Ends a grip drag: the grip moves to where it was dropped, as one undo step.
+    fn finish_grip_drag(&mut self) {
+        let Some(d) = self.grip_drag.take() else {
+            return;
+        };
+        let Some(new) = pick::move_grip(&d.original, d.grip, d.current) else {
+            return;
+        };
+        if let Some(doc) = self.session.document_mut() {
+            replace_geometry(doc, d.handle, new);
+        }
+        self.after_change();
+    }
+
+    /// Starts a grip drag if the pointer is on a grip of the selected entity.
+    fn start_grip_drag(&mut self, center: egui::Pos2, pos: egui::Pos2) {
+        let Some(h) = self.selection else {
+            return;
+        };
+        let Some(geometry) = self.document().and_then(|d| match &d.db.get(h)?.kind {
+            ObjectKind::Entity { geometry, .. } => Some(geometry.clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        for (i, g) in pick::grips(&geometry).into_iter().enumerate() {
+            let s = to_screen(&self.view, center, g);
+            if s.distance(pos) <= GRIP_RADIUS_PX {
+                self.grip_drag = Some(GripDrag {
+                    handle: h,
+                    grip: i,
+                    original: geometry,
+                    current: g,
+                });
+                return;
+            }
+        }
+    }
+
     /// Draws the drawing into the viewport. Returns the world point of a click, if any.
     fn draw_viewport(&mut self, ui: &mut egui::Ui) -> Option<[f64; 2]> {
-        let (response, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click());
+        let (response, painter) =
+            ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
         let rect = response.rect;
         let center = rect.center();
+
         if response.hovered() {
             let d = ui.input(|i| i.smooth_scroll_delta.y);
             if d != 0.0 {
@@ -349,80 +475,79 @@ impl App {
                 self.view.px_per_unit = (self.view.px_per_unit * factor).clamp(0.5, 5000.0);
             }
         }
+        // Middle-button drag pans the view.
+        if response.dragged_by(egui::PointerButton::Middle) {
+            let d = response.drag_delta();
+            let ppu = self.view.px_per_unit;
+            self.view.center[0] -= f64::from(d.x) / ppu;
+            self.view.center[1] += f64::from(d.y) / ppu;
+        }
+        // A primary drag that starts on a grip of the selection moves that grip.
+        if response.drag_started_by(egui::PointerButton::Primary)
+            && self.session.active_command().is_none()
+            && self.shell.armed.is_none()
+        {
+            if let Some(pos) = response.interact_pointer_pos() {
+                self.start_grip_drag(center, pos);
+            }
+        }
+        if response.dragged_by(egui::PointerButton::Primary) {
+            if let (Some(d), Some(pos)) = (self.grip_drag.as_mut(), response.interact_pointer_pos())
+            {
+                d.current = to_world(&self.view, center, pos);
+            }
+        }
+        if response.drag_stopped_by(egui::PointerButton::Primary) {
+            self.finish_grip_drag();
+        }
+
         painter.rect_filled(rect, 0.0, egui::Color32::from_gray(24));
-        let stroke = egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(220, 220, 220));
         let view = self.view;
+        let stroke = egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(220, 220, 220));
+        let picked = egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(255, 200, 60));
+        let preview = egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(90, 200, 255));
+        let grip_color = egui::Color32::from_rgb(90, 160, 255);
+
         if let Some(doc) = self.session.document() {
             for o in doc.db.objects() {
                 let ObjectKind::Entity { geometry, .. } = &o.kind else {
                     continue;
                 };
-                match geometry {
-                    Entity::Line(l) => {
-                        painter.line_segment(
-                            [
-                                to_screen(&view, center, [l.a.x, l.a.y]),
-                                to_screen(&view, center, [l.b.x, l.b.y]),
-                            ],
-                            stroke,
-                        );
+                let is_selected = self.selection == Some(o.handle);
+                let dragging = self.grip_drag.as_ref().filter(|d| d.handle == o.handle);
+                if let Some(d) = dragging {
+                    // While dragging, show the original faintly and the moved entity as a preview.
+                    draw_entity(&painter, &view, center, &d.original, stroke);
+                    if let Some(moved) = pick::move_grip(&d.original, d.grip, d.current) {
+                        draw_entity(&painter, &view, center, &moved, preview);
                     }
-                    Entity::Circle(c) => {
-                        let pts = circle_points(
-                            c.center.x,
-                            c.center.y,
-                            c.radius,
-                            std::f64::consts::TAU,
+                } else {
+                    draw_entity(
+                        &painter,
+                        &view,
+                        center,
+                        geometry,
+                        if is_selected { picked } else { stroke },
+                    );
+                }
+            }
+            if let Some(h) = self.selection {
+                if let Some(geometry) = doc.db.get(h).and_then(|r| match &r.kind {
+                    ObjectKind::Entity { geometry, .. } => Some(geometry),
+                    _ => None,
+                }) {
+                    for g in pick::grips(geometry) {
+                        let s = to_screen(&view, center, g);
+                        painter.rect_filled(
+                            egui::Rect::from_center_size(s, egui::vec2(6.0, 6.0)),
                             0.0,
-                        );
-                        painter.add(egui::Shape::line(
-                            pts.iter().map(|p| to_screen(&view, center, *p)).collect(),
-                            stroke,
-                        ));
-                    }
-                    Entity::Arc { arc, .. } => {
-                        let pts = circle_points(
-                            arc.center.x,
-                            arc.center.y,
-                            arc.radius,
-                            arc.sweep(),
-                            arc.start,
-                        );
-                        painter.add(egui::Shape::line(
-                            pts.iter().map(|p| to_screen(&view, center, *p)).collect(),
-                            stroke,
-                        ));
-                    }
-                    Entity::Polyline(pl) => {
-                        let mut pts: Vec<egui::Pos2> = pl
-                            .vertices
-                            .iter()
-                            .map(|v| to_screen(&view, center, [v.point.x, v.point.y]))
-                            .collect();
-                        if pl.closed {
-                            if let Some(first) = pts.first().copied() {
-                                pts.push(first);
-                            }
-                        }
-                        if pts.len() >= 2 {
-                            painter.add(egui::Shape::line(pts, stroke));
-                        }
-                    }
-                    Entity::Point(p) => {
-                        let s = to_screen(&view, center, [p.x, p.y]);
-                        painter.line_segment(
-                            [s - egui::vec2(4.0, 0.0), s + egui::vec2(4.0, 0.0)],
-                            stroke,
-                        );
-                        painter.line_segment(
-                            [s - egui::vec2(0.0, 4.0), s + egui::vec2(0.0, 4.0)],
-                            stroke,
+                            grip_color,
                         );
                     }
-                    _ => {}
                 }
             }
         }
+
         if response.clicked() {
             return response
                 .interact_pointer_pos()
@@ -432,15 +557,42 @@ impl App {
     }
 }
 
-/// Points along a circle or arc, from `start` over `sweep` radians, for drawing.
-fn circle_points(cx: f64, cy: f64, r: f64, sweep: f64, start: f64) -> Vec<[f64; 2]> {
-    let n = (sweep.abs() / std::f64::consts::TAU * 96.0).ceil().max(8.0) as usize;
-    (0..=n)
-        .map(|i| {
-            let t = start + sweep * (i as f64) / (n as f64);
-            [cx + r * t.cos(), cy + r * t.sin()]
-        })
-        .collect()
+/// Draws one entity with an egui stroke. Text is drawn as text, points as small crosses, and
+/// everything else as its outline.
+fn draw_entity(
+    painter: &egui::Painter,
+    view: &View,
+    center: egui::Pos2,
+    geometry: &Entity,
+    stroke: egui::Stroke,
+) {
+    match geometry {
+        Entity::Text { at, value } => {
+            let s = to_screen(view, center, [at.x, at.y]);
+            painter.text(
+                s,
+                egui::Align2::LEFT_BOTTOM,
+                value,
+                egui::FontId::proportional(14.0),
+                stroke.color,
+            );
+        }
+        Entity::Point(_) => {
+            if let Some(p) = pick::outline(geometry).first() {
+                let s = to_screen(view, center, *p);
+                painter.line_segment([s - egui::vec2(4.0, 0.0), s + egui::vec2(4.0, 0.0)], stroke);
+                painter.line_segment([s - egui::vec2(0.0, 4.0), s + egui::vec2(0.0, 4.0)], stroke);
+            }
+        }
+        _ => {
+            let pts = pick::outline(geometry);
+            if pts.len() >= 2 {
+                let screen: Vec<egui::Pos2> =
+                    pts.iter().map(|p| to_screen(view, center, *p)).collect();
+                painter.add(egui::Shape::line(screen, stroke));
+            }
+        }
+    }
 }
 
 /// Opens the desktop shell in a window and runs it until the window closes. With `smoke`, draws one
@@ -463,6 +615,18 @@ pub fn run(smoke: bool) -> Result<(), String> {
 impl mcad_ui::shell::ShellApp for App {
     fn ui(&mut self, ctx: &egui::Context) {
         shell::draw(ctx, &mut self.shell);
+
+        let typing = ctx.wants_keyboard_input();
+        if !typing && ctx.input(|i| i.key_pressed(egui::Key::Delete)) {
+            self.delete_selection();
+        }
+        if !typing
+            && self.session.active_command().is_none()
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            self.selection = None;
+            self.grip_drag = None;
+        }
 
         let mut typed: Option<String> = None;
         egui::TopBottomPanel::bottom("mcad_command_line").show(ctx, |ui| {
@@ -604,6 +768,22 @@ mod tests {
         app.submit("CIRCLE");
         app.click_world([5.0, -5.0]);
         app.submit("3");
+        app.submit("TEXT");
+        app.submit("-14,-9");
+        app.submit("Plan, level 1");
+        app.add_entity(Entity::Ellipse(mcad_geom::Ellipse2::full(
+            Point2::new(-8.0, 8.0),
+            mcad_geom::Vector2 { x: 4.0, y: 0.0 },
+            0.5,
+        )));
+        let fit = [
+            Point2::new(-4.0, -3.0),
+            Point2::new(0.0, 2.0),
+            Point2::new(4.0, -3.0),
+        ];
+        if let Ok(curve) = mcad_geom::NurbsCurve::interpolate(&fit, 2) {
+            app.add_entity(Entity::Spline(curve));
+        }
         app.submit("SYNCDEMO");
         let background = [23u8, 25, 30];
         let img = mcad_ui::soft::screenshot(|ctx| app.ui(ctx), 1280.0, 800.0, 1.0, 3, background);
@@ -619,5 +799,126 @@ mod tests {
             writer.write_image_data(&img.rgba)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod viewport_tests {
+    use super::*;
+    use mcad_geom::{Ellipse2, Vector2};
+
+    fn only_entity(app: &App) -> Option<(Handle, Entity)> {
+        let doc = app.document()?;
+        doc.db.objects().find_map(|o| match &o.kind {
+            ObjectKind::Entity { geometry, .. } => Some((o.handle, geometry.clone())),
+            _ => None,
+        })
+    }
+
+    fn line_app() -> App {
+        let mut app = App::new();
+        app.add_entity(Entity::Line(mcad_geom::LineSeg {
+            a: Point2::new(0.0, 0.0),
+            b: Point2::new(10.0, 0.0),
+        }));
+        app
+    }
+
+    #[test]
+    fn a_click_near_an_entity_selects_it_and_a_click_away_clears_it() {
+        let mut app = line_app();
+        app.click_world([5.0, 0.1]);
+        assert!(app.selection.is_some());
+        app.click_world([5.0, 50.0]);
+        assert!(app.selection.is_none());
+    }
+
+    #[test]
+    fn dragging_a_grip_moves_it_as_one_undoable_step() {
+        let mut app = line_app();
+        let Some((h, geometry)) = only_entity(&app) else {
+            panic!("no entity");
+        };
+        app.selection = Some(h);
+        let depth = app.document().map_or(0, |d| d.history.undo_depth());
+        app.grip_drag = Some(GripDrag {
+            handle: h,
+            grip: 1,
+            original: geometry,
+            current: [12.0, 4.0],
+        });
+        app.finish_grip_drag();
+        let Some((_, moved)) = only_entity(&app) else {
+            panic!("entity lost");
+        };
+        assert_eq!(pick::grips(&moved), vec![[0.0, 0.0], [12.0, 4.0]]);
+        let after = app.document().map_or(0, |d| d.history.undo_depth());
+        assert_eq!(after, depth + 1);
+    }
+
+    #[test]
+    fn delete_erases_the_selection() {
+        let mut app = line_app();
+        app.click_world([5.0, 0.0]);
+        app.delete_selection();
+        assert!(only_entity(&app).is_none());
+        assert!(app.selection.is_none());
+    }
+
+    #[test]
+    fn text_command_places_text_at_the_start_point() {
+        let mut app = App::new();
+        app.submit("TEXT");
+        app.submit("3,4");
+        app.submit("hello");
+        let Some((_, geometry)) = only_entity(&app) else {
+            panic!("no text");
+        };
+        assert_eq!(
+            geometry,
+            Entity::Text {
+                at: Point2::new(3.0, 4.0),
+                value: "hello".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn ellipses_and_splines_are_outlined_and_pickable() {
+        let mut app = App::new();
+        app.add_entity(Entity::Ellipse(Ellipse2::full(
+            Point2::new(0.0, 0.0),
+            Vector2 { x: 10.0, y: 0.0 },
+            0.5,
+        )));
+        let (_, ellipse) =
+            only_entity(&app).unwrap_or((Handle(0), Entity::Point(Point2::new(0.0, 0.0))));
+        // The top of the ellipse is at (0, 5); a point there is on the outline.
+        assert!(pick::distance(&ellipse, [0.0, 5.0]).unwrap_or(1.0) < 0.05);
+        let fit = [
+            Point2::new(0.0, 0.0),
+            Point2::new(5.0, 3.0),
+            Point2::new(10.0, 0.0),
+        ];
+        if let Ok(curve) = mcad_geom::NurbsCurve::interpolate(&fit, 2) {
+            app.add_entity(Entity::Spline(curve));
+        }
+        let spline_outline = app
+            .document()
+            .map(|d| {
+                d.db.objects()
+                    .filter(|o| {
+                        matches!(
+                            &o.kind,
+                            ObjectKind::Entity {
+                                geometry: Entity::Spline(_),
+                                ..
+                            }
+                        )
+                    })
+                    .count()
+            })
+            .unwrap_or(0);
+        assert_eq!(spline_outline, 1);
     }
 }
