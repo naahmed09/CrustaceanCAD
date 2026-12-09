@@ -1292,3 +1292,10 @@ points move as they are; lines and points drawn in 2D become 3D ones; circles, a
 and text keep their shape and take a new plane (the same data model as the UCS work). Other
 objects (ellipses, splines, hatches, dimensions, blocks) are left and named in the log. Each
 command is one undo step.
+
+## INTERFERE
+
+`INTERFERE` takes two or more solids (selected first, or asked for) and reports each pair that
+shares volume, with the shared volume, and the total. It only reports; the drawing is not
+changed (the reference application can also create the overlap solids; here use `INTERSECT` on
+the pair for that). Pairs the kernel cannot check are named in the log.
