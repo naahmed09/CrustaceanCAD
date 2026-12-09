@@ -43,7 +43,9 @@ pub mod pick;
 mod plot;
 mod track;
 mod units;
+pub mod view3;
 mod vp;
+mod vp3;
 
 /// The view of the drawing: the world point at the centre of the viewport and the scale.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -78,6 +80,8 @@ pub struct App {
     pub shell: ShellState,
     /// The viewport's view.
     pub view: View,
+    /// The 3D wireframe view, when it is showing instead of the plan view.
+    pub view3: Option<view3::View3>,
     /// Text typed in the command line and not yet sent.
     pub command_line: String,
     /// Lines shown above the command line: what was typed and what the session said.
@@ -199,6 +203,7 @@ impl App {
             collab: Collab::new(2),
             shell,
             view: View::default(),
+            view3: None,
             command_line: String::new(),
             log: vec![
                 "CrustaceanCAD. Type a command, or click a ribbon button.".to_string(),
@@ -425,6 +430,9 @@ impl App {
         }
         if self.session.active_command().is_some() {
             return false;
+        }
+        if self.run_view3_command(text) {
+            return true;
         }
         let resolved = mcad_ui::cad::ALIASES
             .iter()
