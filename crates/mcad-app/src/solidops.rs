@@ -687,4 +687,38 @@ mod tests {
             app.log
         );
     }
+
+    #[test]
+    fn picking_in_3d_finds_faces_and_lines() {
+        let mut app = App::new();
+        make(
+            &mut app,
+            &[
+                "BOX", "0,0", "4,4", "4", "LINE", "10,0", "10,6", "", "3DORBIT",
+            ],
+        );
+        let v = app.view3.expect("3d");
+        let (w, h) = (800.0, 600.0);
+        let cam = v.camera();
+        let solid = solids(&app)[0].0;
+        let line = app
+            .entities()
+            .into_iter()
+            .find(|(_, e)| matches!(e, Entity::Line { .. }))
+            .map(|(h, _)| h)
+            .expect("line");
+        let c = cam.project([2.0, 2.0, 2.0], w, h).expect("visible");
+        assert_eq!(app.pick3(&v, c.x, c.y, w, h), Some(solid));
+        let m = cam.project([10.0, 3.0, 0.0], w, h).expect("visible");
+        assert_eq!(app.pick3(&v, m.x + 3.0, m.y, w, h), Some(line));
+        assert_eq!(app.pick3(&v, 2.0, 2.0, w, h), None);
+        // A selected solid is the noun for the next command.
+        app.set_selected(vec![solid]);
+        make(&mut app, &["MASSPROP"]);
+        assert!(
+            app.log.iter().any(|l| l.contains("Volume: 64.0000")),
+            "{:?}",
+            app.log
+        );
+    }
 }

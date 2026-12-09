@@ -7,7 +7,7 @@
 use super::App;
 use crate::view3::{self, View3, VisualStyle};
 use egui::{Align2, Color32, FontId, Rect, Shape, Stroke, pos2, vec2};
-use mcad_db::{Entity, ObjectKind};
+use mcad_db::{Entity, Handle, ObjectKind};
 use mcad_ui::cad::{self, NavAction};
 use mcad_ui::nav::CubeAction;
 
@@ -18,6 +18,52 @@ type SolidGeometry = (Vec<[[f64; 3]; 3]>, Vec<([f64; 3], [f64; 3])>, u64);
 
 /// How close, in pixels, the cursor must be to snap in the 3D view.
 const SNAP_PX: f64 = 10.0;
+
+/// How close, in pixels, a click must be to a line to pick it in the 3D view.
+const PICK_PX: f64 = 8.0;
+
+fn dist_to_segment(px: f64, py: f64, a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 < 1e-12 {
+        0.0
+    } else {
+        (((px - a[0]) * dx + (py - a[1]) * dy) / l2).clamp(0.0, 1.0)
+    };
+    (px - (a[0] + t * dx)).hypot(py - (a[1] + t * dy))
+}
+
+/// Distance along the ray to the triangle (Moller-Trumbore), if it is hit in front of the origin.
+fn ray_triangle(o: [f64; 3], d: [f64; 3], t: &[[f64; 3]; 3]) -> Option<f64> {
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (e1, e2) = (sub(t[1], t[0]), sub(t[2], t[0]));
+    let p = cross(d, e2);
+    let det = dot(e1, p);
+    if det.abs() < 1e-14 {
+        return None;
+    }
+    let inv = 1.0 / det;
+    let s = sub(o, t[0]);
+    let u = dot(s, p) * inv;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = cross(s, e1);
+    let v = dot(d, q) * inv;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let tt = dot(e2, q) * inv;
+    (tt > 0.0).then_some(tt)
+}
 
 impl App {
     /// Shows the 3D view, turning it to the named preset (see `view3::preset_angles`). The first
@@ -203,6 +249,7 @@ impl App {
         }
         let origin = rect.min;
         let ink = INK;
+        let selected = self.selected_handles();
         if let Some(doc) = self.session.document() {
             for o in doc.db.objects() {
                 let ObjectKind::Entity {
@@ -217,9 +264,18 @@ impl App {
                     continue;
                 }
                 let (color, width, _) = self.entity_style(layer, extra, ink);
-                let stroke = Stroke::new(width, color);
-                // Shaded and hidden-line views draw solids as a picture, above.
-                if v.style != VisualStyle::Wireframe && matches!(geometry, Entity::Solid3(_)) {
+                let is_sel = selected.contains(&o.handle);
+                let stroke = if is_sel {
+                    Stroke::new(width + 1.0, Color32::from_rgb(70, 150, 255))
+                } else {
+                    Stroke::new(width, color)
+                };
+                // Shaded and hidden-line views draw solids as a picture, above (a selected one
+                // also shows its edges).
+                if v.style != VisualStyle::Wireframe
+                    && matches!(geometry, Entity::Solid3(_))
+                    && !is_sel
+                {
                     continue;
                 }
                 for line in view3::wire_polylines(geometry) {
@@ -267,7 +323,30 @@ impl App {
         );
         // A click while a command waits for a point gives the point on the ground plane (Z = 0)
         // under the cursor (Z = ELEV). Without a command the click does nothing (drag orbits).
-        let busy = self.session.active_command().is_some() || self.pending.is_some();
+        let busy = self.session.active_command().is_some()
+            || (self.pending.is_some() && !self.pending_selecting());
+        if !busy && response.clicked() {
+            if let Some(p) = response.interact_pointer_pos() {
+                let (w, h) = (f64::from(rect.width()), f64::from(rect.height()));
+                let (px, py) = (f64::from(p.x - rect.min.x), f64::from(p.y - rect.min.y));
+                let hit = self.pick3(&v, px, py, w, h);
+                let mut set = if shift {
+                    self.selected_handles()
+                } else {
+                    Vec::new()
+                };
+                if let Some(h) = hit {
+                    if let Some(i) = set.iter().position(|x| *x == h) {
+                        if shift {
+                            set.remove(i);
+                        }
+                    } else {
+                        set.push(h);
+                    }
+                }
+                self.set_selected(set);
+            }
+        }
         if busy && response.hovered() {
             let (w, h) = (f64::from(rect.width()), f64::from(rect.height()));
             if let Some(hover) = response.hover_pos() {
@@ -353,6 +432,55 @@ impl App {
                 );
             }
         }
+    }
+
+    /// The object under pixel (`px`, `py`) of the 3D view. A line, curve or point within a few
+    /// pixels wins; then the nearest solid face the cursor ray hits; then a solid's edge within
+    /// a few pixels.
+    pub(crate) fn pick3(&self, v: &View3, px: f64, py: f64, w: f64, h: f64) -> Option<Handle> {
+        let doc = self.session.document()?;
+        let cam = v.camera();
+        let (ro, rd) = cam.ray(px, py, w, h);
+        let mut wire: Option<(f64, Handle)> = None;
+        let mut face: Option<(f64, Handle)> = None;
+        let mut edge: Option<(f64, Handle)> = None;
+        for o in doc.db.objects() {
+            let ObjectKind::Entity {
+                geometry, layer, ..
+            } = &o.kind
+            else {
+                continue;
+            };
+            if !self.layer_visible(layer) {
+                continue;
+            }
+            let solid = matches!(geometry, Entity::Solid3(_));
+            let mut best = f64::MAX;
+            for line in view3::wire_polylines(geometry) {
+                let pts: Vec<_> = line.iter().filter_map(|p| cam.project(*p, w, h)).collect();
+                if pts.len() == 1 {
+                    best = best.min((pts[0].x - px).hypot(pts[0].y - py));
+                }
+                for s in pts.windows(2) {
+                    best = best.min(dist_to_segment(px, py, [s[0].x, s[0].y], [s[1].x, s[1].y]));
+                }
+            }
+            let slot = if solid { &mut edge } else { &mut wire };
+            let limit = if solid { 6.0 } else { PICK_PX };
+            if best <= limit && slot.is_none_or(|(d, _)| best < d) {
+                *slot = Some((best, o.handle));
+            }
+            if let Entity::Solid3(s) = geometry {
+                for t in s.triangles.iter() {
+                    if let Some(tt) = ray_triangle(ro, rd, t) {
+                        if face.is_none_or(|(d, _)| tt < d) {
+                            face = Some((tt, o.handle));
+                        }
+                    }
+                }
+            }
+        }
+        wire.or(face).or(edge).map(|(_, h)| h)
     }
 
     /// The object snap under pixel (`px`, `py`) of the 3D view: an endpoint or midpoint of the
