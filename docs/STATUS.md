@@ -1210,3 +1210,9 @@ DIVIDE and MEASURE put point objects along a line, arc, circle or polyline (equa
 - Kernel: `mcad_brep::solids::blend_edge` over the existing planar-body edge blend (`mcad_brep::blend`): a cutter prism along the edge, subtracted with the mesh boolean. The fillet is a 12-sided polygon round. The size must be smaller than how far each neighbouring face reaches from the edge.
 - Not done: several edges at once, edge chains (tangent propagation), corner blends where three edges meet (the ends stay flat), curved edges and faces (edges of faceted cylinders and spheres are not blendable), setback and variable blends, picking an edge by clicking it.
 - Tests: kernel (chamfer volume exactly 980 on a 10-cube edge, fillet volume near 8.58 removed, refusals) and app (typed and clicked ends, undo, refusals).
+
+## 3D.12: GPU path (not done) and where 3D stands (2026-12-09)
+
+- The GPU mesh pipeline for shaded views is not built. Shaded and hidden-line views use the CPU renderer (`mcad_render::mesh_view`), which is fine for the model sizes tested here (half resolution on big viewports). A wgpu pipeline would need a shader, depth buffer and an egui paint callback, and cannot be checked without a GPU in this build environment, so it is left until it can be tested on a real device rather than shipped blind.
+- Done in 3D: points and 3D lines, the orbit view with NavCube, wireframe, hidden-line and shaded styles, solid primitives, EXTRUDE, REVOLVE, UNION, SUBTRACT, INTERSECT, SLICE, CHAMFEREDGE, FILLETEDGE, MASSPROP, ELEV, UCS, clicking points and endpoint and midpoint snaps in the 3D view.
+- Main gaps: solids are faceted meshes (no exact surfaces); booleans refuse inputs with a through-hole; no SWEEP, LOFT, taper, PRESSPULL, INTERFERE, 3DMOVE, 3DROTATE or 3DALIGN; no selecting objects by clicking in 3D; no SECTIONPLANE or FLATTEN commands; 2D commands do not follow the UCS.
