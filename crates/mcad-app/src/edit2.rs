@@ -64,6 +64,14 @@ pub(crate) enum Stage {
     PeditConvert,
     /// PEDIT: waiting for an option keyword.
     PeditOpt,
+    /// STRETCH: the points of a crossing polygon.
+    PolyPts,
+    /// BREAK: asking for a new first break point.
+    BreakNewFirst,
+    /// ARRAY path: choosing the path object.
+    PathPick,
+    /// ARRAY path: the number of items.
+    PathCount,
 }
 
 /// A running command and what it has collected.
@@ -85,9 +93,96 @@ impl Op {
     pub(crate) fn selecting(&self) -> bool {
         matches!(
             self.stage,
-            Stage::Select | Stage::PickFirst | Stage::PickSecond | Stage::BreakFirst
+            Stage::Select
+                | Stage::PickFirst
+                | Stage::PickSecond
+                | Stage::BreakFirst
+                | Stage::PathPick
         )
     }
+}
+
+/// `n` points spaced evenly along a line, arc, circle or polyline, the first at its start.
+/// `None` for other objects or fewer than two items.
+fn path_points(e: &Entity, n: u32) -> Option<Vec<P>> {
+    use mcad_geom::Curve2;
+    use mcad_geom::curve2::bulge_points;
+    let (flat, closed): (Vec<Point2>, bool) = match e {
+        Entity::Line(l) => (vec![l.a, l.b], false),
+        Entity::Arc { arc, .. } => {
+            let sweep = arc.end - arc.start;
+            let k = ((sweep.abs() / 0.05).ceil() as usize).max(2);
+            (
+                (0..=k)
+                    .map(|i| arc.eval(arc.start + sweep * i as f64 / k as f64))
+                    .collect(),
+                false,
+            )
+        }
+        Entity::Circle(c) => (
+            (0..=180)
+                .map(|i| {
+                    let t = std::f64::consts::TAU * f64::from(i) / 180.0;
+                    Point2::new(
+                        c.center.x + c.radius * t.cos(),
+                        c.center.y + c.radius * t.sin(),
+                    )
+                })
+                .collect(),
+            true,
+        ),
+        Entity::Polyline(pl) => {
+            let v = &pl.vertices;
+            let count = if pl.closed {
+                v.len()
+            } else {
+                v.len().saturating_sub(1)
+            };
+            let mut pts: Vec<Point2> = Vec::new();
+            for i in 0..count {
+                let (a, b) = (v.get(i)?, v.get((i + 1) % v.len())?);
+                let seg = bulge_points(a.point, b.point, a.bulge);
+                pts.extend(seg.into_iter().skip(usize::from(i > 0)));
+            }
+            (pts, pl.closed)
+        }
+        _ => return None,
+    };
+    if n < 2 || flat.len() < 2 {
+        return None;
+    }
+    let mut cum = vec![0.0];
+    for w in flat.windows(2) {
+        let last = *cum.last()?;
+        cum.push(last + (w[1].x - w[0].x).hypot(w[1].y - w[0].y));
+    }
+    let total = *cum.last()?;
+    if total <= 0.0 {
+        return None;
+    }
+    let step = if closed {
+        total / f64::from(n)
+    } else {
+        total / f64::from(n - 1)
+    };
+    let mut out = Vec::new();
+    for k in 0..n {
+        let s = (step * f64::from(k)).min(total);
+        let i = cum
+            .iter()
+            .rposition(|c| *c <= s)
+            .unwrap_or(0)
+            .min(flat.len() - 2);
+        let seg = cum.get(i + 1)? - cum.get(i)?;
+        let t = if seg > 0.0 {
+            (s - cum.get(i)?) / seg
+        } else {
+            0.0
+        };
+        let (a, b) = (flat.get(i)?, flat.get(i + 1)?);
+        out.push([a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t]);
+    }
+    Some(out)
 }
 
 fn pt(p: Point2) -> P {
@@ -116,7 +211,9 @@ fn prompt_for(op: &Op) -> String {
             Kind::Pedit => super::pedit::prompt(op),
             _ => "Select objects:".to_string(),
         },
-        Stage::Corner1 => "Specify first corner of the crossing window:".to_string(),
+        Stage::Corner1 => "Specify first corner or [CPolygon]:".to_string(),
+        Stage::PolyPts => "Specify next polygon point, or Enter to finish:".to_string(),
+        Stage::BreakNewFirst => "Specify first break point:".to_string(),
         Stage::Corner2 => "Specify opposite corner:".to_string(),
         Stage::Base => "Specify base point:".to_string(),
         Stage::Second => "Specify second point of displacement:".to_string(),
@@ -125,8 +222,11 @@ fn prompt_for(op: &Op) -> String {
         Stage::PickFirst => "Select first line or [Distance]:".to_string(),
         Stage::PickSecond => "Select second line:".to_string(),
         Stage::BreakFirst => "Select object to break:".to_string(),
-        Stage::BreakSecond => "Specify second break point:".to_string(),
-        Stage::ArrayType => "Enter array type [Rectangular/POlar] <Rectangular>:".to_string(),
+        Stage::BreakSecond if op.nums.first() == Some(&1.0) => "Specify break point:".to_string(),
+        Stage::BreakSecond => "Specify second break point or [First point]:".to_string(),
+        Stage::ArrayType => "Enter array type [Rectangular/PAth/POlar] <Rectangular>:".to_string(),
+        Stage::PathPick => "Select path curve (line, arc, circle or polyline):".to_string(),
+        Stage::PathCount => "Enter number of items along the path:".to_string(),
         Stage::Rows => "Enter the number of rows:".to_string(),
         Stage::Cols => "Enter the number of columns:".to_string(),
         Stage::RowSpacing => "Specify the distance between rows:".to_string(),
@@ -138,9 +238,53 @@ fn prompt_for(op: &Op) -> String {
     }
 }
 
+/// The crossing window of STRETCH: a rectangle, or a polygon (the CP option).
+#[derive(Debug, Clone, PartialEq)]
+enum Win {
+    Rect(P, P),
+    Poly(Vec<P>),
+}
+
+impl Win {
+    fn contains(&self, p: Point2) -> bool {
+        match self {
+            Self::Rect(lo, hi) => p.x >= lo[0] && p.x <= hi[0] && p.y >= lo[1] && p.y <= hi[1],
+            Self::Poly(v) => {
+                // Even-odd rule.
+                let mut inside = false;
+                let mut j = v.len().wrapping_sub(1);
+                for (i, a) in v.iter().enumerate() {
+                    let Some(b) = v.get(j) else { break };
+                    if (a[1] > p.y) != (b[1] > p.y)
+                        && p.x < (b[0] - a[0]) * (p.y - a[1]) / (b[1] - a[1]) + a[0]
+                    {
+                        inside = !inside;
+                    }
+                    j = i;
+                }
+                inside
+            }
+        }
+    }
+}
+
+/// The window, the base point and the target of a STRETCH from what the op has collected.
+fn stretch_parts(op: &Op) -> Option<(Win, P, Option<P>)> {
+    if let Some(n) = op.nums.first().map(|n| *n as usize) {
+        let poly = op.pts.get(..n)?.to_vec();
+        return Some((Win::Poly(poly), *op.pts.get(n)?, op.pts.get(n + 1).copied()));
+    }
+    let (a, b) = (op.pts.first()?, op.pts.get(1)?);
+    let win = Win::Rect(
+        [a[0].min(b[0]), a[1].min(b[1])],
+        [a[0].max(b[0]), a[1].max(b[1])],
+    );
+    Some((win, *op.pts.get(2)?, op.pts.get(3).copied()))
+}
+
 /// Moves the points of `e` that lie inside the window by `d`.
-fn stretch_entity(e: &Entity, lo: P, hi: P, d: P) -> Entity {
-    let inside = |p: Point2| p.x >= lo[0] && p.x <= hi[0] && p.y >= lo[1] && p.y <= hi[1];
+fn stretch_entity(e: &Entity, win: &Win, d: P) -> Entity {
+    let inside = |p: Point2| win.contains(p);
     let sh = |p: Point2| {
         if inside(p) {
             Point2::new(p.x + d[0], p.y + d[1])
@@ -251,6 +395,31 @@ fn join_lines(lines: &[LineSeg]) -> Option<Entity> {
 
 impl App {
     /// Starts one of the commands.
+    /// ARRAYRECT, ARRAYPOLAR and ARRAYPATH: with objects already selected the type is preset.
+    pub(crate) fn start_array_variant(&mut self, kind: &str) {
+        self.start_edit2(Kind::Array);
+        if let Some(Pending::Edit2(op)) = self.pending.take() {
+            if op.stage == Stage::ArrayType {
+                let key = match kind {
+                    "ARRAYPOLAR" => "PO",
+                    "ARRAYPATH" => "PA",
+                    _ => "R",
+                };
+                self.edit2_input(op, key);
+            } else {
+                self.pending = Some(Pending::Edit2(op));
+            }
+        }
+    }
+
+    /// BREAKATPOINT: pick a line, then the one point to split it at.
+    pub(crate) fn start_break_at_point(&mut self) {
+        self.start_edit2(Kind::Break);
+        if let Some(Pending::Edit2(op)) = &mut self.pending {
+            op.nums = vec![1.0];
+        }
+    }
+
     pub(crate) fn start_edit2(&mut self, kind: Kind) {
         if kind == Kind::Pedit {
             self.pedit_start();
@@ -327,6 +496,29 @@ impl App {
                     op.stage = Stage::ArrayType;
                 }
             }
+            Stage::Corner1 if text.eq_ignore_ascii_case("CP") => {
+                op.pts.clear();
+                op.stage = Stage::PolyPts;
+            }
+            Stage::PolyPts => match parse_point(text, op.pts.last().copied()) {
+                Some(p) => op.pts.push(p),
+                None if text.is_empty() && op.pts.len() >= 3 => {
+                    op.nums = vec![op.pts.len() as f64];
+                    op.stage = Stage::Base;
+                }
+                None if text.is_empty() => {
+                    self.prompt.clear();
+                    return;
+                }
+                None => self.log.push("Point required.".to_string()),
+            },
+            Stage::BreakNewFirst => match parse_point(text, None) {
+                Some(p) => {
+                    op.pts = vec![p];
+                    op.stage = Stage::BreakSecond;
+                }
+                None => self.log.push("Point required.".to_string()),
+            },
             Stage::Corner1 | Stage::Corner2 | Stage::Base | Stage::Second | Stage::PolarCenter => {
                 match parse_point(text, op.pts.last().copied()) {
                     Some(p) => {
@@ -390,11 +582,34 @@ impl App {
                     op.stage = Stage::Rows;
                 } else if up.starts_with("PO") {
                     op.stage = Stage::PolarCenter;
+                } else if up.starts_with("PA") {
+                    op.stage = Stage::PathPick;
                 } else {
-                    self.log
-                        .push("Path arrays are not available in this edition yet.".to_string());
+                    self.log.push("Enter R, PA or PO.".to_string());
                 }
             }
+            Stage::PathPick => {
+                if text.is_empty() {
+                    self.prompt.clear();
+                    return;
+                }
+                self.log
+                    .push("Click the path curve, or press Enter to cancel.".to_string());
+            }
+            Stage::PathCount => match text.parse::<u32>().ok().filter(|n| *n >= 2) {
+                Some(n) => {
+                    self.finish_array_path(&op, n);
+                    self.prompt.clear();
+                    return;
+                }
+                None if text.is_empty() => {
+                    self.prompt.clear();
+                    return;
+                }
+                None => self
+                    .log
+                    .push("Enter a whole number of at least 2.".to_string()),
+            },
             Stage::Rows | Stage::Cols => match text.parse::<u32>().ok().filter(|n| *n >= 1) {
                 Some(n) => {
                     op.nums.push(f64::from(n));
@@ -442,8 +657,18 @@ impl App {
                     _ => self.log.push("Requires a non-zero angle.".to_string()),
                 }
             }
-            Stage::BreakSecond => match parse_point(text, None) {
+            Stage::BreakSecond if text.eq_ignore_ascii_case("F") && op.nums.is_empty() => {
+                op.stage = Stage::BreakNewFirst;
+            }
+            Stage::BreakSecond => match (text == "@")
+                .then(|| op.pts.first().copied())
+                .flatten()
+                .or_else(|| parse_point(text, None))
+            {
                 Some(p) => {
+                    if op.nums.first() == Some(&1.0) {
+                        op.pts = vec![p];
+                    }
                     self.finish_break(&op, p);
                     self.prompt.clear();
                     return;
@@ -486,6 +711,16 @@ impl App {
                 }
                 op.stage = Stage::PickFirst;
             }
+            (Stage::PathPick, Some((h, e))) => {
+                if path_points(&e, 2).is_some() && !self.selected_handles().contains(&h) {
+                    op.first = Some(h);
+                    op.stage = Stage::PathCount;
+                } else {
+                    self.log.push(
+                        "Pick a line, arc, circle or polyline that is not selected.".to_string(),
+                    );
+                }
+            }
             (Stage::BreakFirst, Some((h, Entity::Line(_)))) => {
                 op.first = Some(h);
                 op.pts = vec![point];
@@ -520,25 +755,27 @@ impl App {
                 let c = [[a[0], a[1]], [cursor[0], a[1]], cursor, [a[0], cursor[1]]];
                 (0..4).map(|i| line(c[i], c[(i + 1) % 4])).collect()
             }),
+            (Kind::Stretch, Stage::PolyPts) => {
+                let mut v = op.pts.clone();
+                v.push(cursor);
+                (0..v.len())
+                    .filter_map(|i| Some(line(*v.get(i)?, *v.get((i + 1) % v.len())?)))
+                    .collect()
+            }
             (Kind::Stretch, Stage::Second) => {
-                let (Some(a), Some(b), Some(base)) = (op.pts.first(), op.pts.get(1), op.pts.get(2))
-                else {
+                let Some((win, base, _)) = stretch_parts(op) else {
                     return Vec::new();
                 };
-                let (lo, hi) = (
-                    [a[0].min(b[0]), a[1].min(b[1])],
-                    [a[0].max(b[0]), a[1].max(b[1])],
-                );
                 let d = [cursor[0] - base[0], cursor[1] - base[1]];
                 let mut out: Vec<Entity> = self
                     .entities()
                     .into_iter()
                     .filter_map(|(_, e)| {
-                        let n = stretch_entity(&e, lo, hi, d);
+                        let n = stretch_entity(&e, &win, d);
                         (n != e).then_some(n)
                     })
                     .collect();
-                out.push(line(*base, cursor));
+                out.push(line(base, cursor));
                 out
             }
             (Kind::Break, Stage::BreakSecond) => self
@@ -677,19 +914,13 @@ impl App {
     }
 
     fn finish_stretch(&mut self, op: &Op) {
-        if op.pts.len() < 4 {
+        let Some((win, base, Some(to))) = stretch_parts(op) else {
             return;
-        }
-        let (a, b) = (op.pts[0], op.pts[1]);
-        let (lo, hi) = (
-            [a[0].min(b[0]), a[1].min(b[1])],
-            [a[0].max(b[0]), a[1].max(b[1])],
-        );
-        let (base, to) = (op.pts[2], op.pts[3]);
+        };
         let d = [to[0] - base[0], to[1] - base[1]];
         let mut moved = 0;
         for (h, e) in self.entities() {
-            let n = stretch_entity(&e, lo, hi, d);
+            let n = stretch_entity(&e, &win, d);
             if n != e {
                 if let Some(doc) = self.session.document_mut() {
                     replace_geometry(doc, h, n);
@@ -761,6 +992,34 @@ impl App {
             self.add_entity(e);
         }
         self.log.push(format!("{n} object(s) added."));
+    }
+
+    /// PATH array: `n` items along the path, the first at the path's start. The selection stays
+    /// where it is and the copies are moved by each point's offset from the start.
+    fn finish_array_path(&mut self, op: &Op, n: u32) {
+        let Some(path) = op.first.and_then(|h| self.entity_of(h)) else {
+            return;
+        };
+        let Some(points) = path_points(&path, n) else {
+            return;
+        };
+        let items: Vec<Entity> = self
+            .selected_handles()
+            .into_iter()
+            .filter_map(|h| self.entity_of(h))
+            .collect();
+        let start = points[0];
+        let mut added = 0;
+        for p in points.iter().skip(1) {
+            let d = [p[0] - start[0], p[1] - start[1]];
+            for e in &items {
+                if let Some(x) = modify::transform(e, modify::Xf::Translate(d)) {
+                    self.add_entity(x);
+                    added += 1;
+                }
+            }
+        }
+        self.log.push(format!("{added} object(s) added."));
     }
 
     fn finish_array_polar(&mut self, op: &Op) {
@@ -931,6 +1190,103 @@ mod tests {
         a.click_world([3.0, 0.0]);
         a.click_world([6.0, 0.0]);
         assert_eq!(count(&a), 2);
+    }
+
+    fn ends(a: &App) -> Vec<(f64, f64)> {
+        let mut v: Vec<(f64, f64)> = a
+            .entities()
+            .into_iter()
+            .filter_map(|(_, e)| match e {
+                Entity::Line(l) => Some((l.a.x, l.b.x)),
+                _ => None,
+            })
+            .collect();
+        v.sort_by(|x, y| x.0.total_cmp(&y.0));
+        v
+    }
+
+    #[test]
+    fn break_at_point_splits_without_a_gap_and_at_sign_means_the_first_point() {
+        let mut a = app();
+        a.add_entity(line([0.0, 0.0], [10.0, 0.0]));
+        a.submit("BREAKATPOINT");
+        a.click_world([4.0, 0.0]);
+        a.click_world([4.0, 0.0]);
+        assert_eq!(ends(&a), vec![(0.0, 4.0), (4.0, 10.0)]);
+        let mut b = app();
+        b.add_entity(line([0.0, 0.0], [10.0, 0.0]));
+        b.submit("BR");
+        b.click_world([3.0, 0.0]);
+        b.submit("@");
+        assert_eq!(ends(&b), vec![(0.0, 3.0), (3.0, 10.0)]);
+        let mut c = app();
+        c.add_entity(line([0.0, 0.0], [10.0, 0.0]));
+        c.submit("BR");
+        c.click_world([3.0, 0.0]);
+        c.submit("F");
+        c.submit("2,0");
+        c.submit("5,0");
+        assert_eq!(ends(&c), vec![(0.0, 2.0), (5.0, 10.0)]);
+    }
+
+    #[test]
+    fn stretch_with_a_crossing_polygon_moves_only_what_is_inside() {
+        let mut a = app();
+        a.add_entity(line([0.0, 0.0], [4.0, 0.0]));
+        a.add_entity(line([0.0, 5.0], [4.0, 5.0]));
+        a.submit("S");
+        a.submit("CP");
+        for p in ["3,-1", "5,-1", "5,1", "3,1"] {
+            a.submit(p);
+        }
+        a.submit("");
+        a.submit("4,0");
+        a.submit("6,0");
+        assert_eq!(ends(&a), vec![(0.0, 6.0), (0.0, 4.0)]);
+    }
+
+    #[test]
+    fn path_array_places_copies_evenly_along_a_line_and_a_circle() {
+        let mut a = app();
+        a.add_entity(Entity::Point(Point2::new(0.0, 1.0)));
+        a.add_entity(line([0.0, 0.0], [10.0, 0.0]));
+        let hs: Vec<Handle> = a.entities().into_iter().map(|(h, _)| h).collect();
+        a.set_selected(vec![hs[0]]);
+        a.submit("ARRAY");
+        a.submit("PA");
+        a.click_world([5.0, 0.0]);
+        a.submit("3");
+        let xs: Vec<f64> = a
+            .entities()
+            .into_iter()
+            .filter_map(|(_, e)| match e {
+                Entity::Point(p) => Some(p.x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(xs.len(), 3, "{:?}", a.log);
+        assert!(
+            xs.iter().any(|x| (x - 5.0).abs() < 1e-9) && xs.iter().any(|x| (x - 10.0).abs() < 1e-9)
+        );
+        let pts = path_points(
+            &Entity::Circle(mcad_geom::Circle2 {
+                center: Point2::new(0.0, 0.0),
+                radius: 1.0,
+            }),
+            4,
+        );
+        let pts = pts.unwrap_or_default();
+        assert_eq!(pts.len(), 4);
+        assert!((pts[1][0]).abs() < 1e-2 && (pts[1][1] - 1.0).abs() < 1e-2);
+    }
+
+    #[test]
+    fn the_array_drop_down_presets_the_type() {
+        let mut a = app();
+        a.add_entity(line([0.0, 0.0], [1.0, 0.0]));
+        a.select_all();
+        a.submit("ARRAYPATH");
+        assert!(a.prompt.contains("path curve"), "{}", a.prompt);
     }
 
     #[test]

@@ -482,6 +482,8 @@ impl App {
                 }
             }
             "BEDIT" | "BSAVE" | "BCLOSE" | "ATTDEF" | "EATTEDIT" => self.start_block_cmd(&resolved),
+            "ARRAYRECT" | "ARRAYPOLAR" | "ARRAYPATH" => self.start_array_variant(&resolved),
+            "BREAKATPOINT" => self.start_break_at_point(),
             "LIST" => self.list_selection(),
             "GROUP" => self.group_selection(),
             "UNGROUP" => self.ungroup_selection(),
