@@ -1343,3 +1343,9 @@ takes anything that touches it. Shift adds to the selection. It works on the pro
 edges, so a solid is taken by its edges and not by its faces, and points hidden behind other
 solids count as visible.
 
+
+## OVERKILL (2026-12-09)
+
+- OVERKILL deletes duplicate lines (either direction), circles and arcs, removes zero-length lines, and joins lines that overlap or touch end to end on the same straight line. It uses the selection, or every shown unlocked object when nothing is selected, and reports the counts.
+- Not done: the dialog (tolerance, ignore-property switches, polyline and arc-segment options), and duplicate or overlapping polylines, arcs and other types.
+- Test: duplicates, reversed duplicates, overlapping and touching collinear lines and a duplicate circle.

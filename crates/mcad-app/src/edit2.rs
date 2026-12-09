@@ -1094,7 +1094,7 @@ impl App {
         self.after_change();
     }
 
-    fn erase_one(&mut self, h: Handle) {
+    pub(super) fn erase_one(&mut self, h: Handle) {
         if let Some(doc) = self.session.document_mut() {
             let mut txn = mcad_db::txn::Transaction::new();
             if txn.erase(&mut doc.db, h).is_ok() {
