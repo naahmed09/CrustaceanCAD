@@ -1178,3 +1178,8 @@ At any "Select objects" prompt (ERASE, MOVE, COPY, ROTATE, SCALE, MIRROR, JOIN, 
 
 ## DIVIDE, MEASURE, LENGTHEN, ALIGN (2026-12-09)
 DIVIDE and MEASURE put point objects along a line, arc, circle or polyline (equal parts, or at a set distance from the start). LENGTHEN changes a line or arc by DElta, Percent or Total, at the end nearer your click; clicking an object with no option shows its length. ALIGN takes one or two pairs of source and destination points (move, rotate, and optionally scale). Not done: the Block option of DIVIDE and MEASURE, LENGTHEN DYnamic and polylines, ALIGN's 3D three-point form.
+## 3D.5 (part): ELEV drawing height (2026-12-09)
+
+- `ELEV z` (alias `ELEVATION`) sets the height of the drawing plane; `ELEV` alone reports it. Clicks in the 3D view land on `Z = elevation`, and clicked points for BOX, WEDGE, CYLINDER, CONE, SPHERE, TORUS and PYRAMID carry that Z. Typed points keep their own Z.
+- This is a height only. A rotated or moved UCS (UCS command, UCSICON, drawing on any plane, ortho and polar tracking on it) is not done.
+- Tests: a box clicked at `ELEV 3` sits from Z = 3 to 4; a bad value changes nothing.
