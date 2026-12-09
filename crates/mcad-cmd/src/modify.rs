@@ -238,6 +238,10 @@ pub fn stretch(entities: &[Entity], window: &Bounds2, dx: f64, dy: f64) -> Vec<E
                 let q = shift(Point2::new(p.x, p.y));
                 Entity::Point3(mcad_geom::Point3::new(q.x, q.y, p.z))
             }
+            Entity::Solid3(s) => Entity::Solid3(s.map_points(false, |p| {
+                let q = shift(Point2::new(p[0], p[1]));
+                [q.x, q.y, p[2]]
+            })),
             Entity::Ray { origin, direction } => Entity::Ray {
                 origin: shift(*origin),
                 direction: *direction,

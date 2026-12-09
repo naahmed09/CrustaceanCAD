@@ -118,6 +118,25 @@ fn describe(e: &Entity, layer: &str) -> Vec<String> {
                 ));
             }
         }
+        Entity::Solid3(s) => {
+            v.push(format!("3DSOLID    Layer: {layer}"));
+            v.push(format!(
+                "  made by {}, {} triangles",
+                s.name,
+                s.triangles.len()
+            ));
+            if let Some((lo, hi)) = s.bounds() {
+                v.push(format!(
+                    "  bounding box, min X={:.4}  Y={:.4}  Z={:.4}",
+                    lo[0], lo[1], lo[2]
+                ));
+                v.push(format!(
+                    "                max X={:.4}  Y={:.4}  Z={:.4}",
+                    hi[0], hi[1], hi[2]
+                ));
+            }
+            v.push(format!("  volume {:.4}", s.volume()));
+        }
         Entity::Line3 { a, b } => {
             v.push(format!("LINE    Layer: {layer}"));
             v.push(format!(

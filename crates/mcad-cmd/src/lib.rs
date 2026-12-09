@@ -37,6 +37,7 @@ pub mod prompt;
 pub mod reactors;
 pub mod selection;
 pub mod snap;
+pub mod solidcmd;
 pub mod sysvar;
 pub mod textcmd;
 pub mod undo;

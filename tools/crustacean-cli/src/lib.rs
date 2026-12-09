@@ -296,6 +296,7 @@ pub fn kind_name(e: &Entity) -> &'static str {
         Entity::Ellipse(_) => "ELLIPSE",
         Entity::Spline(_) => "SPLINE",
         Entity::Point(_) | Entity::Point3(_) => "POINT",
+        Entity::Solid3(_) => "3DSOLID",
         Entity::Ray { .. } => "RAY",
         Entity::Xline { .. } => "XLINE",
     }

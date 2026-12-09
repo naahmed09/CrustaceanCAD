@@ -63,6 +63,16 @@ pub fn outline(e: &Entity) -> Vec<World> {
         // 3D entities show and pick in plan view (their X and Y).
         Entity::Point3(p) => vec![[p.x, p.y]],
         Entity::Line3 { a, b } => vec![[a.x, a.y], [b.x, b.y]],
+        // Picking a solid in plan: its footprint box (drawing uses the real edges).
+        Entity::Solid3(s) => s.bounds().map_or_else(Vec::new, |(lo, hi)| {
+            vec![
+                [lo[0], lo[1]],
+                [hi[0], lo[1]],
+                [hi[0], hi[1]],
+                [lo[0], hi[1]],
+                [lo[0], lo[1]],
+            ]
+        }),
         Entity::Text { at, .. } => vec![[at.x, at.y]],
         _ => Vec::new(),
     }
@@ -217,6 +227,9 @@ pub fn grips(e: &Entity) -> Vec<World> {
         Entity::Point(p) => vec![[p.x, p.y]],
         Entity::Point3(p) => vec![[p.x, p.y]],
         Entity::Line3 { a, b } => vec![[a.x, a.y], [b.x, b.y]],
+        Entity::Solid3(s) => s.bounds().map_or_else(Vec::new, |(lo, hi)| {
+            vec![[(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0]]
+        }),
         Entity::Polyline(pl) => pl.vertices.iter().map(|v| [v.point.x, v.point.y]).collect(),
         Entity::Circle(c) => vec![[c.center.x, c.center.y]],
         Entity::Arc { arc, .. } => vec![[arc.center.x, arc.center.y]],
@@ -240,6 +253,12 @@ pub fn move_grip(e: &Entity, index: usize, to: World) -> Option<Entity> {
         Entity::Point(q) if index == 0 => *q = p,
         // Moving a plan-view grip of a 3D entity keeps its Z.
         Entity::Point3(q) if index == 0 => *q = mcad_geom::Point3::new(p.x, p.y, q.z),
+        // Dragging the centre grip of a solid moves it in plan; Z stays.
+        Entity::Solid3(s) if index == 0 => {
+            let (lo, hi) = s.bounds()?;
+            let (dx, dy) = (to[0] - (lo[0] + hi[0]) / 2.0, to[1] - (lo[1] + hi[1]) / 2.0);
+            *s = s.map_points(false, |p| [p[0] + dx, p[1] + dy, p[2]]);
+        }
         Entity::Line3 { a, b } => match index {
             0 => *a = mcad_geom::Point3::new(p.x, p.y, a.z),
             1 => *b = mcad_geom::Point3::new(p.x, p.y, b.z),

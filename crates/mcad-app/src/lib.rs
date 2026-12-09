@@ -983,6 +983,18 @@ fn draw_entity(
             shape.angle = -((*rotation_deg + view.twist) as f32).to_radians();
             painter.add(egui::Shape::Text(shape));
         }
+        Entity::Solid3(s) => {
+            // In plan, a solid shows its edges seen from above.
+            for (a, b) in view3::solid_edges(s) {
+                painter.line_segment(
+                    [
+                        to_screen(view, center, [a[0], a[1]]),
+                        to_screen(view, center, [b[0], b[1]]),
+                    ],
+                    stroke,
+                );
+            }
+        }
         Entity::Ray { .. } | Entity::Xline { .. } => {
             // Rays and construction lines run to the edge of the view.
             let clip = painter.clip_rect();

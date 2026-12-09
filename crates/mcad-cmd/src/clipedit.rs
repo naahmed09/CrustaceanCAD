@@ -214,6 +214,13 @@ impl XClip {
                         out.push(e.clone());
                     }
                 }
+                Entity::Solid3(s) => {
+                    if s.bounds().is_some_and(|(lo, hi)| {
+                        self.contains(Point2::new((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0))
+                    }) {
+                        out.push(e.clone());
+                    }
+                }
                 Entity::Ray { origin, .. } | Entity::Xline { origin, .. } => {
                     if self.contains(*origin) {
                         out.push(e.clone());

@@ -1275,6 +1275,7 @@ fn kind_name(e: &Entity) -> &'static str {
         Entity::Ellipse(_) => "Ellipse",
         Entity::Spline(_) => "Spline",
         Entity::Point(_) | Entity::Point3(_) => "Point",
+        Entity::Solid3(_) => "3D solid",
         Entity::Ray { .. } => "Ray",
         Entity::Xline { .. } => "Construction line",
     }

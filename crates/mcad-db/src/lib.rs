@@ -45,6 +45,90 @@ pub enum TableKind {
 /// Height used for text that does not give one.
 pub const DEFAULT_TEXT_HEIGHT: f64 = 2.5;
 
+/// A solid held as a closed triangle mesh (3D.6): `name` says how it was made (BOX, CYLINDER,
+/// and so on), `triangles` are counter-clockwise seen from outside. The mesh is shared, so
+/// cloning an entity does not copy it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SolidMesh {
+    /// What made the solid.
+    pub name: String,
+    /// The triangles.
+    pub triangles: std::sync::Arc<Vec<[[f64; 3]; 3]>>,
+    /// Extra lines a wireframe shows on a smooth surface (a cylinder's sides, a sphere's
+    /// meridians). Creases and rims come from the triangles and are not listed here.
+    pub lines: std::sync::Arc<Vec<[[f64; 3]; 2]>>,
+}
+
+impl SolidMesh {
+    /// A solid from its triangles.
+    #[must_use]
+    pub fn new(name: &str, triangles: Vec<[[f64; 3]; 3]>) -> Self {
+        Self {
+            name: name.to_string(),
+            triangles: std::sync::Arc::new(triangles),
+            lines: std::sync::Arc::new(Vec::new()),
+        }
+    }
+
+    /// The same solid with surface lines for the wireframe.
+    #[must_use]
+    pub fn with_lines(mut self, lines: Vec<[[f64; 3]; 2]>) -> Self {
+        self.lines = std::sync::Arc::new(lines);
+        self
+    }
+
+    /// The box around the mesh as (min, max), or `None` when it has no triangles.
+    #[must_use]
+    pub fn bounds(&self) -> Option<([f64; 3], [f64; 3])> {
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+        for p in self.triangles.iter().flatten() {
+            for i in 0..3 {
+                min[i] = min[i].min(p[i]);
+                max[i] = max[i].max(p[i]);
+            }
+        }
+        (min[0] <= max[0]).then_some((min, max))
+    }
+
+    /// The enclosed volume (positive for a mesh wound outwards).
+    #[must_use]
+    pub fn volume(&self) -> f64 {
+        self.triangles
+            .iter()
+            .map(|t| {
+                let (a, b, c) = (t[0], t[1], t[2]);
+                (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                    + a[2] * (b[0] * c[1] - b[1] * c[0]))
+                    / 6.0
+            })
+            .sum()
+    }
+
+    /// The mesh with every point passed through `f`. A map that turns the solid inside out
+    /// (a mirror) is the caller's to flag with `flip`, which reverses each triangle.
+    #[must_use]
+    pub fn map_points(&self, flip: bool, f: impl Fn([f64; 3]) -> [f64; 3]) -> Self {
+        let triangles = self
+            .triangles
+            .iter()
+            .map(|t| {
+                if flip {
+                    [f(t[0]), f(t[2]), f(t[1])]
+                } else {
+                    [f(t[0]), f(t[1]), f(t[2])]
+                }
+            })
+            .collect();
+        let lines = self.lines.iter().map(|l| [f(l[0]), f(l[1])]).collect();
+        Self {
+            name: self.name.clone(),
+            triangles: std::sync::Arc::new(triangles),
+            lines: std::sync::Arc::new(lines),
+        }
+    }
+}
+
 /// Typed entity data. Only the geometry the early phases need; other entity types arrive with
 /// their readers, and unknown ones are kept as [`ObjectKind::Unknown`].
 #[derive(Debug, Clone, PartialEq)]
@@ -97,6 +181,8 @@ pub enum Entity {
         /// End point.
         b: mcad_geom::Point3,
     },
+    /// A 3D solid held as a triangle mesh. Written to DXF as 3DFACE entities.
+    Solid3(SolidMesh),
     /// POINT with a Z coordinate (group codes 10/20/30). A POINT at Z = 0 stays [`Entity::Point`].
     Point3(mcad_geom::Point3),
     /// XLINE: a construction line through `origin` in both directions.
@@ -213,6 +299,10 @@ pub fn grip_points(e: &Entity) -> Vec<Point2> {
         // 3D entities grip at their plan-view (X, Y) position.
         Entity::Line3 { a, b } => vec![Point2::new(a.x, a.y), Point2::new(b.x, b.y)],
         Entity::Point3(p) => vec![Point2::new(p.x, p.y)],
+        // A solid grips at the plan-view centre of its box.
+        Entity::Solid3(s) => s.bounds().map_or_else(Vec::new, |(lo, hi)| {
+            vec![Point2::new((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0)]
+        }),
         Entity::Ray { origin, .. } | Entity::Xline { origin, .. } => vec![*origin],
     }
 }

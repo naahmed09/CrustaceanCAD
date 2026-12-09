@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+mcad-brep = { path = "../mcad-brep" }
 mcad-geom = { path = "../mcad-geom" }
 mcad-dim = { path = "../mcad-dim" }
 mcad-index = { path = "../mcad-index" }

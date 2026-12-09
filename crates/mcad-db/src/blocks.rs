@@ -306,6 +306,18 @@ pub fn transform_entity(e: &Entity, t: &Transform2) -> Result<Entity, BlockError
             let q = t.apply(Point2::new(p.x, p.y));
             Entity::Point3(mcad_geom::Point3::new(q.x, q.y, p.z))
         }
+        // The plan transform moves every vertex in X and Y. A reflection turns the solid inside
+        // out, so its triangles are reversed. Z is scaled with the plan, so a uniform scale
+        // keeps the shape.
+        Entity::Solid3(s) => {
+            let [a, b, c, d, _, _] = t.m;
+            let flip = a * d - b * c < 0.0;
+            let k = t.scale_factor();
+            Entity::Solid3(s.map_points(flip, |p| {
+                let q = t.apply(Point2::new(p[0], p[1]));
+                [q.x, q.y, p[2] * k]
+            }))
+        }
         Entity::Ray { origin, direction } => Entity::Ray {
             origin: t.apply(*origin),
             direction: apply_vector(t, *direction),
