@@ -29,6 +29,7 @@ use mcad_ui::shell::{self, ConflictAction, ShellState};
 mod bedit;
 mod clip;
 mod cons_ui;
+mod drawx;
 mod edit;
 mod edit2;
 pub mod file;
@@ -124,6 +125,10 @@ pub struct App {
     shift_held: bool,
     /// The right button was clicked in the viewport while a command ran: it means Enter.
     right_click_enter: bool,
+    /// DONUT's inside and outside diameters.
+    donut: (f64, f64),
+    /// REVCLOUD's arc length.
+    cloud_len: f64,
     /// The last selection that was cleared, for the Previous option.
     prev_selection: Vec<Handle>,
     /// A one-shot object snap typed at a point prompt (PER, TAN, NEA, ...).
@@ -168,6 +173,7 @@ enum Pending {
     Block(bedit::Op),
     Qsel(selopts::Op),
     Tool(tools::Op),
+    Drawx(drawx::Op),
     Mode(&'static str),
     SaveAs,
     PlotName(plot::Format),
@@ -248,6 +254,8 @@ impl App {
             pending: None,
             shift_held: false,
             right_click_enter: false,
+            donut: (0.5, 1.0),
+            cloud_len: 0.5,
             prev_selection: Vec::new(),
             snap_override: std::cell::Cell::new(None),
             quit: false,
@@ -477,6 +485,7 @@ impl App {
                 Pending::Block(op) => self.block_input(op, text),
                 Pending::Qsel(op) => self.qselect_input(op, text),
                 Pending::Tool(op) => self.tool_input(op, text),
+                Pending::Drawx(op) => self.drawx_input(op, text),
                 Pending::Layer(op) => self.layer_input(op, text),
                 Pending::Match(stage) => self.match_input(&stage, text),
                 Pending::Mode(name) => {
@@ -561,6 +570,8 @@ impl App {
                     self.start_tool(kind);
                 }
             }
+            "DONUT" => self.start_drawx(drawx::Kind::Donut),
+            "REVCLOUD" => self.start_drawx(drawx::Kind::Revcloud),
             "SELECTSIMILAR" => self.select_similar(),
             "QSELECT" => self.start_qselect(),
             "LIST" => self.list_selection(),
@@ -745,7 +756,10 @@ impl App {
             if let Some(Pending::Block(op)) = self.pending.take() {
                 self.block_pick(op, hit);
             }
-        } else if matches!(self.pending, Some(Pending::Block(_) | Pending::Inquiry(_))) {
+        } else if matches!(
+            self.pending,
+            Some(Pending::Block(_) | Pending::Inquiry(_) | Pending::Drawx(_))
+        ) {
             self.submit(&format!("{x:.4},{y:.4}"));
         } else if matches!(self.pending, Some(Pending::Edit(_))) {
             if let Some(Pending::Edit(op)) = self.pending.take() {

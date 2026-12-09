@@ -1190,6 +1190,12 @@ DIVIDE and MEASURE put point objects along a line, arc, circle or polyline (equa
 - Not done: centre, quadrant, intersection, perpendicular and nearest snaps in 3D; snapping to points on faces; snap-to-Z for 2D commands (they use X and Y only); selecting objects by clicking.
 - Tests: a box corner found within a few pixels, nothing far away, off when OSNAP is off.
 
+## DONUT and REVCLOUD (2026-12-09)
+
+- DONUT asks for the inside and outside diameter, then places rings at each click until Enter. Each ring is two concentric circles.
+- REVCLOUD draws a closed cloud of arcs from two corners (Rectangular) or a list of points (Polygonal). `A` sets the arc length.
+- Not done: filled donuts, REVCLOUD Freehand, Object, Style and Modify.
+- Tests: ring placement and a closed outward-arc cloud.
 ## 3D.5: UCS (2026-12-09)
 
 - `UCS options`: `WORLD`, `ORIGIN x,y,z`, `X|Y|Z angle` (turn about the UCS's own axis, degrees), `3POINT origin xpoint ypoint`, `ZAXIS origin zpoint`. Bad input is logged and nothing changes. A coloured X/Y/Z icon shows at the UCS origin in the 3D view when it is not the world system.
