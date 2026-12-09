@@ -1,4 +1,8 @@
-//! DONUT and REVCLOUD.
+//! DONUT, REVCLOUD and MLINE.
+//!
+//! - MLINE draws two parallel open polylines (a double line) with mitred corners; Justification
+//!   (Top/Zero/Bottom), Scale (the line spacing) and Close are supported. There are no named
+//!   styles, caps or fills, and the two lines are ordinary separate polylines.
 //!
 //! - DONUT draws a ring as two concentric circles (inside and outside diameter); an inside
 //!   diameter of 0 draws one circle. There is no fill, because the drawing model has no filled
@@ -17,6 +21,7 @@ type P = [f64; 2];
 pub(crate) enum Kind {
     Donut,
     Revcloud,
+    Mline,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +34,10 @@ pub(crate) enum Stage {
     CloudCorner1,
     CloudCorner2,
     CloudPoints,
+    MlineStart,
+    MlineJust,
+    MlineScale,
+    MlineNext,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +60,14 @@ fn prompt(op: &Op, app: &App) -> String {
         Stage::CloudCorner1 => "Specify first corner point:".to_string(),
         Stage::CloudCorner2 => "Specify opposite corner point:".to_string(),
         Stage::CloudPoints => "Specify next point, or Enter to close the cloud:".to_string(),
+        Stage::MlineStart => format!(
+            "Current settings: Justification = {}, Scale = {}. Specify start point or [Justification/Scale/STyle]:",
+            ["Top", "Zero", "Bottom"][app.mline.1.min(2)],
+            app.mline.0
+        ),
+        Stage::MlineJust => "Enter justification type [Top/Zero/Bottom] <Top>:".to_string(),
+        Stage::MlineScale => format!("Enter mline scale <{}>:", app.mline.0),
+        Stage::MlineNext => "Specify next point or [Close/Undo]:".to_string(),
     }
 }
 
@@ -64,6 +81,57 @@ fn parse_point(text: &str, from: Option<P>) -> Option<P> {
     } else {
         Some([x, y])
     }
+}
+
+/// The path `pts` offset to the left by `d`, with mitred corners (`closed` wraps around).
+pub(crate) fn offset_path(pts: &[P], d: f64, closed: bool) -> Vec<P> {
+    let mut v: Vec<P> = Vec::new();
+    for p in pts {
+        if v.last()
+            .is_none_or(|l| (l[0] - p[0]).hypot(l[1] - p[1]) > 1e-12)
+        {
+            v.push(*p);
+        }
+    }
+    if closed && v.len() > 1 && v.first() == v.last() {
+        v.pop();
+    }
+    let n = v.len();
+    let normal = |a: P, b: P| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = dx.hypot(dy);
+        [-dy / l, dx / l]
+    };
+    let at = |i: usize| v.get(i % n.max(1)).copied().unwrap_or([0.0, 0.0]);
+    (0..n)
+        .map(|i| {
+            let p = at(i);
+            let prev = if i > 0 || closed {
+                Some(normal(at(i + n - 1), p))
+            } else {
+                None
+            };
+            let next = if i + 1 < n || closed {
+                Some(normal(p, at(i + 1)))
+            } else {
+                None
+            };
+            let m = match (prev, next) {
+                (Some(a), Some(b)) => {
+                    let k = 1.0 + a[0] * b[0] + a[1] * b[1];
+                    if k.abs() < 1e-9 {
+                        b
+                    } else {
+                        [(a[0] + b[0]) / k, (a[1] + b[1]) / k]
+                    }
+                }
+                (Some(a), None) => a,
+                (None, Some(b)) => b,
+                (None, None) => [0.0, 0.0],
+            };
+            [p[0] + m[0] * d, p[1] + m[1] * d]
+        })
+        .collect()
 }
 
 /// The closed polyline of arcs that clouds `corners` (a closed outline) with arcs about `arc`
@@ -109,6 +177,7 @@ impl App {
         let stage = match kind {
             Kind::Donut => Stage::DonutInside,
             Kind::Revcloud => Stage::CloudOption,
+            Kind::Mline => Stage::MlineStart,
         };
         let op = Op {
             kind,
@@ -234,9 +303,109 @@ impl App {
                 }
                 None => self.log.push("Point required.".to_string()),
             },
+            Stage::MlineStart => match up.as_str() {
+                "J" | "JUSTIFICATION" => op.stage = Stage::MlineJust,
+                "S" | "SCALE" => op.stage = Stage::MlineScale,
+                "ST" | "STYLE" => self.log.push("Only the STANDARD style exists.".to_string()),
+                "" => {
+                    self.prompt.clear();
+                    return;
+                }
+                _ => match parse_point(text, None) {
+                    Some(p) => {
+                        op.pts = vec![p];
+                        op.stage = Stage::MlineNext;
+                    }
+                    None => self
+                        .log
+                        .push("Point or option keyword required.".to_string()),
+                },
+            },
+            Stage::MlineJust => {
+                match up.as_str() {
+                    "T" | "TOP" | "" => self.mline.1 = 0,
+                    "Z" | "ZERO" => self.mline.1 = 1,
+                    "B" | "BOTTOM" => self.mline.1 = 2,
+                    _ => {
+                        self.log.push("Enter T, Z or B.".to_string());
+                        self.prompt = prompt(&op, self);
+                        self.pending = Some(Pending::Drawx(op));
+                        return;
+                    }
+                }
+                op.stage = Stage::MlineStart;
+            }
+            Stage::MlineScale => {
+                if let Some(v) = text.parse::<f64>().ok().filter(|v| *v > 0.0) {
+                    self.mline.0 = v;
+                    op.stage = Stage::MlineStart;
+                } else if text.is_empty() {
+                    op.stage = Stage::MlineStart;
+                } else {
+                    self.log.push("Requires a positive number.".to_string());
+                }
+            }
+            Stage::MlineNext => match up.as_str() {
+                "U" | "UNDO" => {
+                    if op.pts.len() > 1 {
+                        op.pts.pop();
+                    }
+                }
+                "C" | "CLOSE" => {
+                    if op.pts.len() >= 3 {
+                        self.finish_mline(&op.pts, true);
+                        self.prompt.clear();
+                        return;
+                    }
+                    self.log
+                        .push("Close needs at least three points.".to_string());
+                }
+                "" => {
+                    self.finish_mline(&op.pts, false);
+                    self.prompt.clear();
+                    return;
+                }
+                _ => match parse_point(text, op.pts.last().copied()) {
+                    Some(p) => op.pts.push(p),
+                    None => self
+                        .log
+                        .push("Point or option keyword required.".to_string()),
+                },
+            },
         }
         self.prompt = prompt(&op, self);
         self.pending = Some(Pending::Drawx(op));
+    }
+
+    fn finish_mline(&mut self, pts: &[P], closed: bool) {
+        let s = self.mline.0;
+        let offsets = match self.mline.1 {
+            0 => [0.0, -s],
+            1 => [s / 2.0, -s / 2.0],
+            _ => [s, 0.0],
+        };
+        let mut made = 0;
+        for d in offsets {
+            let path = offset_path(pts, d, closed);
+            if path.len() < 2 {
+                continue;
+            }
+            self.add_entity(Entity::Polyline(Polyline2 {
+                vertices: path
+                    .iter()
+                    .map(|p| Vertex2 {
+                        point: Point2::new(p[0], p[1]),
+                        bulge: 0.0,
+                    })
+                    .collect(),
+                closed,
+            }));
+            made += 1;
+        }
+        if made == 0 {
+            self.log
+                .push("The multiline needs two different points.".to_string());
+        }
     }
 
     fn finish_cloud(&mut self, outline: &[P]) {
@@ -295,5 +464,33 @@ mod tests {
         // A clockwise outline bulges the other way.
         let cw = cloud(&[[0.0, 0.0], [0.0, 2.0], [4.0, 2.0], [4.0, 0.0]], 1.0);
         assert!(cw.is_some_and(|p| p.vertices.iter().all(|v| v.bulge < 0.0)));
+    }
+
+    #[test]
+    fn mline_draws_two_parallel_lines_with_mitred_corners() {
+        let mut a = App::new();
+        for l in ["MLINE", "S", "2", "J", "Z", "0,0", "10,0", "10,10", ""] {
+            a.submit(l);
+        }
+        let pls: Vec<Polyline2> = a
+            .entities()
+            .into_iter()
+            .filter_map(|(_, e)| match e {
+                Entity::Polyline(p) => Some(p),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pls.len(), 2, "{:?}", a.log);
+        let corner = |p: &Polyline2| p.vertices[1].point;
+        let mut c: Vec<(f64, f64)> = pls.iter().map(|p| (corner(p).x, corner(p).y)).collect();
+        c.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(
+            (c[0].0 - 9.0).abs() < 1e-9 && (c[0].1 - 1.0).abs() < 1e-9,
+            "{c:?}"
+        );
+        assert!(
+            (c[1].0 - 11.0).abs() < 1e-9 && (c[1].1 + 1.0).abs() < 1e-9,
+            "{c:?}"
+        );
     }
 }

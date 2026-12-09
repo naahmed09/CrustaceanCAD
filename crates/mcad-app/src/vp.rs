@@ -1354,8 +1354,8 @@ mod tests {
         app.submit("L");
         assert_eq!(app.session.active_command(), Some("LINE"));
         app.submit("ESC");
-        app.submit("ML");
-        assert!(app.log.iter().any(|l| l.contains("MLINE is not available")));
+        app.submit("PU");
+        assert!(app.log.iter().any(|l| l.contains("PURGE is not available")));
         app.submit("NOSUCHTHING");
         assert!(app.log.iter().any(|l| l.contains("Unknown command")));
     }
