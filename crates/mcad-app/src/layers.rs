@@ -410,7 +410,11 @@ impl App {
         if pattern.is_empty()
             || matches!(
                 geometry,
-                Entity::Text { .. } | Entity::Ray { .. } | Entity::Xline { .. } | Entity::Point(_)
+                Entity::Text { .. }
+                    | Entity::Ray { .. }
+                    | Entity::Xline { .. }
+                    | Entity::Point(_)
+                    | Entity::Point3(_)
             )
         {
             super::draw_entity(painter, view, center, geometry, stroke, false);
@@ -1263,14 +1267,14 @@ impl App {
 
 fn kind_name(e: &Entity) -> &'static str {
     match e {
-        Entity::Line(_) => "Line",
+        Entity::Line(_) | Entity::Line3 { .. } => "Line",
         Entity::Circle(_) => "Circle",
         Entity::Arc { .. } => "Arc",
         Entity::Text { .. } => "Text",
         Entity::Polyline(_) => "Polyline",
         Entity::Ellipse(_) => "Ellipse",
         Entity::Spline(_) => "Spline",
-        Entity::Point(_) => "Point",
+        Entity::Point(_) | Entity::Point3(_) => "Point",
         Entity::Ray { .. } => "Ray",
         Entity::Xline { .. } => "Construction line",
     }

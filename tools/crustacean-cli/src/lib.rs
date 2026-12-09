@@ -288,14 +288,14 @@ fn is_error(line: &str) -> bool {
 #[must_use]
 pub fn kind_name(e: &Entity) -> &'static str {
     match e {
-        Entity::Line(_) => "LINE",
+        Entity::Line(_) | Entity::Line3 { .. } => "LINE",
         Entity::Circle(_) => "CIRCLE",
         Entity::Arc { .. } => "ARC",
         Entity::Text { .. } => "TEXT",
         Entity::Polyline(_) => "LWPOLYLINE",
         Entity::Ellipse(_) => "ELLIPSE",
         Entity::Spline(_) => "SPLINE",
-        Entity::Point(_) => "POINT",
+        Entity::Point(_) | Entity::Point3(_) => "POINT",
         Entity::Ray { .. } => "RAY",
         Entity::Xline { .. } => "XLINE",
     }
@@ -323,6 +323,11 @@ fn describe(e: &Entity) -> String {
             at, value, height, ..
         } => format!("at {} height {height:.4} {value:?}", pt(at.x, at.y)),
         Entity::Point(p) => format!("at {}", pt(p.x, p.y)),
+        Entity::Line3 { a, b } => format!(
+            "from ({:.4},{:.4},{:.4}) to ({:.4},{:.4},{:.4})",
+            a.x, a.y, a.z, b.x, b.y, b.z
+        ),
+        Entity::Point3(p) => format!("at ({:.4},{:.4},{:.4})", p.x, p.y, p.z),
         other => format!("{} entity", kind_name(other)),
     }
 }

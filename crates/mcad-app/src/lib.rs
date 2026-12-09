@@ -28,6 +28,7 @@ use mcad_ui::shell::{self, ConflictAction, ShellState};
 
 mod bedit;
 mod clip;
+mod cons_ui;
 mod edit;
 mod edit2;
 pub mod file;
@@ -108,6 +109,8 @@ pub struct App {
     /// QUIT was confirmed: the window closes on the next frame.
     quit: bool,
     styled: bool,
+    /// Constraint bars and the Parameters Manager.
+    cons: cons_ui::ConsUi,
     /// Radius FILLET uses.
     fillet_radius: f64,
     fillet_radius_pending: bool,
@@ -143,7 +146,7 @@ enum Pending {
     Block(bedit::Op),
     Mode(&'static str),
     SaveAs,
-    PlotName,
+    PlotName(plot::Format),
     Units,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     OpenName,
@@ -215,6 +218,7 @@ impl App {
             right_click_enter: false,
             quit: false,
             styled: false,
+            cons: cons_ui::ConsUi::default(),
             fillet_radius: 0.0,
             fillet_radius_pending: false,
             chamfer_d: (0.0, 0.0),
@@ -379,7 +383,7 @@ impl App {
                         self.pending = Some(Pending::Erase);
                     }
                 }
-                Pending::PlotName => self.plot_input(text),
+                Pending::PlotName(f) => self.plot_input(f, text),
                 Pending::Units => self.units_input(text),
                 Pending::Clip(kind) => {
                     if up.is_empty() {
@@ -426,7 +430,7 @@ impl App {
             .iter()
             .find(|(a, _)| *a == up)
             .map_or(up.clone(), |(_, t)| (*t).to_string());
-        if self.run_layer_command(&resolved) {
+        if self.run_layer_command(&resolved) || self.run_constraint_ui_command(&resolved) {
             return true;
         }
         match resolved.as_str() {
@@ -510,7 +514,9 @@ impl App {
             "NEW" | "OPEN" | "QSAVE" | "SAVEAS" | "SAVE" => {
                 self.run_file_command(&resolved);
             }
-            "PLOT" | "EXPORT" | "EXPORTPDF" => self.start_plot(),
+            "PLOT" | "EXPORT" | "EXPORTPDF" => self.start_plot(plot::Format::Pdf),
+            "SVGOUT" => self.start_plot(plot::Format::Svg),
+            "PNGOUT" => self.start_plot(plot::Format::Png),
             "PUBLISH" | "OPTIONS" | "DWGPROPS" => {
                 self.log.push(format!(
                     "{resolved} needs file access, which this edition does not have yet."
@@ -1153,6 +1159,7 @@ impl mcad_ui::shell::ShellApp for App {
             shell::draw_palettes(ctx, &mut self.shell);
         }
         mcad_ui::layers_ui::draw(ctx, &mut self.shell);
+        self.parameters_window(ctx);
         self.apply_ui_edits();
 
         let mut clicked: Option<[f64; 2]> = None;

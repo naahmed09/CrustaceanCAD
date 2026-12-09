@@ -203,6 +203,17 @@ impl XClip {
                         out.push(e.clone());
                     }
                 }
+                // 3D entities are clipped by plan position: kept when the first point is inside.
+                Entity::Line3 { a, .. } => {
+                    if self.contains(Point2::new(a.x, a.y)) {
+                        out.push(e.clone());
+                    }
+                }
+                Entity::Point3(p) => {
+                    if self.contains(Point2::new(p.x, p.y)) {
+                        out.push(e.clone());
+                    }
+                }
                 Entity::Ray { origin, .. } | Entity::Xline { origin, .. } => {
                     if self.contains(*origin) {
                         out.push(e.clone());

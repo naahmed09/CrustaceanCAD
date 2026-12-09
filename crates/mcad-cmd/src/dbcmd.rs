@@ -110,6 +110,7 @@ pub fn install(session: &mut Session) {
     crate::textcmd::install(session);
     crate::annotcmd::install(session);
     crate::annotedit::install(session);
+    crate::constraintcmd::install(session);
     session.register("REDO", redo_command);
 }
 

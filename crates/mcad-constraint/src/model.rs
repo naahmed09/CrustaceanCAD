@@ -395,6 +395,15 @@ impl Sketch {
         (index < self.constraints.len()).then(|| self.constraints.remove(index))
     }
 
+    /// True when the constraint at `index` touches `item` (a point, a curve, or one of a
+    /// curve's points).
+    #[must_use]
+    pub fn constraint_touches(&self, index: usize, item: Item) -> bool {
+        self.constraints
+            .get(index)
+            .is_some_and(|c| touches(self, c, item))
+    }
+
     /// Removes every constraint that touches `item`. Returns how many were removed.
     pub fn remove_constraints_on(&mut self, item: Item) -> usize {
         let before = self.constraints.len();

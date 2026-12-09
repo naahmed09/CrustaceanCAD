@@ -1100,6 +1100,15 @@ PEDIT works on polylines, and turns a line or arc into one when asked: Close or 
 
 ## Block editor and attributes (2026-12-08)
 BEDIT, BSAVE, BCLOSE, ATTDEF and EATTEDIT work. BEDIT draws the block's items as ordinary entities (attribute definitions as text showing the tag); BSAVE or BCLOSE turns everything added since back into the block and redraws every insert of it (one undo step). ATTDEF (tag, default value, position) works while a block is open. EATTEDIT picks an inserted block, or uses a selected one, and asks for each attribute value. Limits: the rest of the drawing stays visible and editable while a block is open; one block open at a time; ATTDEF needs an open block and has no mode flags or prompt text; BATTMAN, ATTSYNC and block-editor parameters, actions and palettes are not available; nested inserts are kept but not shown while editing.
+## 3D.1: 3D points and lines in the database (2026-12-08)
+
+- `Entity::Line3 { a, b }` and `Entity::Point3(p)` hold Z values. DXF LINE and POINT read as these only when a Z (group 30 or 31) is non-zero; zero or missing Z stays `Entity::Line` and `Entity::Point`, so existing 2D files round-trip unchanged. The writer emits 30 and 31.
+- Plan-view behaviour for now: they draw, pick and grip at their X and Y, and 2D move, copy and block transforms keep Z. LIST and the LISP entity list show Z. A real 3D view arrives in 3D.2 (see `docs/3D-PLAN.md`).
+- Not done: DWG read/write of 3D lines (DWG keeps them as before), polylines with Z, and Z-aware snaps (3D.4).
+- Tests: `crates/mcad-dxf/tests/entities3d.rs` (ASCII and binary round trip, Z threshold) and a pick/grip test in `mcad-app::pick`.
+
 ## Parametric constraints (2026-12-08)
 - [x] `mcad-constraint`: sketch model, 17 constraint kinds (coincident, point on curve, collinear, parallel, perpendicular, horizontal, vertical, equal, fixed, concentric, tangent, symmetric, smooth, and distance, radius, diameter, angle dimensions), expression parameters, Levenberg-Marquardt solver, degrees of freedom, AUTOCONSTRAIN search. ADR-0019. 22 tests.
-- [ ] Commands and database storage, constraint bars, Parameters Manager.
+- [x] Constraints stored in the drawing as XRECORDs and solved after every edit (ADR-0020). Commands GC*, DC*, AUTOCONSTRAIN, DELCONSTRAINT, PARAMETERS on the command line; ribbon buttons wired.
+- [x] Constraint bars (tags such as H, //, T next to the constrained objects, with hover text) and dimension labels on the canvas; SHOWCONSTRAINTS, HIDECONSTRAINTS, CONSTRAINTBAR. The Parameters Manager window (PARAMETERS) edits parameters and dimension expressions. `-PARAMETERS` is the command-line form. **Not yet seen on a real display**: covered by headless frame tests only.
+- [ ] Constraint icons for the ribbon buttons (they show a letter tile or a stand-in icon for now). Dragging a constrained object with live solving. Polylines, ellipses and splines.
