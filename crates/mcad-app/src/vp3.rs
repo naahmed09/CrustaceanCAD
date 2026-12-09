@@ -5,13 +5,16 @@
 //! switched off while the 3D view is showing (PLAN returns to them); selection is not shown.
 
 use super::App;
-use crate::view3::{self, View3};
+use crate::view3::{self, View3, VisualStyle};
 use egui::{Align2, Color32, FontId, Rect, Shape, Stroke, pos2, vec2};
-use mcad_db::ObjectKind;
+use mcad_db::{Entity, ObjectKind};
 use mcad_ui::cad::{self, NavAction};
 use mcad_ui::nav::CubeAction;
 
 const INK: Color32 = Color32::from_rgb(236, 239, 243);
+
+/// Triangles, edge segments and a change stamp of the visible solids.
+type SolidGeometry = (Vec<[[f64; 3]; 3]>, Vec<([f64; 3], [f64; 3])>, u64);
 
 impl App {
     /// Shows the 3D view, turning it to the named preset (see `view3::preset_angles`). The first
@@ -66,6 +69,25 @@ impl App {
                         "VIEW3D name: TOP, BOTTOM, FRONT, BACK, LEFT, RIGHT, SW, SE, NE or NW."
                             .to_string(),
                     );
+                }
+                true
+            }
+            "VSCURRENT" | "SHADEMODE" | "VISUALSTYLES" | "HIDE" | "SHADE" => {
+                let arg = match first.to_ascii_uppercase().as_str() {
+                    "HIDE" => "HIDDEN",
+                    "SHADE" => "SHADED",
+                    _ => rest,
+                };
+                match VisualStyle::parse(arg) {
+                    Some(style) => {
+                        let v = self.view3.get_or_insert_with(View3::default);
+                        v.style = style;
+                        self.log.push(format!("Visual style: {}.", style.label()));
+                    }
+                    None => self.log.push(
+                        "VSCURRENT name: WIREFRAME, HIDDEN or SHADED (the 3D view shows it)."
+                            .to_string(),
+                    ),
                 }
                 true
             }
@@ -146,6 +168,9 @@ impl App {
 
         // Paint.
         painter.rect_filled(rect, 0.0, cad::VIEWPORT);
+        if v.style != VisualStyle::Wireframe {
+            self.paint_solids(ui, &painter, rect, &v);
+        }
         let origin = rect.min;
         let ink = INK;
         if let Some(doc) = self.session.document() {
@@ -163,6 +188,10 @@ impl App {
                 }
                 let (color, width, _) = self.entity_style(layer, extra, ink);
                 let stroke = Stroke::new(width, color);
+                // Shaded and hidden-line views draw solids as a picture, above.
+                if v.style != VisualStyle::Wireframe && matches!(geometry, Entity::Solid3(_)) {
+                    continue;
+                }
                 for line in view3::wire_polylines(geometry) {
                     for run in view3::project_polyline(&v, &line, w, h) {
                         let pts: Vec<egui::Pos2> = run
@@ -194,7 +223,8 @@ impl App {
             rect.min + vec2(12.0, 10.0),
             Align2::LEFT_TOP,
             format!(
-                "[3D wireframe] [{}]",
+                "[{}] [{}]",
+                v.style.label(),
                 if v.perspective {
                     "Perspective"
                 } else {
@@ -205,6 +235,99 @@ impl App {
             Color32::from_rgb(190, 198, 210),
         );
         None
+    }
+
+    /// The triangles and wireframe edges of the solids on visible layers, and a fingerprint of
+    /// which solids they are.
+    fn solid_geometry(&self) -> SolidGeometry {
+        use std::hash::{Hash, Hasher};
+        let mut tris = Vec::new();
+        let mut edges = Vec::new();
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        if let Some(doc) = self.session.document() {
+            for o in doc.db.objects() {
+                let ObjectKind::Entity {
+                    geometry: Entity::Solid3(s),
+                    layer,
+                    ..
+                } = &o.kind
+                else {
+                    continue;
+                };
+                if !self.layer_visible(layer) {
+                    continue;
+                }
+                tris.extend(s.triangles.iter().copied());
+                edges.extend(view3::solid_edges(s));
+                (std::sync::Arc::as_ptr(&s.triangles) as usize).hash(&mut hasher);
+                s.triangles.len().hash(&mut hasher);
+            }
+        }
+        (tris, edges, hasher.finish())
+    }
+
+    /// Draws the solids as a picture made by the software renderer: hidden-line or shaded.
+    fn paint_solids(&mut self, ui: &egui::Ui, painter: &egui::Painter, rect: Rect, v: &View3) {
+        use mcad_render::mesh_view::{INK as RENDER_INK, Style, WHITE, render_edges};
+        use std::hash::{Hash, Hasher};
+        let (tris, edges, solids_hash) = self.solid_geometry();
+        if tris.is_empty() {
+            return;
+        }
+        // A big viewport is drawn at half size and scaled up, to keep the frame quick.
+        let (mut w, mut h) = (
+            rect.width().max(1.0) as usize,
+            rect.height().max(1.0) as usize,
+        );
+        if w * h > 1_200_000 {
+            w = (w / 2).max(1);
+            h = (h / 2).max(1);
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        solids_hash.hash(&mut hasher);
+        for x in [
+            v.target[0],
+            v.target[1],
+            v.target[2],
+            v.size,
+            v.yaw,
+            v.pitch,
+        ] {
+            x.to_bits().hash(&mut hasher);
+        }
+        (v.perspective, v.style, w, h).hash(&mut hasher);
+        let key = hasher.finish();
+        if self.view3_tex.as_ref().is_none_or(|(k, _)| *k != key) {
+            let style = if v.style == VisualStyle::Shaded {
+                Style::Shaded
+            } else {
+                Style::HiddenLine
+            };
+            let frame = render_edges(&tris, &edges, &v.camera(), w, h, style);
+            // The frame is on white. White becomes see-through, and black ink becomes the
+            // drawing's own ink, so the view sits on the dark background.
+            let mut rgba = frame.rgba;
+            for px in rgba.chunks_exact_mut(4) {
+                if px == WHITE {
+                    px.copy_from_slice(&[0, 0, 0, 0]);
+                } else if px == RENDER_INK {
+                    px.copy_from_slice(&[INK.r(), INK.g(), INK.b(), 255]);
+                }
+            }
+            let image = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+            let tex = ui
+                .ctx()
+                .load_texture("view3-solids", image, egui::TextureOptions::LINEAR);
+            self.view3_tex = Some((key, tex));
+        }
+        if let Some((_, tex)) = &self.view3_tex {
+            painter.image(
+                tex.id(),
+                rect,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
     }
 
     fn fit_3d(&self, v: &mut View3) {

@@ -22,6 +22,46 @@ const POLE: f64 = std::f64::consts::FRAC_PI_2 - 1e-3;
 /// A solid's edge shows in wireframe when its two faces differ by more than this angle.
 const SOLID_EDGE_ANGLE: f64 = 0.35;
 
+/// How the 3D view shows solids.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum VisualStyle {
+    /// Edges only, with no hiding.
+    #[default]
+    Wireframe,
+    /// Edges, with those behind a face hidden.
+    Hidden,
+    /// Shaded faces.
+    Shaded,
+}
+
+impl VisualStyle {
+    /// The style a name gives (not case sensitive; "2D wireframe" counts as wireframe).
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        match name
+            .trim()
+            .to_ascii_uppercase()
+            .replace([' ', '-', '_'], "")
+            .as_str()
+        {
+            "W" | "WIREFRAME" | "2DWIREFRAME" | "2D" => Some(Self::Wireframe),
+            "H" | "HIDDEN" | "HIDE" => Some(Self::Hidden),
+            "S" | "SHADED" | "SHADE" | "REALISTIC" | "R" => Some(Self::Shaded),
+            _ => None,
+        }
+    }
+
+    /// The name shown in the corner of the view.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Wireframe => "3D wireframe",
+            Self::Hidden => "3D hidden",
+            Self::Shaded => "Shaded",
+        }
+    }
+}
+
 /// The state of the 3D view.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View3 {
@@ -35,6 +75,8 @@ pub struct View3 {
     pub pitch: f64,
     /// Perspective when true, parallel (orthographic) projection when false.
     pub perspective: bool,
+    /// How solids are shown.
+    pub style: VisualStyle,
 }
 
 impl Default for View3 {
@@ -45,6 +87,7 @@ impl Default for View3 {
             yaw: -std::f64::consts::FRAC_PI_4,
             pitch: ISO_PITCH,
             perspective: false,
+            style: VisualStyle::Wireframe,
         })
     }
 }
@@ -82,6 +125,7 @@ impl View3 {
             yaw,
             pitch,
             perspective: false,
+            style: VisualStyle::Wireframe,
         })
     }
 

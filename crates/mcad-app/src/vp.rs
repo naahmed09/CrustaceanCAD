@@ -1615,6 +1615,56 @@ mod shots {
         Ok(())
     }
 
+    /// The three visual styles show the same solids differently: wireframe, hidden line and
+    /// shaded. Screenshots are written when `MCAD_SCREENSHOT_DIR` is set.
+    #[test]
+    fn visual_styles_draw_solids() -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = App::new();
+        for line in [
+            "BOX", "0,0", "4,3", "2", "CYLINDER", "8,1.5", "1.5", "3", "SPHERE", "13,1.5,1", "1.5",
+            "CONE", "18,1.5", "1.5", "3",
+        ] {
+            app.submit(line);
+        }
+        app.submit("3DORBIT");
+        let bg = [33, 40, 48, 255];
+        let wire = shot(&mut app, vec![vec![], vec![]]);
+        app.submit("VSCURRENT HIDDEN");
+        assert_eq!(
+            app.view3.map(|v| v.style),
+            Some(crate::view3::VisualStyle::Hidden)
+        );
+        let hidden = shot(&mut app, vec![vec![], vec![]]);
+        app.submit("VSCURRENT SHADED");
+        let shaded = shot(&mut app, vec![vec![], vec![]]);
+        save("style-wireframe.png", &wire)?;
+        save("style-hidden.png", &hidden)?;
+        save("style-shaded.png", &shaded)?;
+        let (w, h, s) = (
+            wire.count_not(bg),
+            hidden.count_not(bg),
+            shaded.count_not(bg),
+        );
+        assert!(
+            s > h && s > w,
+            "shaded fills much more than lines do: {w} {h} {s}"
+        );
+        assert!(h != w, "hidden line differs from wireframe: {w} {h}");
+        app.submit("VSCURRENT nonsense");
+        assert!(app.log.last().is_some_and(|l| l.contains("VSCURRENT name")));
+        app.submit("HIDE");
+        assert_eq!(
+            app.view3.map(|v| v.style),
+            Some(crate::view3::VisualStyle::Hidden)
+        );
+        app.submit("SHADE");
+        assert_eq!(
+            app.view3.map(|v| v.style),
+            Some(crate::view3::VisualStyle::Shaded)
+        );
+        Ok(())
+    }
+
     /// Navigation and isometric states, written when `MCAD_SCREENSHOT_DIR` is set.
     #[test]
     fn navigation_and_isometric_states_draw() -> Result<(), Box<dyn std::error::Error>> {

@@ -1147,3 +1147,10 @@ STRETCH takes a crossing polygon (CP). BREAK accepts `@` (break at the first poi
 - Kernel (`mcad_brep::solids`): `extrude_mesh` (concave and clockwise outlines, negative height) and `revolve_mesh` (full turn, the outline may touch the axis, 48 steps). Volumes are tested against area times height, a cylinder, a cone and Pappus's theorem for a washer.
 - Not done: taper angle, extrusion along a path (SWEEP), LOFT, partial-angle REVOLVE, regions, outlines made of arcs and lines mixed as separate objects (join with PEDIT first), PRESSPULL, and working on a UCS. A revolved solid with a hole through it (a washer) cannot feed a boolean yet (same limit as the torus).
 - Tests: 5 kernel sweep tests and 5 app tests (extrude with undo, revolve, either side of the axis, refusals, no valid selection).
+
+## 3D.10: visual styles (2026-12-09)
+
+- Commands `VSCURRENT` (aliases `SHADEMODE`, `VISUALSTYLES`), `HIDE` and `SHADE` pick the 3D view's style: wireframe, hidden-line or shaded. Wireframe stays the default.
+- Display: our software renderer (`mcad_render::mesh_view`) draws the solids into a texture that is placed over the view (white becomes transparent). Hidden-line shows only visible edges (back edges are removed by depth, with an absolute slack so orthographic views work); shaded shows lit faces. Other entities stay vector lines without occlusion.
+- Limits: solids only; no edges drawn on shaded faces; large viewports render at half resolution; CPU only until the GPU path (3D.12).
+- Tests: app test `visual_styles_draw_solids` (screenshots with `MCAD_SCREENSHOT_DIR`) and renderer tests.

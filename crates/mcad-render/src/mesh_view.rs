@@ -43,17 +43,40 @@ pub struct Frame {
     pub rgba: Vec<u8>,
 }
 
-const WHITE: [u8; 4] = [255, 255, 255, 255];
+/// The background of a frame, and the fill of hidden-line faces.
+pub const WHITE: [u8; 4] = [255, 255, 255, 255];
+/// The colour edges are drawn in.
+pub const INK: [u8; 4] = [0, 0, 0, 255];
 /// Edges lying on a face's boundary are sampled at a slightly different depth than the face, so
 /// they are drawn when they are within this relative depth of the surface (a polygon-offset bias).
 const EDGE_BIAS: f64 = 1e-2;
-const INK: [u8; 4] = [0, 0, 0, 255];
 const BASE: [f64; 3] = [190.0, 200.0, 215.0];
 
 /// Renders `triangles` from `camera` into a `width` by `height` frame.
 #[must_use]
 pub fn render(
     triangles: &[Triangle3],
+    camera: &Camera3,
+    width: usize,
+    height: usize,
+    style: Style,
+) -> Frame {
+    render_edges(
+        triangles,
+        &feature_edges(triangles),
+        camera,
+        width,
+        height,
+        style,
+    )
+}
+
+/// Like [`render`], with the wireframe edges given by the caller. A caller that knows which
+/// edges matter (the sides of a faceted cylinder are not creases to show) passes just those.
+#[must_use]
+pub fn render_edges(
+    triangles: &[Triangle3],
+    edges: &[([f64; 3], [f64; 3])],
     camera: &Camera3,
     width: usize,
     height: usize,
@@ -67,7 +90,24 @@ pub fn render(
         perspective,
         color: vec![WHITE; width * height],
         depth: vec![f64::INFINITY; width * height],
+        edge_slack: 0.0,
     };
+    // A parallel camera may sit very far from the model, so a bias relative to depth would
+    // be huge. Its bias is a fraction of the depth the model spans.
+    if !perspective {
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for t in triangles {
+            for p in t {
+                if let Some(s) = camera.project(*p, w, h) {
+                    lo = lo.min(s.depth);
+                    hi = hi.max(s.depth);
+                }
+            }
+        }
+        if hi >= lo {
+            canvas.edge_slack = EDGE_BIAS * (hi - lo);
+        }
+    }
     let light = unit([0.3, -0.5, 0.8]);
     for t in triangles {
         let pts = [
@@ -87,7 +127,7 @@ pub fn render(
     }
     if matches!(style, Style::Wireframe | Style::HiddenLine) {
         let occluded = style == Style::HiddenLine;
-        for (a, b) in feature_edges(triangles) {
+        for &(a, b) in edges {
             if let (Some(pa), Some(pb)) = (camera.project(a, w, h), camera.project(b, w, h)) {
                 canvas.line(pa, pb, occluded);
             }
@@ -127,6 +167,8 @@ struct Canvas {
     perspective: bool,
     color: Vec<[u8; 4]>,
     depth: Vec<f64>,
+    /// For a parallel camera: how far behind a face an edge still counts as visible.
+    edge_slack: f64,
 }
 
 impl Canvas {
@@ -195,7 +237,12 @@ impl Canvas {
                 continue;
             }
             let idx = py * self.width + px;
-            if !occluded || z <= self.depth[idx] * (1.0 + EDGE_BIAS) {
+            let limit = if self.perspective {
+                self.depth[idx] * (1.0 + EDGE_BIAS)
+            } else {
+                self.depth[idx] + self.edge_slack
+            };
+            if !occluded || z <= limit {
                 self.color[idx] = INK;
             }
         }
