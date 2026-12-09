@@ -146,6 +146,41 @@ impl BlockLibrary {
         &self.inserts
     }
 
+    /// Removes the block definitions that nothing uses (PURGE): not placed, not nested in a
+    /// block that is kept, and not open in BEDIT. Returns the removed names.
+    pub fn purge_unused(&mut self) -> Vec<String> {
+        let mut keep: Vec<String> = self
+            .inserts
+            .iter()
+            .map(|i| i.block.to_ascii_uppercase())
+            .collect();
+        if let Some((open, _)) = &self.editing {
+            keep.push(open.clone());
+        }
+        let mut i = 0;
+        while let Some(name) = keep.get(i).cloned() {
+            i += 1;
+            for item in self.defs.get(&name).into_iter().flatten() {
+                if let BlockItem::Insert(s) = item {
+                    let n = s.block.to_ascii_uppercase();
+                    if !keep.contains(&n) {
+                        keep.push(n);
+                    }
+                }
+            }
+        }
+        let gone: Vec<String> = self
+            .defs
+            .keys()
+            .filter(|k| !keep.contains(k))
+            .cloned()
+            .collect();
+        for k in &gone {
+            self.defs.remove(k);
+        }
+        gone
+    }
+
     /// Names of all defined blocks, in order.
     #[must_use]
     pub fn names(&self) -> Vec<&str> {
@@ -626,6 +661,34 @@ mod tests {
         let mut out = Vec::new();
         let r = run_script(&mut lib, &mut copy, &mut out, script);
         (lib, copy, out, r)
+    }
+
+    #[test]
+    fn purge_keeps_placed_blocks_and_the_blocks_nested_in_them() {
+        let mut lib = BlockLibrary::default();
+        let nested = BlockItem::Insert(InsertSpec {
+            block: "INNER".into(),
+            at: Point2::new(0.0, 0.0),
+            sx: 1.0,
+            sy: 1.0,
+            rotation_deg: 0.0,
+            rows: 1,
+            cols: 1,
+            row_spacing: 0.0,
+            col_spacing: 0.0,
+            attribs: BTreeMap::new(),
+        });
+        for (n, items) in [
+            ("INNER", vec![line(0.0)]),
+            ("OUTER", vec![nested]),
+            ("SPARE", vec![line(2.0)]),
+        ] {
+            lib.define(n, items).expect("defines");
+        }
+        lib.place("outer", Point2::new(0.0, 0.0), 1.0, 1.0, 0.0, &[])
+            .expect("places");
+        assert_eq!(lib.purge_unused(), vec!["SPARE".to_string()]);
+        assert_eq!(lib.names(), vec!["INNER", "OUTER"]);
     }
 
     #[test]

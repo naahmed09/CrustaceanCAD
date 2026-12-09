@@ -1355,7 +1355,11 @@ mod tests {
         assert_eq!(app.session.active_command(), Some("LINE"));
         app.submit("ESC");
         app.submit("PU");
-        assert!(app.log.iter().any(|l| l.contains("PURGE is not available")));
+        assert!(app.log.iter().any(|l| l.contains("unused")));
+        assert!(
+            app.explain_error("no handler for WIPEOUT")
+                .contains("WIPEOUT is not available")
+        );
         app.submit("NOSUCHTHING");
         assert!(app.log.iter().any(|l| l.contains("Unknown command")));
     }
