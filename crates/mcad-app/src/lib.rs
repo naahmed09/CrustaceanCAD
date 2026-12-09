@@ -37,6 +37,7 @@ mod inquiry;
 mod layers;
 mod modify;
 mod nav;
+mod osnap;
 mod paper;
 mod pedit;
 pub mod pick;
@@ -106,6 +107,8 @@ pub struct App {
     shift_held: bool,
     /// The right button was clicked in the viewport while a command ran: it means Enter.
     right_click_enter: bool,
+    /// A one-shot object snap typed at a point prompt (PER, TAN, NEA, ...).
+    snap_override: std::cell::Cell<Option<vp::SnapKind>>,
     /// QUIT was confirmed: the window closes on the next frame.
     quit: bool,
     styled: bool,
@@ -216,6 +219,7 @@ impl App {
             pending: None,
             shift_held: false,
             right_click_enter: false,
+            snap_override: std::cell::Cell::new(None),
             quit: false,
             styled: false,
             cons: cons_ui::ConsUi::default(),
@@ -355,6 +359,32 @@ impl App {
     /// Commands the application runs itself. Returns true when `text` was one.
     fn run_app_command(&mut self, text: &str) -> bool {
         let up = text.to_ascii_uppercase();
+        // A typed object snap override applies to the next point.
+        if let Some(kind) = vp::SnapKind::from_code(&up) {
+            // Commands that take free text (names, tags, text) keep the word as typed.
+            let takes_points = match self.session.active_command() {
+                Some(name) => !matches!(
+                    name,
+                    "TEXT" | "MTEXT" | "BLOCK" | "INSERT" | "LAYER" | "HATCH" | "TABLE" | "MLEADER"
+                ),
+                None => matches!(
+                    self.pending,
+                    Some(
+                        Pending::Modify(_)
+                            | Pending::Edit(_)
+                            | Pending::Edit2(_)
+                            | Pending::Inquiry(_)
+                            | Pending::Paste
+                    )
+                ),
+            };
+            if takes_points {
+                self.snap_override.set(Some(kind));
+                self.log
+                    .push(format!("Object snap override: {kind:?}. Pick a point."));
+                return true;
+            }
+        }
         if let Some(p) = self.pending.take() {
             match p {
                 Pending::Zoom => {
