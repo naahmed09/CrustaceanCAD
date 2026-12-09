@@ -292,6 +292,47 @@ fn step(name: &str, st: &mut State, text: &str) -> Step {
     }
 }
 
+/// A coordinate frame: an origin and the three unit axes, in world coordinates.
+pub type Frame = [[f64; 3]; 4];
+
+const WORLD_FRAME: Frame = [
+    [0.0, 0.0, 0.0],
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0],
+];
+
+thread_local! {
+    static FRAME: std::cell::Cell<Frame> = const { std::cell::Cell::new(WORLD_FRAME) };
+}
+
+/// Sets the user coordinate system the solid commands work in: points typed or clicked are in
+/// the frame, and the finished solid is moved from it to world coordinates. The setting is per
+/// thread (the application runs its commands on one thread).
+pub fn set_frame(frame: Frame) {
+    FRAME.with(|f| f.set(frame));
+}
+
+fn to_world(f: &Frame, p: P3) -> P3 {
+    [
+        f[0][0] + f[1][0] * p[0] + f[2][0] * p[1] + f[3][0] * p[2],
+        f[0][1] + f[1][1] * p[0] + f[2][1] * p[1] + f[3][1] * p[2],
+        f[0][2] + f[1][2] * p[0] + f[2][2] * p[1] + f[3][2] * p[2],
+    ]
+}
+
+/// Moves a solid built in the frame to world coordinates.
+fn into_world(entity: Entity) -> Entity {
+    let f = FRAME.with(std::cell::Cell::get);
+    if f == WORLD_FRAME {
+        return entity;
+    }
+    match entity {
+        Entity::Solid3(s) => Entity::Solid3(s.map_points(false, |p| to_world(&f, p))),
+        other => other,
+    }
+}
+
 /// Registers the solid commands on `session`.
 pub fn install(session: &mut Session) {
     for name in SOLID_COMMANDS {
@@ -316,7 +357,9 @@ pub fn install(session: &mut Session) {
                         return Outcome::Error("no drawing is open".to_string());
                     };
                     let layer = doc.current_layer.clone();
-                    if let Err(e) = add_entities(&mut doc.db, &mut doc.history, &[entity], &layer) {
+                    if let Err(e) =
+                        add_entities(&mut doc.db, &mut doc.history, &[into_world(entity)], &layer)
+                    {
                         return Outcome::Error(format!("could not store the solid: {e}"));
                     }
                     doc.record_db_change();

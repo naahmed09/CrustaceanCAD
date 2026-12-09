@@ -1187,3 +1187,11 @@ At any "Select objects" prompt (ERASE, MOVE, COPY, ROTATE, SCALE, MIRROR, JOIN, 
 - While a command waits for a point, the 3D view snaps to the nearest endpoint or segment midpoint of any visible object within 10 pixels, with a yellow marker and its name. The click then gives the full 3D point: a solid command takes its Z too (an edge corner of a box at Z = 4 gives Z = 4). Without a snap the click lands on the `ELEV` plane. The OSNAP switch turns it off.
 - Not done: centre, quadrant, intersection, perpendicular and nearest snaps in 3D; snapping to points on faces; snap-to-Z for 2D commands (they use X and Y only); selecting objects by clicking.
 - Tests: a box corner found within a few pixels, nothing far away, off when OSNAP is off.
+
+## 3D.5: UCS (2026-12-09)
+
+- `UCS options`: `WORLD`, `ORIGIN x,y,z`, `X|Y|Z angle` (turn about the UCS's own axis, degrees), `3POINT origin xpoint ypoint`, `ZAXIS origin zpoint`. Bad input is logged and nothing changes. A coloured X/Y/Z icon shows at the UCS origin in the 3D view when it is not the world system.
+- Effect: BOX, WEDGE, CYLINDER, CONE, SPHERE, TORUS and PYRAMID read their points in the UCS and build the solid on its axes, then it is moved to world coordinates (one undo step; stored in world coordinates). Clicks in the 3D view land on the UCS plane at `ELEV` and snaps are reported in UCS coordinates.
+- Not done: the UCS applied to 2D commands, ortho and polar tracking, UCSICON on or off and origin placement, naming and saving a UCS, aligning a UCS to a face, PLAN to the UCS, dynamic UCS, and EXTRUDE/REVOLVE/SLICE planes following the UCS (they stay in world coordinates).
+- Kernel: `mcad_cmd::solidcmd::set_frame` (a per-thread frame) and `Camera3::point_on_plane`.
+- Tests: rotation, round trips, three points and refusals in `ucs`; a box under `UCS X 90` sits at the right world place with the right volume; an error is logged.

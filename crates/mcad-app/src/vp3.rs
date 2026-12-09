@@ -61,6 +61,16 @@ impl App {
                     .push("Drag to orbit, middle button to pan, wheel to zoom. PLAN returns to the plan view.".to_string());
                 true
             }
+            "UCS" => {
+                match self.ucs.apply(rest) {
+                    Ok(msg) => {
+                        mcad_cmd::solidcmd::set_frame(self.ucs.frame());
+                        self.log.push(msg);
+                    }
+                    Err(e) => self.log.push(e),
+                }
+                true
+            }
             "ELEV" | "ELEVATION" => {
                 if rest.is_empty() {
                     self.log.push(format!(
@@ -239,6 +249,7 @@ impl App {
             }
         }
         self.draw_triad(&painter, rect, &v);
+        self.draw_ucs_axes(&painter, rect, &v);
         painter.text(
             rect.min + vec2(12.0, 10.0),
             Align2::LEFT_TOP,
@@ -286,18 +297,62 @@ impl App {
                 }
                 if response.clicked() {
                     self.click_z = None;
-                    if let Some((q, _)) = snap {
-                        self.click_z = Some(q[2]);
-                        return Some([q[0], q[1]]);
-                    }
-                    return v
-                        .camera()
-                        .point_on_plane_z(px, py, w, h, self.elevation)
-                        .map(|q| [q[0], q[1]]);
+                    // The point goes to the command in UCS coordinates.
+                    let world = match snap {
+                        Some((q, _)) => Some(q),
+                        None => {
+                            let u = self.ucs;
+                            let o = u.to_world([0.0, 0.0, self.elevation]);
+                            v.camera().point_on_plane(px, py, w, h, o, u.z)
+                        }
+                    };
+                    return world.map(|q| {
+                        let l = self.ucs.to_local(q);
+                        self.click_z = Some(l[2]);
+                        [l[0], l[1]]
+                    });
                 }
             }
         }
         None
+    }
+
+    /// The UCS icon at its origin: X red, Y green, Z blue. Not drawn for the world system.
+    fn draw_ucs_axes(&self, painter: &egui::Painter, rect: Rect, v: &View3) {
+        if self.ucs.is_world() {
+            return;
+        }
+        let (w, h) = (f64::from(rect.width()), f64::from(rect.height()));
+        let cam = v.camera();
+        let len = v.size * 0.12;
+        let u = self.ucs;
+        let Some(o) = cam.project(u.origin, w, h) else {
+            return;
+        };
+        let at = |s: mcad_render::view3::ScreenPoint| {
+            pos2(rect.min.x + s.x as f32, rect.min.y + s.y as f32)
+        };
+        for (axis, color, name) in [
+            (u.x, Color32::from_rgb(230, 70, 70), "X"),
+            (u.y, Color32::from_rgb(80, 200, 90), "Y"),
+            (u.z, Color32::from_rgb(90, 140, 240), "Z"),
+        ] {
+            let tip = [
+                u.origin[0] + axis[0] * len,
+                u.origin[1] + axis[1] * len,
+                u.origin[2] + axis[2] * len,
+            ];
+            if let Some(t) = cam.project(tip, w, h) {
+                painter.line_segment([at(o), at(t)], Stroke::new(2.0_f32, color));
+                painter.text(
+                    at(t),
+                    Align2::LEFT_BOTTOM,
+                    name,
+                    FontId::proportional(11.0),
+                    color,
+                );
+            }
+        }
     }
 
     /// The object snap under pixel (`px`, `py`) of the 3D view: an endpoint or midpoint of the

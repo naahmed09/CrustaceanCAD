@@ -46,6 +46,7 @@ mod selopts;
 mod solidops;
 mod solidsweep;
 mod track;
+pub mod ucs;
 mod units;
 pub mod view3;
 mod vp;
@@ -88,6 +89,8 @@ pub struct App {
     pub view3: Option<view3::View3>,
     /// The height of the drawing plane: clicks in the 3D view land on `Z = elevation`.
     pub elevation: f64,
+    /// The user coordinate system for clicks in the 3D view and the solid commands.
+    pub ucs: ucs::Ucs,
     /// The Z of the last click in the 3D view when it snapped to a point off the drawing plane.
     pub click_z: Option<f64>,
     /// The picture of the solids in the 3D view, with the fingerprint it was drawn for.
@@ -187,6 +190,7 @@ impl App {
     /// A new application with an empty drawing, the drafting ribbon and the default palettes.
     #[must_use]
     pub fn new() -> Self {
+        mcad_cmd::solidcmd::set_frame(ucs::Ucs::WORLD.frame());
         let mut session = Session::new();
         mcad_cmd::dbcmd::install(&mut session);
         session.attach_document(Database::new());
@@ -222,6 +226,7 @@ impl App {
             view: View::default(),
             view3: None,
             elevation: 0.0,
+            ucs: ucs::Ucs::WORLD,
             click_z: None,
             view3_tex: None,
             command_line: String::new(),
