@@ -28,6 +28,8 @@ pub(crate) struct Op {
     face: Option<(Handle, usize)>,
     /// 3DROTATE: the axis (0 = X, 1 = Y, 2 = Z of the UCS), once given.
     axis: Option<usize>,
+    /// 3DALIGN: the points given so far, three on the object then three on the target.
+    pts: Vec<[f64; 3]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +43,7 @@ enum Kind {
     PressPull,
     Move3,
     Rotate3,
+    Align3,
     Interfere,
     Section,
     Flatten,
@@ -58,6 +61,7 @@ impl Kind {
             Kind::PressPull => "PRESSPULL",
             Kind::Move3 => "3DMOVE",
             Kind::Rotate3 => "3DROTATE",
+            Kind::Align3 => "3DALIGN",
             Kind::Interfere => "INTERFERE",
             Kind::Section => "SECTIONPLANE",
             Kind::Flatten => "FLATTEN",
@@ -113,6 +117,64 @@ fn slice_mesh(tris: &[[[f64; 3]; 3]], axis: usize, at: f64) -> Result<Vec<Tris>,
     Ok(out)
 }
 
+type RigidMap = Box<dyn Fn([f64; 3]) -> [f64; 3]>;
+
+/// The rigid motion taking the three source points onto the three destination points: the
+/// first points meet, the first edges line up, and the planes coincide. `None` when either
+/// triple is in a line or the two triangles differ in size (the motion would not be rigid).
+fn align_map(pts: &[[f64; 3]]) -> Option<(RigidMap, RigidMap)> {
+    let [s1, s2, s3, d1, d2, d3] = <[[f64; 3]; 6]>::try_from(pts).ok()?;
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let unit = |a: [f64; 3]| {
+        let l = dot(a, a).sqrt();
+        (l > 1e-12).then(|| [a[0] / l, a[1] / l, a[2] / l])
+    };
+    let basis = |p1: [f64; 3], p2: [f64; 3], p3: [f64; 3]| {
+        let e1 = unit(sub(p2, p1))?;
+        let e3 = unit(cross(e1, sub(p3, p1)))?;
+        let e2 = cross(e3, e1);
+        Some([e1, e2, e3])
+    };
+    let sb = basis(s1, s2, s3)?;
+    let db = basis(d1, d2, d3)?;
+    let size = |a: [f64; 3], b: [f64; 3], c: [f64; 3]| {
+        let ab = dot(sub(b, a), sub(b, a)).sqrt();
+        let ac = dot(sub(c, a), sub(c, a)).sqrt();
+        let bc = dot(sub(c, b), sub(c, b)).sqrt();
+        [ab, ac, bc]
+    };
+    let (u, v) = (size(s1, s2, s3), size(d1, d2, d3));
+    let tol = 1e-6 * u.iter().copied().fold(1.0, f64::max);
+    if (0..3).any(|k| (u[k] - v[k]).abs() > tol) {
+        return None;
+    }
+    // v -> sum over i of db[i] * dot(sb[i], v).
+    let lin = move |x: [f64; 3]| {
+        let mut o = [0.0; 3];
+        for i in 0..3 {
+            let c = dot(sb[i], x);
+            for k in 0..3 {
+                o[k] += db[i][k] * c;
+            }
+        }
+        o
+    };
+    let lin2 = lin;
+    let f = move |p: [f64; 3]| {
+        let r = lin2(sub(p, s1));
+        [d1[0] + r[0], d1[1] + r[1], d1[2] + r[2]]
+    };
+    Some((Box::new(f), Box::new(lin)))
+}
+
 impl Op {
     /// True once the command has its solids and waits for typed answers (SLICE's plane, the
     /// size and the edge ends of CHAMFEREDGE and FILLETEDGE).
@@ -120,7 +182,7 @@ impl Op {
         match self.kind {
             Kind::Slice | Kind::Section | Kind::Chamfer | Kind::Fillet => self.base.is_some(),
             Kind::PressPull => self.face.is_some(),
-            Kind::Move3 | Kind::Rotate3 => self.base.is_some(),
+            Kind::Move3 | Kind::Rotate3 | Kind::Align3 => self.base.is_some(),
             _ => false,
         }
     }
@@ -134,7 +196,7 @@ impl Op {
     pub(crate) fn wants_point(&self) -> bool {
         match self.kind {
             Kind::Chamfer | Kind::Fillet => self.size.is_some(),
-            Kind::Move3 => self.base.is_some(),
+            Kind::Move3 | Kind::Align3 => self.base.is_some(),
             Kind::Rotate3 => self.axis.is_some() && self.first.is_none(),
             _ => false,
         }
@@ -171,6 +233,7 @@ impl App {
             "PRESSPULL" => Kind::PressPull,
             "3DMOVE" => Kind::Move3,
             "3DROTATE" => Kind::Rotate3,
+            "3DALIGN" => Kind::Align3,
             "INTERFERE" => Kind::Interfere,
             "SECTIONPLANE" => Kind::Section,
             "FLATTEN" => Kind::Flatten,
@@ -183,8 +246,9 @@ impl App {
             first: None,
             face: None,
             axis: None,
+            pts: Vec::new(),
         };
-        if matches!(kind, Kind::Move3 | Kind::Rotate3) {
+        if matches!(kind, Kind::Move3 | Kind::Rotate3 | Kind::Align3) {
             if self.selected_handles().is_empty() {
                 self.prompt = "Select objects:".to_string();
                 self.pending = Some(Pending::Solid(op));
@@ -219,7 +283,7 @@ impl App {
 
     /// Enter was pressed: take the selection for the current step.
     pub(crate) fn solid_op_enter(&mut self, mut op: Op) {
-        if matches!(op.kind, Kind::Move3 | Kind::Rotate3) {
+        if matches!(op.kind, Kind::Move3 | Kind::Rotate3 | Kind::Align3) {
             self.move3_enter(op);
             return;
         }
@@ -296,7 +360,7 @@ impl App {
             self.press_input(op, text);
             return;
         }
-        if matches!(op.kind, Kind::Move3 | Kind::Rotate3) {
+        if matches!(op.kind, Kind::Move3 | Kind::Rotate3 | Kind::Align3) {
             self.move3_input(op, text);
             return;
         }
@@ -372,7 +436,9 @@ impl App {
         }
         self.log.push(format!("{} found", chosen.len()));
         op.base = Some(chosen);
-        self.prompt = if op.kind == Kind::Move3 {
+        self.prompt = if op.kind == Kind::Align3 {
+            "Specify the 1st source point (click a snap or type x,y,z):".to_string()
+        } else if op.kind == Kind::Move3 {
             "Specify base point (click a snap or type x,y,z):".to_string()
         } else {
             "Specify the rotation axis [X/Y/Z] <Z>:".to_string()
@@ -460,6 +526,28 @@ impl App {
             return;
         };
         let world = self.ucs.to_world(local);
+        if op.kind == Kind::Align3 {
+            op.pts.push(world);
+            let n = op.pts.len();
+            if n < 6 {
+                let what = if n < 3 { "source" } else { "destination" };
+                let msg = format!(
+                    "Specify the {} {what} point:",
+                    ["1st", "2nd", "3rd", "1st", "2nd", "3rd"][n.min(5)]
+                );
+                ask(self, op, "", &msg);
+                return;
+            }
+            self.prompt.clear();
+            match align_map(&op.pts) {
+                Some((f, lin)) => self.apply_rigid(&op, &f, &lin, "3DALIGN"),
+                None => self.log.push(
+                    "3DALIGN: the points must not be in a line, and each triangle needs the same size."
+                        .to_string(),
+                ),
+            }
+            return;
+        }
         let Some(first) = op.first else {
             op.first = Some(world);
             let prompt = if op.kind == Kind::Move3 {
@@ -1346,5 +1434,53 @@ mod tests {
             .filter(|(_, e)| matches!(e, Entity::Line(_)))
             .count();
         assert!(n >= 4, "{n} {:?}", app.log);
+    }
+
+    #[test]
+    fn align3_brings_one_face_onto_another_plane() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "2,2", "1"]);
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        // The bottom corner triangle (0,0,0) (2,0,0) (0,2,0) goes onto the plane x = 5 standing up.
+        make(
+            &mut app,
+            &[
+                "3DALIGN", "0,0,0", "2,0,0", "0,2,0", "5,0,0", "5,2,0", "5,0,2",
+            ],
+        );
+        let (lo, hi) = lo_hi(&solids(&app)[0].1);
+        assert!(
+            (lo[0] - 4.0).abs() < 1e-9 || (lo[0] - 5.0).abs() < 1e-9,
+            "{lo:?} {hi:?} {:?}",
+            app.log
+        );
+        // The 2x2 face now stands in a plane of constant x, so the x extent is the box height.
+        assert!(((hi[0] - lo[0]) - 1.0).abs() < 1e-9, "{lo:?} {hi:?}");
+        assert!(((hi[1] - lo[1]) - 2.0).abs() < 1e-9 && ((hi[2] - lo[2]) - 2.0).abs() < 1e-9);
+        app.submit("U");
+        let (lo, _) = lo_hi(&solids(&app)[0].1);
+        assert!(lo[0].abs() < 1e-9);
+    }
+
+    #[test]
+    fn align3_refuses_unequal_triangles() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "2,2", "1"]);
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        make(
+            &mut app,
+            &[
+                "3DALIGN", "0,0,0", "2,0,0", "0,2,0", "5,0,0", "9,0,0", "5,4,0",
+            ],
+        );
+        assert!(
+            app.log.iter().any(|l| l.contains("3DALIGN:")),
+            "{:?}",
+            app.log
+        );
+        let (lo, _) = lo_hi(&solids(&app)[0].1);
+        assert!(lo[0].abs() < 1e-9);
     }
 }

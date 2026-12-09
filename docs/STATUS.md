@@ -1308,3 +1308,12 @@ not the live section object of the reference application: it does not update whe
 changes, and there is no tilted plane yet. `FLATTEN` draws the visible edges of the chosen solids
 seen from above as 2D lines (sampled hidden-line removal, accurate to one sample step); the
 solids stay. Both are one undo step.
+
+## 3DALIGN
+
+`3DALIGN` takes the selection, then three points on the object and three points on the target
+(UCS coordinates, clicked or typed), and moves the objects rigidly so the first points meet, the
+first edges line up and the two planes coincide. The two triangles must be the same size, as the
+motion is a pure move and rotation (no scaling); otherwise the command says so and changes
+nothing. The reference application also accepts one or two point pairs; here all three are
+needed. One undo step.

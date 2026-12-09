@@ -539,9 +539,8 @@ impl App {
                     .push("Drag with the left button to pan. Press Esc to exit.".to_string());
             }
             "UNION" | "SUBTRACT" | "INTERSECT" | "SLICE" | "CHAMFEREDGE" | "FILLETEDGE"
-            | "PRESSPULL" | "3DMOVE" | "3DROTATE" | "INTERFERE" | "SECTIONPLANE" | "FLATTEN" => {
-                self.start_solid_op(&resolved)
-            }
+            | "PRESSPULL" | "3DMOVE" | "3DROTATE" | "3DALIGN" | "INTERFERE" | "SECTIONPLANE"
+            | "FLATTEN" => self.start_solid_op(&resolved),
             "EXTRUDE" | "REVOLVE" | "LOFT" | "SWEEP" => self.start_sweep(&resolved),
             "ERASE" => {
                 if self.selected_handles().is_empty() {
