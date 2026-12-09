@@ -1244,3 +1244,10 @@ DIVIDE and MEASURE put point objects along a line, arc, circle or polyline (equa
 - Kernel: `mcad_brep::solids::sweep_mesh` (parallel transport, closed and outward check).
 - Not done: closed paths, twist and scale along the path, a guide curve, picking the start point or the outline's placement on the path, surface sweeps, and a path made of several separate objects (join them with PEDIT first). A path that doubles back, or crosses its own sweep, is refused.
 - Tests: straight paths in three directions (volume area times length), a bent path, refusals, a circle swept along a line against the cylinder volume with undo, a bad path asking again.
+
+## 3D.9 (part): PRESSPULL (2026-12-09)
+
+- `PRESSPULL`: the 3D view shows (it switches to it if needed), click a flat face of a solid, then type the distance. Positive pulls the face out and adds material; negative pushes it in and removes it. One undo step. The face is every coplanar triangle joined across shared edges; it must have one outline with no hole. A refused request (a zero distance, a face with a hole, pushing past the solid) changes nothing and the log says why.
+- Kernel: `mcad_brep::solids::flat_face` (the face region and its outline) and `press_pull` (a prism over the face, joined or cut with the mesh boolean; the prism reaches 0.1% into the solid so its end does not lie on the face).
+- Not done: faces with holes, curved faces (the facets of a cylinder's side count as separate small faces), dragging with live preview, a click inside a bounded area of a flat drawing (the classic form), and tapered push-pull.
+- Tests: a box top and a side pulled and pushed (exact volumes), refusals, and the whole command in the app with a pick through the view ray, a bad distance and undo.

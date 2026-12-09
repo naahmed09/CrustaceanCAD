@@ -1188,3 +1188,169 @@ pub fn sweep_mesh(profile: &[[f64; 2]], path: &[[f64; 3]]) -> Result<Vec<Tri>, S
     }
     Ok(tris)
 }
+
+fn quant(p: [f64; 3], q: f64) -> (i64, i64, i64) {
+    (
+        (p[0] / q).round() as i64,
+        (p[1] / q).round() as i64,
+        (p[2] / q).round() as i64,
+    )
+}
+
+/// The flat face of the closed mesh `tris` that triangle `start` belongs to: every triangle
+/// reached over shared edges that lies in the same plane. Returns the triangle indices and the
+/// outer outline as 3D points in order (as the triangles run, counter-clockwise from outside).
+///
+/// # Errors
+///
+/// A message when `start` is not a triangle, or the face has holes or touches itself (its
+/// outline is not one simple loop).
+pub fn flat_face(tris: &[Tri], start: usize) -> Result<(Vec<usize>, Vec<[f64; 3]>), String> {
+    use std::collections::{HashMap, HashSet};
+    let t0 = tris.get(start).ok_or("no such triangle")?;
+    let normal = |t: &Tri| {
+        let (u, w) = (v3_sub(t[1], t[0]), v3_sub(t[2], t[0]));
+        v3_unit(v3_cross(u, w))
+    };
+    let n0 = normal(t0).ok_or("the triangle has no area")?;
+    let mut scale = 0.0_f64;
+    for p in tris.iter().flatten() {
+        for k in 0..3 {
+            scale = scale.max(p[k].abs());
+        }
+    }
+    let q = 1e-9 * scale.max(1.0);
+    let d0 = v3_dot(n0, t0[0]);
+    let coplanar = |t: &Tri| {
+        normal(t).is_some_and(|n| v3_dot(n, n0) > 1.0 - 1e-9)
+            && t.iter()
+                .all(|p| (v3_dot(n0, *p) - d0).abs() < 1e-7 * scale.max(1.0))
+    };
+    // Triangles by directed edge, to walk across shared edges.
+    let mut by_edge: HashMap<((i64, i64, i64), (i64, i64, i64)), usize> = HashMap::new();
+    for (i, t) in tris.iter().enumerate() {
+        for k in 0..3 {
+            by_edge.insert((quant(t[k], q), quant(t[(k + 1) % 3], q)), i);
+        }
+    }
+    let mut region: Vec<usize> = vec![start];
+    let mut seen: HashSet<usize> = HashSet::from([start]);
+    let mut at = 0;
+    while at < region.len() {
+        let t = &tris[region[at]];
+        at += 1;
+        for k in 0..3 {
+            // The neighbour across edge a->b holds b->a.
+            if let Some(&j) = by_edge.get(&(quant(t[(k + 1) % 3], q), quant(t[k], q))) {
+                if !seen.contains(&j) && coplanar(&tris[j]) {
+                    seen.insert(j);
+                    region.push(j);
+                }
+            }
+        }
+    }
+    // Boundary edges: those whose reverse is not inside the region.
+    let mut next: HashMap<(i64, i64, i64), [f64; 3]> = HashMap::new();
+    let mut at_key: HashMap<(i64, i64, i64), [f64; 3]> = HashMap::new();
+    let mut starts: Vec<(i64, i64, i64)> = Vec::new();
+    for &i in &region {
+        let t = &tris[i];
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let rev = by_edge.get(&(quant(b, q), quant(a, q)));
+            if rev.is_some_and(|j| seen.contains(j)) {
+                continue;
+            }
+            let ka = quant(a, q);
+            if next.insert(ka, b).is_some() {
+                return Err("the face touches itself".to_string());
+            }
+            at_key.insert(ka, a);
+            starts.push(ka);
+        }
+    }
+    let first = *starts.first().ok_or("the face has no outline")?;
+    let mut loop_pts = vec![at_key[&first]];
+    let mut cur = quant(next[&first], q);
+    let mut guard = 0;
+    while cur != first {
+        loop_pts.push(*at_key.get(&cur).ok_or("the face outline is broken")?);
+        cur = quant(*next.get(&cur).ok_or("the face outline is broken")?, q);
+        guard += 1;
+        if guard > starts.len() + 1 {
+            return Err("the face outline is broken".to_string());
+        }
+    }
+    if loop_pts.len() != starts.len() {
+        return Err("the face has a hole or several outlines".to_string());
+    }
+    Ok((region, loop_pts))
+}
+
+/// Pushes or pulls the flat face holding triangle `start` by `distance` along its outward
+/// normal (positive pulls out and adds material, negative pushes in and removes it). The face
+/// must be a plain face with one outline. The result is a boolean of the solid and a prism over
+/// the face, so the solid must be valid for [`mesh_boolean`].
+///
+/// # Errors
+///
+/// A message when the face is not usable, the distance is zero, or the boolean fails.
+pub fn press_pull(tris: &[Tri], start: usize, distance: f64) -> Result<Vec<Tri>, String> {
+    if !distance.is_finite() || distance == 0.0 {
+        return Err("the distance must be a non-zero number".to_string());
+    }
+    let (_, outline) = flat_face(tris, start)?;
+    let t0 = &tris[start];
+    let n = v3_unit(v3_cross(v3_sub(t0[1], t0[0]), v3_sub(t0[2], t0[0]))).ok_or("no normal")?;
+    // A frame u, v, n with u x v = n, so the prism comes out the right way round.
+    let helper = if n[2].abs() < 0.9 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let u = v3_unit(v3_cross(helper, n)).ok_or("no frame")?;
+    let v = v3_cross(n, u);
+    let origin = outline[0];
+    let poly: Vec<[f64; 2]> = outline
+        .iter()
+        .map(|p| {
+            let d = v3_sub(*p, origin);
+            [v3_dot(d, u), v3_dot(d, v)]
+        })
+        .collect();
+    // The prism reaches a little into the solid, so its end does not lie on the face.
+    let extent = outline
+        .iter()
+        .map(|p| {
+            ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2))
+                .sqrt()
+        })
+        .fold(0.0_f64, f64::max)
+        .max(distance.abs());
+    let lap = 1e-3 * extent;
+    let (z0, h) = if distance > 0.0 {
+        (-lap, distance + lap)
+    } else {
+        (distance, -distance + lap)
+    };
+    let prism = extrude_mesh(&poly, h)?;
+    let back = |p: [f64; 3]| {
+        let z = p[2] + z0;
+        [
+            origin[0] + u[0] * p[0] + v[0] * p[1] + n[0] * z,
+            origin[1] + u[1] * p[0] + v[1] * p[1] + n[1] * z,
+            origin[2] + u[2] * p[0] + v[2] * p[1] + n[2] * z,
+        ]
+    };
+    let prism: Vec<Tri> = prism.iter().map(|t| t.map(back)).collect();
+    let op = if distance > 0.0 {
+        BoolOp::Union
+    } else {
+        BoolOp::Subtract
+    };
+    let out = mesh_boolean(tris, &prism, op)?;
+    if out.is_empty() {
+        return Err("nothing is left of the solid".to_string());
+    }
+    Ok(out)
+}
