@@ -1161,3 +1161,6 @@ STRETCH takes a crossing polygon (CP). BREAK accepts `@` (break at the first poi
 - Kernel: `mcad_brep::solids::mass_properties`, exact for the mesh (signed tetrahedra); curved solids are faceted so values are slightly under analytic ones.
 - Not done: SECTIONPLANE, FLATTEN, SLICE, INTERFERE, principal axes and radii of gyration.
 - Tests: box inertia and centroid in the kernel; MASSPROP command in the app.
+
+## Selection options (2026-12-09)
+At any "Select objects" prompt (ERASE, MOVE, COPY, ROTATE, SCALE, MIRROR, JOIN, ARRAY, PEDIT, clipboard commands) you can type `P` (the last selection that was cleared), `L` (the newest object) or `ALL`. SELECTSIMILAR selects every object with the type and layer of the selected ones. QSELECT asks for an object type and then a layer on the command line. Not done: Fence, WPolygon and CPolygon at a selection prompt, Remove and Add modes, QSELECT property filters (colour, linetype, and so on), and a QSELECT dialog.

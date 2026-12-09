@@ -187,6 +187,9 @@ impl App {
 
     /// Replaces the selection set.
     pub(crate) fn set_selected(&mut self, v: Vec<Handle>) {
+        if v.is_empty() && !self.selected.is_empty() {
+            self.prev_selection = self.selected.clone();
+        }
         self.selection = v.last().copied();
         self.selected = v;
     }
