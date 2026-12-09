@@ -1222,3 +1222,10 @@ DIVIDE and MEASURE put point objects along a line, arc, circle or polyline (equa
 - With no command waiting for a point, a click in the 3D view picks the object under the cursor: a line, curve or point within 8 pixels first, then the nearest solid face the view ray hits, then a solid's edge within 6 pixels. Shift adds or removes; a click on nothing clears. Selected objects draw blue and thick (a selected solid shows its edges even when shaded). The selection works as the noun for the next command (MASSPROP, SLICE, CHAMFEREDGE, UNION and so on) and while a command asks to select objects.
 - Not done: window and crossing selection by dragging in 3D (a drag orbits), cycling through overlapping objects, selection of sub-objects (faces and edges).
 - Tests: a solid hit through its face, a line near its screen position, nothing at an empty corner, and the picked solid used by MASSPROP.
+
+## 3D.9 (part): booleans on solids with through-holes (2026-12-09)
+
+- UNION, SUBTRACT, INTERSECT and SLICE now accept solids with holes through them: a torus, a washer from REVOLVE, or the result of drilling a hole all the way through. The kernel's check (`Body::validate_with_holes`) accepts any genus; the face-splitting and classification never depended on it. A mesh of several separate pieces (Euler characteristic above 2) is still refused as an input, and a result with several pieces is allowed.
+- Tests: torus against a box with the union/intersect/difference volume identities (`V(A∪B) + V(A∩B) = V(A) + V(B)`), and a torus cut by a box in the app.
+- Still refused: self-touching inputs where two faces touch along an edge, and tolerance trouble on nearly coplanar faces.
+- 2D commands and the UCS: not done on purpose. Plan entities have no plane of their own (they live at Z = 0), so a 2D command on a tilted UCS would need an object coordinate system on every plan entity first. That is a data-model change and is left until it can be designed with the DXF/DWG round trip in mind.

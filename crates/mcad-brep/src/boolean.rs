@@ -116,8 +116,8 @@ impl Mesh {
 /// Returns [`BooleanError::Body`] when an input is not closed and oriented, and
 /// [`BooleanError::Degenerate`] when a face cannot be triangulated.
 pub fn boolean(a: &Body, b: &Body, op: Op) -> Result<Mesh, BooleanError> {
-    a.validate()?;
-    b.validate()?;
+    a.validate_with_holes()?;
+    b.validate_with_holes()?;
     let scale = diagonal(a).max(diagonal(b)).max(1.0);
     let eps = 1e-9 * scale;
     let tris_a = triangulate(a)?;
@@ -631,7 +631,7 @@ pub fn mesh_to_body(mesh: &Mesh, tol: f64) -> Result<Body, BooleanError> {
 /// Returns [`BooleanError::Body`] when the body is not closed and oriented, and
 /// [`BooleanError::Degenerate`] when a face cannot be triangulated.
 pub fn to_mesh(body: &Body) -> Result<Mesh, BooleanError> {
-    body.validate()?;
+    body.validate_with_holes()?;
     Ok(Mesh {
         triangles: triangulate(body)?,
     })

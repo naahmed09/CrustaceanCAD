@@ -208,6 +208,21 @@ impl Body {
     ///
     /// Returns the first [`TopologyError`] found.
     pub fn validate(&self) -> Result<(), TopologyError> {
+        self.validate_genus(false)
+    }
+
+    /// Like [`Body::validate`], but a body with holes through it is allowed: the Euler
+    /// characteristic may be `2 - 2 * genus` for any genus (a torus has 0). More than one piece
+    /// (a characteristic above 2) is still refused.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first [`TopologyError`] found.
+    pub fn validate_with_holes(&self) -> Result<(), TopologyError> {
+        self.validate_genus(true)
+    }
+
+    fn validate_genus(&self, holes: bool) -> Result<(), TopologyError> {
         let mut used = vec![false; self.vertices.len()];
         for (face, ring) in self.faces.iter().enumerate() {
             if ring.len() < 3 {
@@ -236,7 +251,13 @@ impl Body {
             }
         }
         let (v, e, f) = (self.vertices.len(), undirected.len(), self.faces.len());
-        if v as i64 - e as i64 + f as i64 != 2 {
+        let chi = v as i64 - e as i64 + f as i64;
+        let ok = if holes {
+            chi <= 2 && chi % 2 == 0
+        } else {
+            chi == 2
+        };
+        if !ok {
             return Err(TopologyError::Euler { v, e, f });
         }
         Ok(())

@@ -500,14 +500,11 @@ mod tests {
     #[test]
     fn a_failed_operation_changes_nothing_and_says_why() {
         let mut app = App::new();
-        make(
-            &mut app,
-            &["TORUS", "0,0", "5", "1", "BOX", "0,0", "1,1", "1"],
-        );
+        make(&mut app, &["BOX", "0,0", "1,1", "1"]);
         let all: Vec<Handle> = solids(&app).iter().map(|(h, _)| *h).collect();
         app.set_selected(all);
         app.submit("UNION");
-        assert_eq!(solids(&app).len(), 2, "both solids are still there");
+        assert_eq!(solids(&app).len(), 1, "the solid is still there");
         assert!(
             app.log.iter().any(|l| l.contains("UNION failed")),
             "{:?}",
@@ -720,5 +717,25 @@ mod tests {
             "{:?}",
             app.log
         );
+    }
+
+    #[test]
+    fn a_torus_can_be_cut_by_a_box() {
+        let mut app = App::new();
+        make(
+            &mut app,
+            &["TORUS", "0,0", "5", "1", "BOX", "4,-1", "6,1", "4"],
+        );
+        // The box stands at x 4..6, y -1..1, from Z = 0 up: it crosses the tube's upper half.
+        let all: Vec<Handle> = solids(&app).iter().map(|(h, _)| *h).collect();
+        let torus = all[0];
+        app.set_selected(vec![torus]);
+        make(&mut app, &["SUBTRACT"]);
+        let boxh = all[1];
+        app.set_selected(vec![boxh]);
+        make(&mut app, &[""]);
+        let s = solids(&app);
+        assert_eq!(s.len(), 1, "{:?}", app.log);
+        assert!(s[0].1.volume() < mcad_brep::solids::torus_volume(5.0, 1.0));
     }
 }

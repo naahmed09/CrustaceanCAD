@@ -154,10 +154,24 @@ mod boolean_cases {
     }
 
     #[test]
-    fn a_torus_is_refused_and_a_bad_input_is_named() {
+    fn a_torus_takes_part_in_booleans_and_a_bad_input_is_named() {
         let t = torus_mesh(5.0, 1.0, 24).unwrap();
-        let b = box_mesh(1.0, 1.0, 1.0).unwrap();
-        assert!(mesh_boolean(&t, &b, BoolOp::Union).is_err());
+        // A box across the ring at x = 5, so it cuts the tube.
+        let b = translate(&box_mesh(2.0, 2.0, 4.0).unwrap(), [4.0, -1.0, -2.0]);
+        let (vt, vb) = (volume(&t), volume(&b));
+        let u = mesh_boolean(&t, &b, BoolOp::Union).expect("union");
+        let i = mesh_boolean(&t, &b, BoolOp::Intersect).expect("intersect");
+        let d = mesh_boolean(&t, &b, BoolOp::Subtract).expect("subtract");
+        assert!(is_closed_oriented(&u) && is_closed_oriented(&i) && is_closed_oriented(&d));
+        assert!(
+            (volume(&u) + volume(&i) - vt - vb).abs() < 1e-6 * vt,
+            "union identity"
+        );
+        assert!(
+            (volume(&d) - (vt - volume(&i))).abs() < 1e-6 * vt,
+            "difference identity"
+        );
+        assert!(volume(&i) > 0.0 && volume(&d) < vt);
         let mut open = box_mesh(1.0, 1.0, 1.0).unwrap();
         open.pop();
         let e = mesh_boolean(&open, &b, BoolOp::Union).unwrap_err();
