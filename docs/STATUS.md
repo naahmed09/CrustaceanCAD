@@ -1115,3 +1115,10 @@ BEDIT, BSAVE, BCLOSE, ATTDEF and EATTEDIT work. BEDIT draws the block's items as
 
 ## Editing options (2026-12-09)
 STRETCH takes a crossing polygon (CP). BREAK accepts `@` (break at the first point) and `F` (new first point), and BREAKATPOINT splits a line at one point with no gap. ARRAY has a path type (PA, or the ARRAYPATH drop-down item): pick a line, arc, circle or polyline and the number of items; copies are spaced evenly along the path. Limits: path array does not rotate items to follow the path, items are plain copies (not associative), BREAK still works on lines only. PEDIT Width, Edit vertex, Fit, Spline, Decurve and Ltype gen remain unavailable (polylines have no width in the model).
+## 3D.2: 3D view mode (2026-12-09)
+
+- `mcad-app::view3` holds the 3D view state (`View3`: target, size, yaw, pitch, parallel or perspective) and pure helpers: preset views (TOP, BOTTOM, FRONT, BACK, LEFT, RIGHT, SW/SE/NE/NW isometric), orbit, pan, zoom, fit, wireframe polylines of entities, and projection with near-plane clipping. It uses `mcad_render::view3::Camera3`.
+- `mcad-app::vp3` draws it: wireframe of every visible entity (flat ones at Z = 0, 3D lines and points at their Z), the axis triad, and the nav bar and NavCube. Drag orbits, middle button pans, the wheel zooms, a middle double click fits.
+- Commands: `3DORBIT` (alias 3DO) shows it, `PLAN` returns to the plan view, `VIEW3D <name>` sets a preset, `PERSPECTIVE` toggles projection. The ribbon View > Top/Bottom/Front now run VIEW3D. NavCube edges and corners enter the 3D view; its home button returns to plan.
+- Not done: picking, selection, snaps and point entry in the 3D view (the 2D tools are off there until PLAN; planned in 3D.4), hidden-line and shaded display (3D.10), a perspective option on the NavCube, the grid on the ground plane.
+- Tests: 10 unit tests in `view3` (preset axes, isometric equal foreshortening, orbit/pan/zoom, near-plane clip) and an app test that runs the commands and draws frames.
