@@ -1263,3 +1263,9 @@ Plan for 2D commands following the UCS, in small steps, using the DXF object coo
 
 - Not done in this step: ellipses and splines (DXF stores them in world coordinates with their own normal), lines (2D lines have no plane; a tilted line is a 3D line), hatch and dimension planes, and any change to how the plan view draws them.
 - Tests: arbitrary axis rules, round trips of points through a plane, reading and writing the groups; DXF ASCII and binary round trips keep normal and elevation for circle and polyline; a tilted circle in the 3D view.
+
+## UCS data model, step 2: the plan view and picking see tilted entities (2026-12-09)
+
+- An entity in a tilted object plane (a circle, arc, polyline or text with a normal other than world Z, or a non-zero elevation) now draws in the plan view as its projection onto the world XY plane, and is picked, window-selected and snapped to by that projection (`view3::plan_standin`). Before this, it drew and picked at its raw 2D coordinates, as if it lay in the world plane. The entity itself is never replaced by the projection.
+- Not done: editing such entities (grips, MOVE, TRIM and the like still work on the raw 2D coordinates, so use them only on entities in the world plane), the properties list showing the plane, hatches and dimensions on planes, and the 3D-aware snaps for centre and quadrant on a tilted circle.
+- Test: a circle in a plane with normal Y at elevation 5 is picked on its projected segment and not where the flat circle would be.

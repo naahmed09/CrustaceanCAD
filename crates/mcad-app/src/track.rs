@@ -257,9 +257,14 @@ impl App {
             .db
             .objects()
             .filter_map(|o| match &o.kind {
-                mcad_db::ObjectKind::Entity { geometry, .. } => pick::distance(geometry, p)
-                    .filter(|d| *d <= tol)
-                    .map(|d| (d, o.handle)),
+                mcad_db::ObjectKind::Entity {
+                    geometry, extra, ..
+                } => {
+                    let flat = crate::view3::plan_standin(geometry, extra);
+                    pick::distance(flat.as_ref().unwrap_or(geometry), p)
+                        .filter(|d| *d <= tol)
+                        .map(|d| (d, o.handle))
+                }
                 _ => None,
             })
             .collect();

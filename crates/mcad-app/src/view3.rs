@@ -259,6 +259,34 @@ fn wire_polylines_flat(e: &Entity) -> Vec<Vec<[f64; 3]>> {
     }
 }
 
+/// What the plan view (looking down the world Z axis) sees of an entity that lies in a tilted
+/// object plane: a polyline (or a point) of its outline dropped onto the world XY plane, or
+/// `None` when the entity is in the world plane and draws as it is. This is for drawing and
+/// picking only; the entity itself is never replaced by it.
+#[must_use]
+pub fn plan_standin(e: &Entity, extra: &[(i32, mcad_db::RawValue)]) -> Option<Entity> {
+    if mcad_db::plane::plane_of(e, extra).is_world() {
+        return None;
+    }
+    let lines = wire_polylines_in(e, extra);
+    let line = lines.first()?;
+    let pts: Vec<mcad_geom::Point2> = line
+        .iter()
+        .map(|p| mcad_geom::Point2::new(p[0], p[1]))
+        .collect();
+    match pts.as_slice() {
+        [] => None,
+        [p] => Some(Entity::Point(*p)),
+        _ => Some(Entity::Polyline(mcad_geom::Polyline2 {
+            vertices: pts
+                .into_iter()
+                .map(|point| mcad_geom::Vertex2 { point, bulge: 0.0 })
+                .collect(),
+            closed: false,
+        })),
+    }
+}
+
 /// The box around the wireframes of `entities`, or `None` when there are no points.
 #[must_use]
 pub fn bounds<'a>(entities: impl Iterator<Item = &'a Entity>) -> Option<([f64; 3], [f64; 3])> {
@@ -520,5 +548,38 @@ mod tests {
         assert!(wire_polylines_in(&c, &[])[0].iter().all(|p| p[2] == 0.0));
         let (lo, hi) = bounds_in([(&c, extra.as_slice())].into_iter()).expect("bounds");
         assert!((lo[1] - 5.0).abs() < 1e-9 && (hi[1] - 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_plan_view_sees_a_tilted_circle_as_its_projection() {
+        use mcad_db::{ObjectKind, RawValue};
+        let mut app = crate::App::new();
+        let extra = vec![
+            (210, RawValue::Real(0.0)),
+            (220, RawValue::Real(1.0)),
+            (230, RawValue::Real(0.0)),
+            (30, RawValue::Real(5.0)),
+        ];
+        let doc = app.session.document_mut().expect("document");
+        let h = doc
+            .db
+            .insert(
+                ObjectKind::Entity {
+                    geometry: Entity::Circle(mcad_geom::Circle2 {
+                        center: mcad_geom::Point2::new(1.0, 2.0),
+                        radius: 3.0,
+                    }),
+                    layer: "0".to_string(),
+                    extra,
+                },
+                None,
+            )
+            .expect("insert");
+        // Seen from above it is a segment on y = 5 from x = -4 to x = 2.
+        assert_eq!(app.pick([-1.0, 5.0], 0.1), Some(h));
+        assert_eq!(app.pick([-4.0, 5.0], 0.1), Some(h));
+        // Where the flat circle would have been, there is nothing.
+        assert_eq!(app.pick([4.0, 2.0], 0.1), None);
+        assert_eq!(app.pick([1.0, 5.0], 0.1), Some(h));
     }
 }

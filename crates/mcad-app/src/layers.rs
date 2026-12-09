@@ -695,9 +695,12 @@ impl App {
             .objects()
             .filter_map(|o| match &o.kind {
                 ObjectKind::Entity {
-                    geometry, layer, ..
+                    geometry,
+                    layer,
+                    extra,
                 } if self.layer_visible(layer) && !(unlocked && self.layer_locked(layer)) => {
-                    pick::distance(geometry, p)
+                    let flat = crate::view3::plan_standin(geometry, extra);
+                    pick::distance(flat.as_ref().unwrap_or(geometry), p)
                         .filter(|d| *d <= tol)
                         .map(|d| (d, o.handle))
                 }
