@@ -1098,6 +1098,8 @@ PEDIT works on polylines, and turns a line or arc into one when asked: Close or 
 - DDEDIT (alias ED, Annotate > Text > Edit Text) changes the text of multiline text or single-line text: pick it, then type the new text (Enter keeps it). TABLEDIT (alias TE, Annotate > Tables > Edit Cell) picks a table cell and sets its text, or inserts or deletes the row or column (IR, IC, DR, DC); it repeats until Enter. Each change is one undo step.
 - Not done: an in-place editor, text formatting from the keyboard, cell merging, resizing rows and columns by dragging, editing rotated single-line text.
 
+## Block editor and attributes (2026-12-08)
+BEDIT, BSAVE, BCLOSE, ATTDEF and EATTEDIT work. BEDIT draws the block's items as ordinary entities (attribute definitions as text showing the tag); BSAVE or BCLOSE turns everything added since back into the block and redraws every insert of it (one undo step). ATTDEF (tag, default value, position) works while a block is open. EATTEDIT picks an inserted block, or uses a selected one, and asks for each attribute value. Limits: the rest of the drawing stays visible and editable while a block is open; one block open at a time; ATTDEF needs an open block and has no mode flags or prompt text; BATTMAN, ATTSYNC and block-editor parameters, actions and palettes are not available; nested inserts are kept but not shown while editing.
 ## 3D.1: 3D points and lines in the database (2026-12-08)
 
 - `Entity::Line3 { a, b }` and `Entity::Point3(p)` hold Z values. DXF LINE and POINT read as these only when a Z (group 30 or 31) is non-zero; zero or missing Z stays `Entity::Line` and `Entity::Point`, so existing 2D files round-trip unchanged. The writer emits 30 and 31.

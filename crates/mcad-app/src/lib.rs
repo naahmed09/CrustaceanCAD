@@ -26,6 +26,7 @@ use mcad_ui::palette::{default_palettes, drop_tool};
 use mcad_ui::ribbon::drafting_ribbon;
 use mcad_ui::shell::{self, ConflictAction, ShellState};
 
+mod bedit;
 mod clip;
 mod cons_ui;
 mod edit;
@@ -117,6 +118,8 @@ pub struct App {
     chamfer_d: (f64, f64),
     /// Groups made with GROUP, for this session.
     groups: Vec<Vec<Handle>>,
+    /// The block open in BEDIT, if any.
+    block_edit: Option<bedit::Edit>,
     file: file::FileState,
     clipboard: clip::Clipboard,
     /// Object snap tracking and selection cycling state.
@@ -140,6 +143,7 @@ enum Pending {
     Edit(edit::Op),
     Edit2(edit2::Op),
     Inquiry(inquiry::Op),
+    Block(bedit::Op),
     Mode(&'static str),
     SaveAs,
     PlotName(plot::Format),
@@ -219,6 +223,7 @@ impl App {
             fillet_radius_pending: false,
             chamfer_d: (0.0, 0.0),
             groups: Vec::new(),
+            block_edit: None,
             file: file::FileState::default(),
             clipboard: clip::Clipboard::default(),
             track: track::TrackState::default(),
@@ -396,6 +401,7 @@ impl App {
                 Pending::Edit(op) => self.edit_input(op, text),
                 Pending::Edit2(op) => self.edit2_input(op, text),
                 Pending::Inquiry(op) => self.inquiry_input(op, text),
+                Pending::Block(op) => self.block_input(op, text),
                 Pending::Layer(op) => self.layer_input(op, text),
                 Pending::Match(stage) => self.match_input(&stage, text),
                 Pending::Mode(name) => {
@@ -467,6 +473,7 @@ impl App {
                     self.start_inquiry(kind);
                 }
             }
+            "BEDIT" | "BSAVE" | "BCLOSE" | "ATTDEF" | "EATTEDIT" => self.start_block_cmd(&resolved),
             "LIST" => self.list_selection(),
             "GROUP" => self.group_selection(),
             "UNGROUP" => self.ungroup_selection(),
@@ -625,7 +632,13 @@ impl App {
                 ))
         ) {
             self.layer_click(point);
-        } else if matches!(self.pending, Some(Pending::Inquiry(_))) {
+        } else if matches!(&self.pending, Some(Pending::Block(op)) if op.picking()) {
+            let tol = PICK_RADIUS_PX / self.view.px_per_unit;
+            let hit = self.pick_for_click(point, tol);
+            if let Some(Pending::Block(op)) = self.pending.take() {
+                self.block_pick(op, hit);
+            }
+        } else if matches!(self.pending, Some(Pending::Block(_) | Pending::Inquiry(_))) {
             self.submit(&format!("{x:.4},{y:.4}"));
         } else if matches!(self.pending, Some(Pending::Edit(_))) {
             if let Some(Pending::Edit(op)) = self.pending.take() {
