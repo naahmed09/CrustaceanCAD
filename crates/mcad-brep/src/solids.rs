@@ -618,9 +618,8 @@ pub fn feature_edges(tris: &[Tri], angle: f64) -> Vec<([f64; 3], [f64; 3])> {
 pub use crate::boolean::Op as BoolOp;
 
 /// Union, intersection or difference of two closed solids given as triangle meshes. Each input
-/// must be a closed, outward mesh of one piece with no holes through it (Euler characteristic
-/// 2: a box, cylinder, cone, sphere or the result of earlier booleans on them; a torus is
-/// refused). The result is a closed mesh, so it can feed another boolean.
+/// must be a closed, outward mesh of one piece; holes through it are allowed (a torus, or a box
+/// with a hole drilled through). The result is a closed mesh, so it can feed another boolean.
 ///
 /// # Errors
 ///
