@@ -117,6 +117,85 @@ fn slice_mesh(tris: &[[[f64; 3]; 3]], axis: usize, at: f64) -> Result<Vec<Tris>,
     Ok(out)
 }
 
+/// A cutting plane: a point on it and a unit normal.
+#[derive(Debug, Clone, Copy)]
+struct CutPlane {
+    o: [f64; 3],
+    n: [f64; 3],
+}
+
+/// The axis (0, 1, 2) and position when `p` is a world plane `X = d`, `Y = d` or `Z = d`.
+fn axis_plane(p: CutPlane) -> Option<(usize, f64)> {
+    (0..3).find_map(|k| {
+        let others = (0..3).filter(|j| *j != k).all(|j| p.n[j].abs() < 1e-12);
+        (others && (p.n[k] - 1.0).abs() < 1e-12).then_some((k, p.o[k]))
+    })
+}
+
+/// Like `slice_mesh` for any plane: the parts of `tris` on each side. A world axis plane takes
+/// the exact route; any other plane uses a half-space cutter box turned to the plane.
+fn slice_by(tris: &[[[f64; 3]; 3]], p: CutPlane) -> Result<Vec<Tris>, String> {
+    if let Some((axis, at)) = axis_plane(p) {
+        return slice_mesh(tris, axis, at);
+    }
+    let dist = |q: [f64; 3]| (0..3).map(|k| (q[k] - p.o[k]) * p.n[k]).sum::<f64>();
+    let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+    let mut reach = 0.0_f64;
+    for t in tris {
+        for q in t {
+            let d = dist(*q);
+            lo = lo.min(d);
+            hi = hi.max(d);
+            reach = reach.max((0..3).map(|k| (q[k] - p.o[k]).powi(2)).sum::<f64>().sqrt());
+        }
+    }
+    let scale = 1e-9 * reach.max(1.0);
+    if lo >= -scale || hi <= scale {
+        return Ok(Vec::new());
+    }
+    // Plane axes u, v with u x v = n.
+    let pick = if p.n[0].abs() < 0.9 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let norm = |a: [f64; 3]| {
+        let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+        [a[0] / l, a[1] / l, a[2] / l]
+    };
+    let u = norm(cross(p.n, pick));
+    let v = cross(p.n, u);
+    let pad = 2.0 * reach + 1.0;
+    let mut out = Vec::new();
+    for upper in [false, true] {
+        let base =
+            mcad_brep::solids::box_mesh(2.0 * pad, 2.0 * pad, pad).map_err(|e| e.to_string())?;
+        let z0 = if upper { 0.0 } else { -pad };
+        // Box local (x, y, z) in [0, 2 pad] x [0, 2 pad] x [0, pad] -> plane frame.
+        let map = |q: [f64; 3]| {
+            let (x, y, z) = (q[0] - pad, q[1] - pad, q[2] + z0);
+            [
+                p.o[0] + u[0] * x + v[0] * y + p.n[0] * z,
+                p.o[1] + u[1] * x + v[1] * y + p.n[1] * z,
+                p.o[2] + u[2] * x + v[2] * y + p.n[2] * z,
+            ]
+        };
+        let cutter: Tris = base.iter().map(|t| t.map(map)).collect();
+        let part = mesh_boolean(tris, &cutter, BoolOp::Intersect)?;
+        if !part.is_empty() {
+            out.push(part);
+        }
+    }
+    Ok(out)
+}
+
 type RigidMap = Box<dyn Fn([f64; 3]) -> [f64; 3]>;
 
 /// The rigid motion taking the three source points onto the three destination points: the
@@ -368,37 +447,25 @@ impl App {
             self.blend_input(op, text);
             return;
         }
-        let parts: Vec<&str> = text.split_whitespace().collect();
-        let plane = match parts.as_slice() {
-            [a, d] => d
-                .parse::<f64>()
-                .ok()
-                .filter(|v| v.is_finite())
-                .and_then(|d| match a.to_ascii_uppercase().as_str() {
-                    "X" => Some((0, d)),
-                    "Y" => Some((1, d)),
-                    "Z" => Some((2, d)),
-                    _ => None,
-                }),
-            _ => None,
-        };
-        let Some((axis, at)) = plane else {
-            self.log
-                .push("Type an axis and a position, like Z 2.".to_string());
-            self.prompt = "Slice plane, an axis and where it cuts (X 2, Y 0, Z 1.5):".to_string();
+        let Some(cut) = self.parse_cut_plane(text) else {
+            self.log.push(
+                "Type X 2, Y 0 or Z 1.5; or UCS Z 1.5 (a plane across a UCS axis); or 3P p1 p2 p3 (three points)."
+                    .to_string(),
+            );
+            self.prompt = "Slice plane (X 2, UCS Z 1.5, 3P p1 p2 p3):".to_string();
             self.pending = Some(Pending::Solid(op));
             return;
         };
         self.prompt.clear();
         let base = op.base.clone().unwrap_or_default();
         if op.kind == Kind::Section {
-            self.section(&base, axis, at);
+            self.section(&base, cut);
             return;
         }
         let mut results: Vec<Tris> = Vec::new();
         let mut erased = Vec::new();
         for (h, t) in self.solids_of(&base) {
-            match slice_mesh(&t, axis, at) {
+            match slice_by(&t, cut) {
                 Ok(parts) if !parts.is_empty() => {
                     erased.push(h);
                     results.extend(parts);
@@ -768,15 +835,65 @@ impl App {
     }
 
     /// Combines all `handles` with one operation, in order.
+    /// A slice plane from typed text: `X 2`, `Y 0` or `Z 1.5` (world axes), `UCS Z 1.5` (across
+    /// an axis of the UCS, at that UCS distance) or `3P p1 p2 p3` (through three points typed in
+    /// the UCS). `None` when the text is not one of those or the points are in a line.
+    fn parse_cut_plane(&self, text: &str) -> Option<CutPlane> {
+        let parts: Vec<&str> = text.split_whitespace().collect();
+        let num = |s: &str| s.parse::<f64>().ok().filter(|v| v.is_finite());
+        let axis = |s: &str| match s.to_ascii_uppercase().as_str() {
+            "X" => Some(0),
+            "Y" => Some(1),
+            "Z" => Some(2),
+            _ => None,
+        };
+        match parts.as_slice() {
+            [a, d] => {
+                let (k, d) = (axis(a)?, num(d)?);
+                let mut n = [0.0; 3];
+                let mut o = [0.0; 3];
+                n[k] = 1.0;
+                o[k] = d;
+                Some(CutPlane { o, n })
+            }
+            [w, a, d] if w.eq_ignore_ascii_case("UCS") => {
+                let (k, d) = (axis(a)?, num(d)?);
+                let mut l = [0.0; 3];
+                l[k] = d;
+                let n = [self.ucs.x, self.ucs.y, self.ucs.z][k];
+                Some(CutPlane {
+                    o: self.ucs.to_world(l),
+                    n,
+                })
+            }
+            [w, a, b, c] if w.eq_ignore_ascii_case("3P") => {
+                let pt = |s: &str| {
+                    mcad_cmd::solidcmd::parse_point3(s, None).map(|l| self.ucs.to_world(l))
+                };
+                let (a, b, c) = (pt(a)?, pt(b)?, pt(c)?);
+                let sub = |p: [f64; 3], q: [f64; 3]| [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+                let (e, f) = (sub(b, a), sub(c, a));
+                let n = [
+                    e[1] * f[2] - e[2] * f[1],
+                    e[2] * f[0] - e[0] * f[2],
+                    e[0] * f[1] - e[1] * f[0],
+                ];
+                let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                (l > 1e-12).then(|| CutPlane {
+                    o: a,
+                    n: [n[0] / l, n[1] / l, n[2] / l],
+                })
+            }
+            _ => None,
+        }
+    }
+
     /// SECTIONPLANE: draws the outline where the plane `axis = at` cuts each solid, as 3D lines
     /// on the current layer, in one undo step.
-    fn section(&mut self, base: &[Handle], axis: usize, at: f64) {
+    fn section(&mut self, base: &[Handle], cut: CutPlane) {
         use mcad_brep::Point3 as P;
         use mcad_brep::section::{SectionPlane, section};
-        let mut n = [0.0; 3];
-        let mut o = [0.0; 3];
-        n[axis.min(2)] = 1.0;
-        o[axis.min(2)] = at;
+        let (n, o) = (cut.n, cut.o);
         let Ok(plane) = SectionPlane::new(P::new(o[0], o[1], o[2]), P::new(n[0], n[1], n[2]))
         else {
             return;
@@ -1536,5 +1653,47 @@ mod tests {
         app.select_window3(&v, [0.0, 0.0], [400.0, 400.0], (w, h), false);
         app.select_window3(&v, [0.0, 0.0], [5.0, 5.0], (w, h), true);
         assert_eq!(app.selected_handles().len(), 1);
+    }
+
+    #[test]
+    fn slice_with_a_tilted_plane_through_three_points() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "2,2", "2"]);
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        make(&mut app, &["SLICE", "3P 0,0,0.5 2,0,0.5 0,2,1.5"]);
+        let s = solids(&app);
+        assert_eq!(s.len(), 2, "{:?}", app.log);
+        let total: f64 = s.iter().map(|(_, m)| m.volume()).sum();
+        assert!((total - 8.0).abs() < 1e-6, "{total}");
+        for (_, m) in &s {
+            assert!((m.volume() - 4.0).abs() < 1e-6, "{}", m.volume());
+        }
+        app.submit("U");
+        assert_eq!(solids(&app).len(), 1);
+    }
+
+    #[test]
+    fn sectionplane_with_a_ucs_plane_and_bad_plane_text() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "2,2", "4", "UCS ORIGIN 0,0,1"]);
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        make(&mut app, &["SECTIONPLANE", "UCS Z 1"]);
+        let zs: Vec<f64> = app
+            .entities()
+            .iter()
+            .filter_map(|(_, e)| match e {
+                Entity::Line3 { a, .. } => Some(a.z),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            zs.len() >= 4 && zs.iter().all(|z| (z - 2.0).abs() < 1e-9),
+            "{zs:?}"
+        );
+        app.set_selected(vec![h]);
+        make(&mut app, &["SLICE", "3P 0,0,0 1,0,0 2,0,0"]);
+        assert!(app.prompt.contains("Slice plane"), "{}", app.prompt);
     }
 }

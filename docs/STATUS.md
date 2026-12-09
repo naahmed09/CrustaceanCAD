@@ -1375,3 +1375,7 @@ DIVIDE and MEASURE now work on circles, arcs and polylines in a tilted or lifted
 The points are placed along the real curve in space and are 3D points; on the world plane they
 stay plain points as before. BREAK, JOIN and CHAMFER only act on lines, which have no object
 plane, so they need nothing. STRETCH, PEDIT, LENGTHEN and ALIGN still skip tilted entities.
+
+## SLICE and SECTIONPLANE with any plane
+
+The plane for SLICE and SECTIONPLANE can now be typed three ways: `X 2`, `Y 0`, `Z 1.5` (world axes, as before), `UCS Z 1.5` (across an axis of the current UCS, at that distance from its origin), or `3P p1 p2 p3` (through three points typed in the UCS; three points in a line are refused). A plane that is not a world axis plane cuts with a half-space box turned to the plane (the same planar boolean as before). The old "no tilted plane" limit for SECTIONPLANE is gone; clicking the plane's points is not yet possible.
