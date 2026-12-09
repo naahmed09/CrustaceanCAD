@@ -86,6 +86,8 @@ pub struct App {
     pub view: View,
     /// The 3D wireframe view, when it is showing instead of the plan view.
     pub view3: Option<view3::View3>,
+    /// The height of the drawing plane: clicks in the 3D view land on `Z = elevation`.
+    pub elevation: f64,
     /// The picture of the solids in the 3D view, with the fingerprint it was drawn for.
     view3_tex: Option<(u64, egui::TextureHandle)>,
     /// Text typed in the command line and not yet sent.
@@ -217,6 +219,7 @@ impl App {
             shell,
             view: View::default(),
             view3: None,
+            elevation: 0.0,
             view3_tex: None,
             command_line: String::new(),
             log: vec![
@@ -671,7 +674,16 @@ impl App {
                 Err(e) => self.log.push(e.to_string()),
             }
         } else if self.session.active_command().is_some() {
-            self.submit(&format!("{x:.4},{y:.4}"));
+            let solid = matches!(
+                self.session.active_command(),
+                Some("BOX" | "WEDGE" | "CYLINDER" | "CONE" | "SPHERE" | "TORUS" | "PYRAMID")
+            );
+            if solid && self.elevation != 0.0 {
+                let z = self.elevation;
+                self.submit(&format!("{x:.4},{y:.4},{z:.4}"));
+            } else {
+                self.submit(&format!("{x:.4},{y:.4}"));
+            }
             self.last_point = self.session.active_command().is_some().then_some(point);
         } else if matches!(self.pending, Some(Pending::Paste)) {
             self.pending = None;

@@ -58,6 +58,23 @@ impl App {
                     .push("Drag to orbit, middle button to pan, wheel to zoom. PLAN returns to the plan view.".to_string());
                 true
             }
+            "ELEV" | "ELEVATION" => {
+                if rest.is_empty() {
+                    self.log.push(format!(
+                        "Elevation is {:.4}. ELEV z sets it.",
+                        self.elevation
+                    ));
+                } else if let Some(z) = rest.parse::<f64>().ok().filter(|z| z.is_finite()) {
+                    self.elevation = z;
+                    self.log.push(format!(
+                        "Elevation {z:.4}: clicks in the 3D view and solid points use Z = {z:.4}."
+                    ));
+                } else {
+                    self.log
+                        .push("ELEV needs a number, like ELEV 2.5.".to_string());
+                }
+                true
+            }
             "PLAN" => {
                 self.exit_3d();
                 self.log.push("Plan view.".to_string());
@@ -235,7 +252,7 @@ impl App {
             Color32::from_rgb(190, 198, 210),
         );
         // A click while a command waits for a point gives the point on the ground plane (Z = 0)
-        // under the cursor. Without a command the click does nothing (drag orbits).
+        // under the cursor (Z = ELEV). Without a command the click does nothing (drag orbits).
         let busy = self.session.active_command().is_some() || self.pending.is_some();
         if busy && response.clicked() {
             let p = response.interact_pointer_pos()?;
@@ -243,7 +260,7 @@ impl App {
             let (px, py) = (f64::from(p.x - rect.min.x), f64::from(p.y - rect.min.y));
             return v
                 .camera()
-                .point_on_plane_z(px, py, w, h, 0.0)
+                .point_on_plane_z(px, py, w, h, self.elevation)
                 .map(|q| [q[0], q[1]]);
         }
         None
