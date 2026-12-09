@@ -98,8 +98,7 @@ pub(crate) fn transform_planar(
     extra: &[(i32, mcad_db::RawValue)],
     xf: Xf,
 ) -> Option<(Entity, Vec<(i32, mcad_db::RawValue)>)> {
-    use mcad_db::blocks::{Transform2, transform_entity};
-    use mcad_db::plane::{Plane, plane_of, set_plane};
+    use mcad_db::plane::plane_of;
     let plane = plane_of(e, extra);
     if plane.is_world() {
         return transform(e, xf).map(|n| (n, extra.to_vec()));
@@ -126,6 +125,21 @@ pub(crate) fn transform_planar(
             plane.normal,
         ),
     };
+    place_planar(e, extra, &*f, n2)
+}
+
+/// Moves a flat entity in space by the world map `f` (a rigid motion, or a uniform scale) whose
+/// effect on a direction is the one that takes the plane's normal to `n2`. The entity keeps its
+/// shape and gets the new normal and elevation. Works for entities in the world plane too.
+pub(crate) fn place_planar(
+    e: &Entity,
+    extra: &[(i32, mcad_db::RawValue)],
+    f: &dyn Fn([f64; 3]) -> [f64; 3],
+    n2: [f64; 3],
+) -> Option<(Entity, Vec<(i32, mcad_db::RawValue)>)> {
+    use mcad_db::blocks::{Transform2, transform_entity};
+    use mcad_db::plane::{Plane, plane_of, set_plane};
+    let plane = plane_of(e, extra);
     let (o, u) = (plane.to_world(0.0, 0.0), plane.to_world(1.0, 0.0));
     let (fo, fu) = (f(o), f(u));
     let elevation = fo[0] * n2[0] + fo[1] * n2[1] + fo[2] * n2[2];

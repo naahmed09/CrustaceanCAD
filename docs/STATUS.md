@@ -1282,3 +1282,13 @@ Plan for 2D commands following the UCS, in small steps, using the DXF object coo
 - MIRROR of an entity in a tilted plane is refused with a message. Grips are not offered on such entities (their raw 2D points are not where they are drawn), so they cannot be dragged by accident.
 - Not done: TRIM, EXTEND, BREAK, FILLET, CHAMFER, OFFSET, STRETCH, ARRAY and PEDIT on tilted entities (they still work on the raw 2D coordinates, so use them only on entities in the world plane); 3D move, 3D rotate and 3D align as commands for planar entities; grips in the plane; the properties list showing the plane.
 - Tests: translate, turn and scale of a tilted circle by centre and radius in space; mirror refused; MOVE and COPY by commands keep the plane.
+
+## 3DMOVE and 3DROTATE
+
+`3DMOVE` takes the selection (or asks for objects), then a base point and a second point, and
+shifts everything by that displacement in space. `3DROTATE` asks for an axis (X, Y or Z of the
+current UCS, default Z), a point on that axis and an angle in degrees. Solids, 3D lines and
+points move as they are; lines and points drawn in 2D become 3D ones; circles, arcs, polylines
+and text keep their shape and take a new plane (the same data model as the UCS work). Other
+objects (ellipses, splines, hatches, dimensions, blocks) are left and named in the log. Each
+command is one undo step.

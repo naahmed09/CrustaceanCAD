@@ -26,6 +26,8 @@ pub(crate) struct Op {
     first: Option<[f64; 3]>,
     /// PRESSPULL: the solid and triangle of the face that was clicked.
     face: Option<(Handle, usize)>,
+    /// 3DROTATE: the axis (0 = X, 1 = Y, 2 = Z of the UCS), once given.
+    axis: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +39,8 @@ enum Kind {
     Chamfer,
     Fillet,
     PressPull,
+    Move3,
+    Rotate3,
 }
 
 impl Kind {
@@ -49,6 +53,8 @@ impl Kind {
             Kind::Chamfer => "CHAMFEREDGE",
             Kind::Fillet => "FILLETEDGE",
             Kind::PressPull => "PRESSPULL",
+            Kind::Move3 => "3DMOVE",
+            Kind::Rotate3 => "3DROTATE",
         }
     }
 }
@@ -108,6 +114,7 @@ impl Op {
         match self.kind {
             Kind::Slice | Kind::Chamfer | Kind::Fillet => self.base.is_some(),
             Kind::PressPull => self.face.is_some(),
+            Kind::Move3 | Kind::Rotate3 => self.base.is_some(),
             _ => false,
         }
     }
@@ -119,7 +126,12 @@ impl Op {
 
     /// True when the next answer is an edge end, so a click in the view can give it.
     pub(crate) fn wants_point(&self) -> bool {
-        matches!(self.kind, Kind::Chamfer | Kind::Fillet) && self.size.is_some()
+        match self.kind {
+            Kind::Chamfer | Kind::Fillet => self.size.is_some(),
+            Kind::Move3 => self.base.is_some(),
+            Kind::Rotate3 => self.axis.is_some() && self.first.is_none(),
+            _ => false,
+        }
     }
 }
 
@@ -151,6 +163,8 @@ impl App {
             "CHAMFEREDGE" => Kind::Chamfer,
             "FILLETEDGE" => Kind::Fillet,
             "PRESSPULL" => Kind::PressPull,
+            "3DMOVE" => Kind::Move3,
+            "3DROTATE" => Kind::Rotate3,
             _ => Kind::Intersect,
         };
         let op = Op {
@@ -159,7 +173,17 @@ impl App {
             size: None,
             first: None,
             face: None,
+            axis: None,
         };
+        if matches!(kind, Kind::Move3 | Kind::Rotate3) {
+            if self.selected_handles().is_empty() {
+                self.prompt = "Select objects:".to_string();
+                self.pending = Some(Pending::Solid(op));
+            } else {
+                self.move3_enter(op);
+            }
+            return;
+        }
         if kind == Kind::PressPull {
             if self.view3.is_none() {
                 self.enter_3d("SE");
@@ -186,6 +210,10 @@ impl App {
 
     /// Enter was pressed: take the selection for the current step.
     pub(crate) fn solid_op_enter(&mut self, mut op: Op) {
+        if matches!(op.kind, Kind::Move3 | Kind::Rotate3) {
+            self.move3_enter(op);
+            return;
+        }
         let chosen: Vec<Handle> = self
             .solids_of(&self.selected_handles())
             .into_iter()
@@ -251,6 +279,10 @@ impl App {
             self.press_input(op, text);
             return;
         }
+        if matches!(op.kind, Kind::Move3 | Kind::Rotate3) {
+            self.move3_input(op, text);
+            return;
+        }
         if op.kind != Kind::Slice {
             self.blend_input(op, text);
             return;
@@ -302,6 +334,223 @@ impl App {
         let n = results.len();
         self.replace_solids(&erased, results);
         self.log.push(format!("SLICE: {n} solids."));
+    }
+
+    /// 3DMOVE and 3DROTATE: Enter ended the selection. Any drawing objects count, not only solids.
+    fn move3_enter(&mut self, mut op: Op) {
+        let chosen: Vec<Handle> = self
+            .selected_handles()
+            .into_iter()
+            .filter(|h| self.entity_of(*h).is_some())
+            .collect();
+        self.set_selected(Vec::new());
+        if chosen.is_empty() {
+            self.prompt.clear();
+            self.log.push("Nothing selected.".to_string());
+            return;
+        }
+        self.log.push(format!("{} found", chosen.len()));
+        op.base = Some(chosen);
+        self.prompt = if op.kind == Kind::Move3 {
+            "Specify base point (click a snap or type x,y,z):".to_string()
+        } else {
+            "Specify the rotation axis [X/Y/Z] <Z>:".to_string()
+        };
+        self.pending = Some(Pending::Solid(op));
+    }
+
+    /// 3DMOVE: a base point then a second point. 3DROTATE: an axis, a base point and an angle.
+    /// Points are in the UCS.
+    fn move3_input(&mut self, mut op: Op, text: &str) {
+        let t = text.trim();
+        let ask = |app: &mut App, op: Op, msg: &str, prompt: &str| {
+            if !msg.is_empty() {
+                app.log.push(msg.to_string());
+            }
+            app.prompt = prompt.to_string();
+            app.pending = Some(Pending::Solid(op));
+        };
+        if op.kind == Kind::Rotate3 && op.axis.is_none() {
+            let axis = match t.to_ascii_uppercase().as_str() {
+                "" | "Z" => Some(2),
+                "X" => Some(0),
+                "Y" => Some(1),
+                _ => None,
+            };
+            match axis {
+                Some(a) => {
+                    op.axis = Some(a);
+                    ask(
+                        self,
+                        op,
+                        "",
+                        "Specify a point on the axis (click a snap or type x,y,z):",
+                    );
+                }
+                None => ask(
+                    self,
+                    op,
+                    "Type X, Y or Z.",
+                    "Specify the rotation axis [X/Y/Z] <Z>:",
+                ),
+            }
+            return;
+        }
+        if op.first.is_some() && op.kind == Kind::Rotate3 {
+            // The angle.
+            let Some(deg) = t.parse::<f64>().ok().filter(|v| v.is_finite() && *v != 0.0) else {
+                ask(
+                    self,
+                    op,
+                    "Enter a non-zero angle in degrees.",
+                    "Specify rotation angle:",
+                );
+                return;
+            };
+            let (Some(c), Some(a)) = (op.first, op.axis) else {
+                return;
+            };
+            let u = self.ucs;
+            let dir = [u.x, u.y, u.z][a.min(2)];
+            let (s, k) = deg.to_radians().sin_cos();
+            let rot = move |v: [f64; 3]| {
+                let cr = [
+                    dir[1] * v[2] - dir[2] * v[1],
+                    dir[2] * v[0] - dir[0] * v[2],
+                    dir[0] * v[1] - dir[1] * v[0],
+                ];
+                let d = dir[0] * v[0] + dir[1] * v[1] + dir[2] * v[2];
+                [
+                    v[0] * k + cr[0] * s + dir[0] * d * (1.0 - k),
+                    v[1] * k + cr[1] * s + dir[1] * d * (1.0 - k),
+                    v[2] * k + cr[2] * s + dir[2] * d * (1.0 - k),
+                ]
+            };
+            let f = move |p: [f64; 3]| {
+                let r = rot([p[0] - c[0], p[1] - c[1], p[2] - c[2]]);
+                [c[0] + r[0], c[1] + r[1], c[2] + r[2]]
+            };
+            self.prompt.clear();
+            self.apply_rigid(&op, &f, &rot, "3DROTATE");
+            return;
+        }
+        let Some(local) = mcad_cmd::solidcmd::parse_point3(t, None) else {
+            ask(self, op, "Enter a point as x,y,z.", "Specify a point:");
+            return;
+        };
+        let world = self.ucs.to_world(local);
+        let Some(first) = op.first else {
+            op.first = Some(world);
+            let prompt = if op.kind == Kind::Move3 {
+                "Specify second point:"
+            } else {
+                "Specify rotation angle (degrees):"
+            };
+            ask(self, op, "", prompt);
+            return;
+        };
+        // 3DMOVE's second point.
+        let d = [
+            world[0] - first[0],
+            world[1] - first[1],
+            world[2] - first[2],
+        ];
+        self.prompt.clear();
+        let f = move |p: [f64; 3]| [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+        self.apply_rigid(&op, &f, &|v| v, "3DMOVE");
+    }
+
+    /// Moves the chosen objects by the rigid map `f` of points whose effect on directions is
+    /// `lin`, as one undo step. Objects of a kind that cannot be moved in space yet are left.
+    fn apply_rigid(
+        &mut self,
+        op: &Op,
+        f: &dyn Fn([f64; 3]) -> [f64; 3],
+        lin: &dyn Fn([f64; 3]) -> [f64; 3],
+        name: &str,
+    ) {
+        let handles = op.base.clone().unwrap_or_default();
+        let mut jobs: Vec<(Handle, ObjectKind)> = Vec::new();
+        let mut skipped = 0;
+        if let Some(doc) = self.session.document() {
+            for h in &handles {
+                let Some(ObjectKind::Entity {
+                    geometry,
+                    layer,
+                    extra,
+                }) = doc.db.get(*h).map(|r| r.kind.clone())
+                else {
+                    continue;
+                };
+                let p3 = |p: mcad_geom::Point3| {
+                    let q = f([p.x, p.y, p.z]);
+                    mcad_geom::Point3::new(q[0], q[1], q[2])
+                };
+                let lift = |p: mcad_geom::Point2| p3(mcad_geom::Point3::new(p.x, p.y, 0.0));
+                let moved: Option<(Entity, Vec<(i32, mcad_db::RawValue)>)> = match &geometry {
+                    Entity::Solid3(s) => {
+                        Some((Entity::Solid3(s.map_points(false, f)), extra.clone()))
+                    }
+                    Entity::Line3 { a, b } => Some((
+                        Entity::Line3 {
+                            a: p3(*a),
+                            b: p3(*b),
+                        },
+                        extra.clone(),
+                    )),
+                    Entity::Point3(p) => Some((Entity::Point3(p3(*p)), extra.clone())),
+                    Entity::Line(l) => Some((
+                        Entity::Line3 {
+                            a: lift(l.a),
+                            b: lift(l.b),
+                        },
+                        extra.clone(),
+                    )),
+                    Entity::Point(p) => Some((Entity::Point3(lift(*p)), extra.clone())),
+                    Entity::Circle(_)
+                    | Entity::Arc { .. }
+                    | Entity::Polyline(_)
+                    | Entity::Text { .. } => {
+                        let n = mcad_db::plane::plane_of(&geometry, &extra).normal;
+                        crate::modify::place_planar(&geometry, &extra, f, lin(n))
+                    }
+                    _ => None,
+                };
+                match moved {
+                    Some((g, ex)) => jobs.push((
+                        *h,
+                        ObjectKind::Entity {
+                            geometry: g,
+                            layer,
+                            extra: ex,
+                        },
+                    )),
+                    None => skipped += 1,
+                }
+            }
+        }
+        if skipped > 0 {
+            self.log.push(format!(
+                "{skipped} object(s) of a kind that cannot be moved in space yet were left alone."
+            ));
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        let Some(doc) = self.session.document_mut() else {
+            return;
+        };
+        let mut txn = Transaction::new();
+        for (h, kind) in jobs {
+            if txn.modify(&mut doc.db, h, kind).is_err() {
+                txn.abort(&mut doc.db);
+                return;
+            }
+        }
+        txn.commit(&mut doc.history);
+        doc.record_db_change();
+        self.log.push(format!("{name}: done."));
+        self.after_change();
     }
 
     /// PRESSPULL: a face was clicked (the solid and one of its triangles).
@@ -829,5 +1078,57 @@ mod tests {
         );
         app.submit("U");
         assert!((solids(&app)[0].1.volume() - 32.0).abs() < 1e-6);
+    }
+
+    fn lo_hi(m: &SolidMesh) -> ([f64; 3], [f64; 3]) {
+        m.bounds().unwrap()
+    }
+
+    #[test]
+    fn move3_moves_a_solid_in_space_and_undoes() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "2,2", "2"]);
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        make(&mut app, &["3DMOVE", "0,0,0", "1,2,3"]);
+        let (lo, hi) = lo_hi(&solids(&app)[0].1);
+        assert!(
+            (lo[0] - 1.0).abs() < 1e-9 && (lo[1] - 2.0).abs() < 1e-9 && (lo[2] - 3.0).abs() < 1e-9,
+            "{lo:?} {:?}",
+            app.log
+        );
+        assert!((hi[2] - 5.0).abs() < 1e-9);
+        app.submit("U");
+        let (lo, _) = lo_hi(&solids(&app)[0].1);
+        assert!(lo[0].abs() < 1e-9 && lo[2].abs() < 1e-9);
+    }
+
+    #[test]
+    fn rotate3_turns_a_solid_about_z() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "1,0", "3,1", "1"]);
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        make(&mut app, &["3DROTATE", "Z", "0,0,0", "90"]);
+        let (lo, hi) = lo_hi(&solids(&app)[0].1);
+        // x in [1,3], y in [0,1] -> x in [-1,0], y in [1,3]
+        assert!(
+            (lo[0] + 1.0).abs() < 1e-9 && hi[0].abs() < 1e-9,
+            "{lo:?} {hi:?} {:?}",
+            app.log
+        );
+        assert!((lo[1] - 1.0).abs() < 1e-9 && (hi[1] - 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn rotate3_rejects_a_bad_angle_and_axis() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "1,1", "1"]);
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        make(&mut app, &["3DROTATE", "Q"]);
+        assert!(app.prompt.contains("axis"), "{}", app.prompt);
+        make(&mut app, &["X", "0,0,0", "abc"]);
+        assert!(app.prompt.contains("angle"), "{}", app.prompt);
     }
 }
