@@ -910,6 +910,29 @@ fn move_line_in(doc: &mut Document, h: Handle, a: [f64; 2], b: [f64; 2]) {
 }
 
 /// Replaces the geometry of a live entity, keeping its layer and other codes, as one undo step.
+/// Replaces entity `h`'s geometry and its unmodelled group codes (as an edit of a tilted entity does).
+pub(crate) fn replace_entity(
+    doc: &mut Document,
+    h: Handle,
+    geometry: Entity,
+    extra: Vec<(i32, mcad_db::RawValue)>,
+) {
+    let layer = match doc.db.get(h).map(|r| &r.kind) {
+        Some(ObjectKind::Entity { layer, .. }) => layer.clone(),
+        _ => return,
+    };
+    let kind = ObjectKind::Entity {
+        geometry,
+        layer,
+        extra,
+    };
+    let mut txn = Transaction::new();
+    if txn.modify(&mut doc.db, h, kind).is_ok() {
+        txn.commit(&mut doc.history);
+        doc.record_db_change();
+    }
+}
+
 fn replace_geometry(doc: &mut Document, h: Handle, geometry: Entity) {
     let kind = match doc.db.get(h).map(|r| &r.kind) {
         Some(ObjectKind::Entity { layer, extra, .. }) => ObjectKind::Entity {
@@ -994,12 +1017,21 @@ impl App {
 
     /// Adds an entity on the current layer, as one undo step.
     pub fn add_entity(&mut self, geometry: Entity) {
+        self.add_entity_with(geometry, Vec::new());
+    }
+
+    /// Adds an entity with its unmodelled group codes (an object plane, say) on the current layer.
+    pub(crate) fn add_entity_with(
+        &mut self,
+        geometry: Entity,
+        extra: Vec<(i32, mcad_db::RawValue)>,
+    ) {
         if let Some(doc) = self.session.document_mut() {
             let layer = doc.current_layer.clone();
             let kind = ObjectKind::Entity {
                 geometry,
                 layer,
-                extra: Vec::new(),
+                extra,
             };
             let mut txn = Transaction::new();
             if txn.add(&mut doc.db, kind, None).is_ok() {
@@ -1028,7 +1060,11 @@ impl App {
     fn start_grip_drag(&mut self, center: egui::Pos2, pos: egui::Pos2) {
         for h in self.selected_handles() {
             let Some(geometry) = self.document().and_then(|d| match &d.db.get(h)?.kind {
-                ObjectKind::Entity { geometry, .. } => Some(geometry.clone()),
+                // Entities in a tilted plane have no grips yet (their raw 2D points are not
+                // where they are drawn).
+                ObjectKind::Entity {
+                    geometry, extra, ..
+                } if mcad_db::plane::plane_of(geometry, extra).is_world() => Some(geometry.clone()),
                 _ => None,
             }) else {
                 continue;
