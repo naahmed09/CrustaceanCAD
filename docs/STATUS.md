@@ -1314,3 +1314,11 @@ solids stay. Both are one undo step.
 - MLINE draws a double line through clicked points with mitred corners. Options: Justification (Top, Zero, Bottom), Scale (the spacing between the lines), Close and Undo.
 - Not done: named multiline styles (MLSTYLE), end caps, fills, MLEDIT. The two lines are ordinary separate polylines, not one multiline object.
 - Test: a two-segment multiline gives the right mitred corner points on both lines.
+## 3DALIGN
+
+`3DALIGN` takes the selection, then three points on the object and three points on the target
+(UCS coordinates, clicked or typed), and moves the objects rigidly so the first points meet, the
+first edges line up and the two planes coincide. The two triangles must be the same size, as the
+motion is a pure move and rotation (no scaling); otherwise the command says so and changes
+nothing. The reference application also accepts one or two point pairs; here all three are
+needed. One undo step.
