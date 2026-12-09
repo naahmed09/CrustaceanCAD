@@ -1112,3 +1112,11 @@ BEDIT, BSAVE, BCLOSE, ATTDEF and EATTEDIT work. BEDIT draws the block's items as
 - [x] Constraints stored in the drawing as XRECORDs and solved after every edit (ADR-0020). Commands GC*, DC*, AUTOCONSTRAIN, DELCONSTRAINT, PARAMETERS on the command line; ribbon buttons wired.
 - [x] Constraint bars (tags such as H, //, T next to the constrained objects, with hover text) and dimension labels on the canvas; SHOWCONSTRAINTS, HIDECONSTRAINTS, CONSTRAINTBAR. The Parameters Manager window (PARAMETERS) edits parameters and dimension expressions. `-PARAMETERS` is the command-line form. **Not yet seen on a real display**: covered by headless frame tests only.
 - [ ] Constraint icons for the ribbon buttons (they show a letter tile or a stand-in icon for now). Dragging a constrained object with live solving. Polylines, ellipses and splines.
+
+## 3D.2: 3D view mode (2026-12-09)
+
+- `mcad-app::view3` holds the 3D view state (`View3`: target, size, yaw, pitch, parallel or perspective) and pure helpers: preset views (TOP, BOTTOM, FRONT, BACK, LEFT, RIGHT, SW/SE/NE/NW isometric), orbit, pan, zoom, fit, wireframe polylines of entities, and projection with near-plane clipping. It uses `mcad_render::view3::Camera3`.
+- `mcad-app::vp3` draws it: wireframe of every visible entity (flat ones at Z = 0, 3D lines and points at their Z), the axis triad, and the nav bar and NavCube. Drag orbits, middle button pans, the wheel zooms, a middle double click fits.
+- Commands: `3DORBIT` (alias 3DO) shows it, `PLAN` returns to the plan view, `VIEW3D <name>` sets a preset, `PERSPECTIVE` toggles projection. The ribbon View > Top/Bottom/Front now run VIEW3D. NavCube edges and corners enter the 3D view; its home button returns to plan.
+- Not done: picking, selection, snaps and point entry in the 3D view (the 2D tools are off there until PLAN; planned in 3D.4), hidden-line and shaded display (3D.10), a perspective option on the NavCube, the grid on the ground plane.
+- Tests: 10 unit tests in `view3` (preset axes, isometric equal foreshortening, orbit/pan/zoom, near-plane clip) and an app test that runs the commands and draws frames.

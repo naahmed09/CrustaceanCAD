@@ -242,7 +242,7 @@ const VIEW: &[PanelSpec] = &[
     ),
     (
         "Named Views",
-        "L|View Manager|VIEW|navcube;S|Top|VIEW|navcube;S|Bottom|VIEW|navcube;S|Front|VIEW|navcube",
+        "L|View Manager|VIEW|navcube;S|Top|VIEW3D TOP|navcube;S|Bottom|VIEW3D BOTTOM|navcube;S|Front|VIEW3D FRONT|navcube",
     ),
     (
         "Model Viewports",
