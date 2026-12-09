@@ -278,3 +278,82 @@ mod massprops {
         assert!(m.inertia[3].abs() < 1e-9);
     }
 }
+
+#[allow(clippy::expect_used, clippy::indexing_slicing)]
+mod blends {
+    use mcad_brep::solids::{EdgeBlend, blend_edge, box_mesh, volume};
+
+    #[test]
+    fn chamfer_removes_a_triangular_prism() {
+        let b = box_mesh(10.0, 10.0, 10.0).expect("box");
+        let r = blend_edge(
+            &b,
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0],
+            EdgeBlend::Chamfer(2.0),
+        )
+        .expect("chamfer");
+        // d^2/2 * length = 2 * 10 = 20
+        assert!((volume(&r) - 980.0).abs() < 1e-6, "{}", volume(&r));
+    }
+
+    #[test]
+    fn fillet_removes_less_than_a_chamfer_of_the_same_size() {
+        let b = box_mesh(10.0, 10.0, 10.0).expect("box");
+        let r = blend_edge(
+            &b,
+            [10.0, 10.0, 0.0],
+            [10.0, 10.0, 10.0],
+            EdgeBlend::Fillet(2.0),
+        )
+        .expect("fillet");
+        let removed = 1000.0 - volume(&r);
+        // (1 - pi/4) r^2 * length = 8.584; the 12-sided round is a little different.
+        assert!((removed - 8.584).abs() < 0.2, "{removed}");
+    }
+
+    #[test]
+    fn bad_edges_are_refused() {
+        let b = box_mesh(10.0, 10.0, 10.0).expect("box");
+        // Not a corner.
+        assert!(
+            blend_edge(
+                &b,
+                [5.0, 0.0, 0.0],
+                [5.0, 0.0, 10.0],
+                EdgeBlend::Chamfer(1.0)
+            )
+            .is_err()
+        );
+        // Opposite corners: not an edge.
+        assert!(
+            blend_edge(
+                &b,
+                [0.0, 0.0, 0.0],
+                [10.0, 10.0, 10.0],
+                EdgeBlend::Chamfer(1.0)
+            )
+            .is_err()
+        );
+        // Too big for the face.
+        assert!(
+            blend_edge(
+                &b,
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 10.0],
+                EdgeBlend::Chamfer(50.0)
+            )
+            .is_err()
+        );
+        // A face diagonal (flat, no edge between two faces).
+        assert!(
+            blend_edge(
+                &b,
+                [0.0, 0.0, 0.0],
+                [10.0, 10.0, 0.0],
+                EdgeBlend::Chamfer(1.0)
+            )
+            .is_err()
+        );
+    }
+}

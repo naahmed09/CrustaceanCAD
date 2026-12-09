@@ -20,6 +20,10 @@ pub(crate) struct Op {
     kind: Kind,
     /// SUBTRACT: the solids chosen to subtract from, once the first Enter was pressed.
     base: Option<Vec<Handle>>,
+    /// CHAMFEREDGE and FILLETEDGE: the size, once typed.
+    size: Option<f64>,
+    /// CHAMFEREDGE and FILLETEDGE: the first end of the edge, once given (world coordinates).
+    first: Option<[f64; 3]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +32,8 @@ enum Kind {
     Subtract,
     Intersect,
     Slice,
+    Chamfer,
+    Fillet,
 }
 
 impl Kind {
@@ -37,6 +43,8 @@ impl Kind {
             Kind::Subtract => "SUBTRACT",
             Kind::Intersect => "INTERSECT",
             Kind::Slice => "SLICE",
+            Kind::Chamfer => "CHAMFEREDGE",
+            Kind::Fillet => "FILLETEDGE",
         }
     }
 }
@@ -90,9 +98,15 @@ fn slice_mesh(tris: &[[[f64; 3]; 3]], axis: usize, at: f64) -> Result<Vec<Tris>,
 }
 
 impl Op {
-    /// True once SLICE has its solids and waits for the plane.
+    /// True once the command has its solids and waits for typed answers (SLICE's plane, the
+    /// size and the edge ends of CHAMFEREDGE and FILLETEDGE).
     pub(crate) fn is_slicing(&self) -> bool {
-        self.kind == Kind::Slice && self.base.is_some()
+        matches!(self.kind, Kind::Slice | Kind::Chamfer | Kind::Fillet) && self.base.is_some()
+    }
+
+    /// True when the next answer is an edge end, so a click in the view can give it.
+    pub(crate) fn wants_point(&self) -> bool {
+        matches!(self.kind, Kind::Chamfer | Kind::Fillet) && self.size.is_some()
     }
 }
 
@@ -121,14 +135,23 @@ impl App {
             "UNION" => Kind::Union,
             "SUBTRACT" => Kind::Subtract,
             "SLICE" => Kind::Slice,
+            "CHAMFEREDGE" => Kind::Chamfer,
+            "FILLETEDGE" => Kind::Fillet,
             _ => Kind::Intersect,
         };
-        let op = Op { kind, base: None };
+        let op = Op {
+            kind,
+            base: None,
+            size: None,
+            first: None,
+        };
         if self.solids_of(&self.selected_handles()).is_empty() {
             self.prompt = if kind == Kind::Subtract {
                 "Select solids to subtract from:".to_string()
             } else if kind == Kind::Slice {
                 "Select solids to slice:".to_string()
+            } else if matches!(kind, Kind::Chamfer | Kind::Fillet) {
+                "Select the solid to blend:".to_string()
             } else {
                 "Select solids:".to_string()
             };
@@ -155,6 +178,22 @@ impl App {
             self.log.push(format!("{} found", chosen.len()));
             op.base = Some(chosen);
             self.prompt = "Select solids to subtract:".to_string();
+            self.pending = Some(Pending::Solid(op));
+            return;
+        }
+        if matches!(op.kind, Kind::Chamfer | Kind::Fillet) {
+            if chosen.len() != 1 {
+                self.log.push("Select exactly one solid.".to_string());
+                self.pending = Some(Pending::Solid(op));
+                self.prompt = "Select the solid to blend:".to_string();
+                return;
+            }
+            op.base = Some(chosen);
+            self.prompt = if op.kind == Kind::Chamfer {
+                "Specify chamfer distance:".to_string()
+            } else {
+                "Specify fillet radius:".to_string()
+            };
             self.pending = Some(Pending::Solid(op));
             return;
         }
@@ -185,6 +224,10 @@ impl App {
     /// SLICE: the plane was typed. Each chosen solid is replaced by its two halves (a half that
     /// is empty is dropped), as one undo step.
     pub(crate) fn slice_input(&mut self, op: Op, text: &str) {
+        if op.kind != Kind::Slice {
+            self.blend_input(op, text);
+            return;
+        }
         let parts: Vec<&str> = text.split_whitespace().collect();
         let plane = match parts.as_slice() {
             [a, d] => d
@@ -232,6 +275,72 @@ impl App {
         let n = results.len();
         self.replace_solids(&erased, results);
         self.log.push(format!("SLICE: {n} solids."));
+    }
+
+    /// CHAMFEREDGE and FILLETEDGE: the size, then the two ends of the edge (points in the UCS,
+    /// typed or clicked on a snap), then the blend is made.
+    fn blend_input(&mut self, mut op: Op, text: &str) {
+        let again = |app: &mut App, op: Op, msg: &str, prompt: &str| {
+            app.log.push(msg.to_string());
+            app.prompt = prompt.to_string();
+            app.pending = Some(Pending::Solid(op));
+        };
+        if op.size.is_none() {
+            match text
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite() && *v > 0.0)
+            {
+                Some(v) => {
+                    op.size = Some(v);
+                    self.prompt =
+                        "Specify the first end of the edge (click a corner or type x,y,z):"
+                            .to_string();
+                    self.pending = Some(Pending::Solid(op));
+                }
+                None => again(self, op, "Enter a positive number.", "Specify size:"),
+            }
+            return;
+        }
+        let Some(local) = mcad_cmd::solidcmd::parse_point3(text, None) else {
+            again(
+                self,
+                op,
+                "Enter a point as x,y,z.",
+                "Specify an end of the edge:",
+            );
+            return;
+        };
+        let world = self.ucs.to_world(local);
+        let Some(first) = op.first else {
+            op.first = Some(world);
+            self.prompt = "Specify the other end of the edge:".to_string();
+            self.pending = Some(Pending::Solid(op));
+            return;
+        };
+        self.prompt.clear();
+        let size = op.size.unwrap_or(1.0);
+        let blend = if op.kind == Kind::Chamfer {
+            mcad_brep::solids::EdgeBlend::Chamfer(size)
+        } else {
+            mcad_brep::solids::EdgeBlend::Fillet(size)
+        };
+        let base = op.base.clone().unwrap_or_default();
+        let Some((h, tris)) = self.solids_of(&base).into_iter().next() else {
+            self.log.push("The solid is gone.".to_string());
+            return;
+        };
+        match mcad_brep::solids::blend_edge(&tris, first, world, blend) {
+            Ok(mesh) => {
+                self.replace_solids(&[h], vec![mesh]);
+                self.log.push(format!("{}: done.", op.kind.name()));
+            }
+            Err(msg) => self.log.push(format!(
+                "{} failed: {msg}. The drawing is unchanged.",
+                op.kind.name()
+            )),
+        }
     }
 
     /// Combines all `handles` with one operation, in order.
@@ -534,6 +643,46 @@ mod tests {
         assert!(app.ucs.is_world());
         assert!(
             app.log.iter().any(|l| l.contains("in a line")),
+            "{:?}",
+            app.log
+        );
+    }
+
+    #[test]
+    fn chamfer_and_fillet_an_edge() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "10,10", "10"]);
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        make(&mut app, &["CHAMFEREDGE", "2", "0,0,0", "0,0,10"]);
+        let v = solids(&app)[0].1.volume();
+        assert!((v - 980.0).abs() < 1e-6, "{v} {:?}", app.log);
+        // Undo restores the box.
+        app.submit("U");
+        assert!((solids(&app)[0].1.volume() - 1000.0).abs() < 1e-6);
+        // Clicked ends: the second one on a snap at Z = 10.
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        make(&mut app, &["FILLETEDGE", "2"]);
+        app.click_world([10.0, 10.0]);
+        app.click_z = Some(10.0);
+        app.click_world([10.0, 10.0]);
+        let v = solids(&app)[0].1.volume();
+        assert!(v < 1000.0 && v > 985.0, "{v} {:?}", app.log);
+    }
+
+    #[test]
+    fn blend_refusals_leave_the_solid() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "10,10", "10"]);
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        make(&mut app, &["CHAMFEREDGE", "-1"]);
+        assert!(app.log.iter().any(|l| l.contains("positive")));
+        make(&mut app, &["50", "0,0,0", "0,0,10"]);
+        assert!((solids(&app)[0].1.volume() - 1000.0).abs() < 1e-6);
+        assert!(
+            app.log.iter().any(|l| l.contains("does not fit")),
             "{:?}",
             app.log
         );

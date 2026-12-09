@@ -1203,3 +1203,10 @@ DIVIDE and MEASURE put point objects along a line, arc, circle or polyline (equa
 - Not done: the UCS applied to 2D commands, ortho and polar tracking, UCSICON on or off and origin placement, naming and saving a UCS, aligning a UCS to a face, PLAN to the UCS, dynamic UCS, and EXTRUDE/REVOLVE/SLICE planes following the UCS (they stay in world coordinates).
 - Kernel: `mcad_cmd::solidcmd::set_frame` (a per-thread frame) and `Camera3::point_on_plane`.
 - Tests: rotation, round trips, three points and refusals in `ucs`; a box under `UCS X 90` sits at the right world place with the right volume; an error is logged.
+
+## 3D.9 (part): CHAMFEREDGE and FILLETEDGE (2026-12-09)
+
+- `CHAMFEREDGE` and `FILLETEDGE`: select one solid, type the distance or radius, then give the two ends of the edge: type `x,y,z` (in the UCS) or click corners in the 3D view (the endpoint snap gives the corner's Z). One undo step. A refused blend (not a corner, not an edge between two faces, concave, size too large for the faces beside it) changes nothing and the log says why.
+- Kernel: `mcad_brep::solids::blend_edge` over the existing planar-body edge blend (`mcad_brep::blend`): a cutter prism along the edge, subtracted with the mesh boolean. The fillet is a 12-sided polygon round. The size must be smaller than how far each neighbouring face reaches from the edge.
+- Not done: several edges at once, edge chains (tangent propagation), corner blends where three edges meet (the ends stay flat), curved edges and faces (edges of faceted cylinders and spheres are not blendable), setback and variable blends, picking an edge by clicking it.
+- Tests: kernel (chamfer volume exactly 980 on a 10-cube edge, fillet volume near 8.58 removed, refusals) and app (typed and clicked ends, undo, refusals).

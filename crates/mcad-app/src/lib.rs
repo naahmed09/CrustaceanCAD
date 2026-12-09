@@ -530,7 +530,9 @@ impl App {
                 self.log
                     .push("Drag with the left button to pan. Press Esc to exit.".to_string());
             }
-            "UNION" | "SUBTRACT" | "INTERSECT" | "SLICE" => self.start_solid_op(&resolved),
+            "UNION" | "SUBTRACT" | "INTERSECT" | "SLICE" | "CHAMFEREDGE" | "FILLETEDGE" => {
+                self.start_solid_op(&resolved)
+            }
             "EXTRUDE" | "REVOLVE" => self.start_sweep(&resolved),
             "ERASE" => {
                 if self.selected_handles().is_empty() {
@@ -712,6 +714,9 @@ impl App {
                 self.submit(&format!("{x:.4},{y:.4}"));
             }
             self.last_point = self.session.active_command().is_some().then_some(point);
+        } else if matches!(&self.pending, Some(Pending::Solid(op)) if op.wants_point()) {
+            let z = self.click_z.take().unwrap_or(self.elevation);
+            self.submit(&format!("{x:.4},{y:.4},{z:.4}"));
         } else if matches!(self.pending, Some(Pending::Paste)) {
             self.pending = None;
             self.paste_at(point);
