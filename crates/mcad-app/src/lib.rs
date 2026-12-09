@@ -49,6 +49,7 @@ mod solidsweep;
 mod tools;
 mod track;
 pub mod ucs;
+mod ucsdraw;
 mod units;
 pub mod view3;
 mod vp;
@@ -93,6 +94,8 @@ pub struct App {
     pub elevation: f64,
     /// The user coordinate system for clicks in the 3D view and the solid commands.
     pub ucs: ucs::Ucs,
+    /// Where the running command started, for drawing on the UCS.
+    ucs_run: ucsdraw::UcsRun,
     /// The Z of the last click in the 3D view when it snapped to a point off the drawing plane.
     pub click_z: Option<f64>,
     /// The picture of the solids in the 3D view, with the fingerprint it was drawn for.
@@ -235,6 +238,7 @@ impl App {
             view3: None,
             elevation: 0.0,
             ucs: ucs::Ucs::WORLD,
+            ucs_run: ucsdraw::UcsRun::default(),
             click_z: None,
             view3_tex: None,
             command_line: String::new(),
@@ -324,6 +328,10 @@ impl App {
     /// Sends one line to the command session, as if typed and entered. An empty line is sent only
     /// while a command is waiting for input, because an empty line ends most commands.
     pub fn submit(&mut self, line: &str) {
+        self.with_ucs_drawing(|app| app.submit_line(line));
+    }
+
+    fn submit_line(&mut self, line: &str) {
         let trimmed = line.trim();
         let idle = self.session.active_command().is_none() && self.pending.is_none();
         if trimmed.is_empty() && idle && self.session.last_command().is_none() {
