@@ -756,3 +756,141 @@ pub fn mass_properties(tris: &[Tri]) -> MassProps {
         inertia: [s[1] + s[2], s[0] + s[2], s[0] + s[1], -s[3], -s[4], -s[5]],
     }
 }
+
+/// What kind of edge blend to make on a solid mesh.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum EdgeBlend {
+    /// A flat cut `distance` from the edge on both faces.
+    Chamfer(f64),
+    /// A round of `radius`.
+    Fillet(f64),
+}
+
+/// Chamfers or rounds the edge of a closed triangle mesh whose ends are at `p` and `q`. Each end
+/// is matched to the nearest mesh corner, which must lie within 0.1% of the mesh's size. The
+/// edge must run between two faces that meet at a convex angle (a flat face split into
+/// triangles has no edge across it), and the mesh must be a single closed piece as for
+/// [`mesh_boolean`].
+///
+/// # Errors
+///
+/// A message when the mesh is not valid, an end does not match a corner, the points are not an
+/// edge, the edge is concave, or the size does not fit.
+pub fn blend_edge(
+    tris: &[Tri],
+    p: [f64; 3],
+    q: [f64; 3],
+    kind: EdgeBlend,
+) -> Result<Vec<Tri>, String> {
+    use crate::Point3;
+    use crate::blend::{Blend, blend};
+    use crate::boolean::{Mesh, mesh_to_body};
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for pt in tris.iter().flatten() {
+        for k in 0..3 {
+            lo[k] = lo[k].min(pt[k]);
+            hi[k] = hi[k].max(pt[k]);
+        }
+    }
+    let size = (0..3)
+        .map(|k| (hi[k] - lo[k]).powi(2))
+        .sum::<f64>()
+        .sqrt()
+        .max(1.0);
+    let mesh = Mesh {
+        triangles: tris
+            .iter()
+            .map(|t| t.map(|v| Point3::new(v[0], v[1], v[2])))
+            .collect(),
+    };
+    let body =
+        mesh_to_body(&mesh, 1e-9 * size).map_err(|e| format!("the solid is not valid: {e}"))?;
+    let nearest = |at: [f64; 3]| {
+        body.vertices
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let d =
+                    ((v.x - at[0]).powi(2) + (v.y - at[1]).powi(2) + (v.z - at[2]).powi(2)).sqrt();
+                (i, d)
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .filter(|(_, d)| *d <= 1e-3 * size)
+            .map(|(i, _)| i)
+    };
+    let (Some(a), Some(b)) = (nearest(p), nearest(q)) else {
+        return Err("the points are not at corners of the solid".to_string());
+    };
+    if a == b {
+        return Err("the two points are the same corner".to_string());
+    }
+    let kind = match kind {
+        EdgeBlend::Chamfer(distance) => Blend::Chamfer { distance },
+        EdgeBlend::Fillet(radius) => Blend::Round {
+            radius,
+            segments: 12,
+        },
+    };
+    let result = blend(&body, &[(a, b)], kind)
+        .or_else(|_| blend(&body, &[(b, a)], kind))
+        .map_err(|e| format!("{e}"))?;
+    let out: Vec<Tri> = result
+        .triangles
+        .iter()
+        .map(|t| t.map(|v| [v.x, v.y, v.z]))
+        .collect();
+    if !is_closed_oriented(&out) {
+        return Err("the result is not a closed solid".to_string());
+    }
+    // The size must be smaller than how far each face beside the edge reaches from it.
+    let (va, vb) = (body.vertices[a], body.vertices[b]);
+    let ev = [vb.x - va.x, vb.y - va.y, vb.z - va.z];
+    let elen = (ev[0] * ev[0] + ev[1] * ev[1] + ev[2] * ev[2]).sqrt();
+    let e = [ev[0] / elen, ev[1] / elen, ev[2] / elen];
+    let (name, wanted) = match kind {
+        Blend::Chamfer { distance } => ("chamfer", distance),
+        Blend::Round { radius, .. } => ("fillet", radius),
+    };
+    for face in body
+        .faces
+        .iter()
+        .filter(|f| f.contains(&a) && f.contains(&b))
+    {
+        let (p0, p1, p2) = (
+            body.vertices[face[0]],
+            body.vertices[face[1]],
+            body.vertices[face[2]],
+        );
+        let (u, w) = (
+            [p1.x - p0.x, p1.y - p0.y, p1.z - p0.z],
+            [p2.x - p0.x, p2.y - p0.y, p2.z - p0.z],
+        );
+        let n = [
+            u[1] * w[2] - u[2] * w[1],
+            u[2] * w[0] - u[0] * w[2],
+            u[0] * w[1] - u[1] * w[0],
+        ];
+        let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if nl < 1e-12 {
+            continue;
+        }
+        let mut reach = 0.0_f64;
+        for v in &body.vertices {
+            let d = [v.x - va.x, v.y - va.y, v.z - va.z];
+            let off = (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / nl;
+            if off.abs() > 1e-6 * size {
+                continue;
+            }
+            let along = d[0] * e[0] + d[1] * e[1] + d[2] * e[2];
+            let perp = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - along * along)
+                .max(0.0)
+                .sqrt();
+            reach = reach.max(perp);
+        }
+        if wanted >= reach {
+            return Err(format!("the {name} does not fit the faces beside the edge"));
+        }
+    }
+    Ok(out)
+}
