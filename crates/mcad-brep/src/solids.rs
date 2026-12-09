@@ -1189,7 +1189,9 @@ pub fn sweep_mesh(profile: &[[f64; 2]], path: &[[f64; 3]]) -> Result<Vec<Tri>, S
     Ok(tris)
 }
 
-fn quant(p: [f64; 3], q: f64) -> (i64, i64, i64) {
+type FaceKey = (i64, i64, i64);
+
+fn quant(p: [f64; 3], q: f64) -> FaceKey {
     (
         (p[0] / q).round() as i64,
         (p[1] / q).round() as i64,
@@ -1215,9 +1217,7 @@ pub fn flat_face(tris: &[Tri], start: usize) -> Result<(Vec<usize>, Vec<[f64; 3]
     let n0 = normal(t0).ok_or("the triangle has no area")?;
     let mut scale = 0.0_f64;
     for p in tris.iter().flatten() {
-        for k in 0..3 {
-            scale = scale.max(p[k].abs());
-        }
+        scale = p.iter().fold(scale, |m, c| m.max(c.abs()));
     }
     let q = 1e-9 * scale.max(1.0);
     let d0 = v3_dot(n0, t0[0]);
@@ -1227,7 +1227,7 @@ pub fn flat_face(tris: &[Tri], start: usize) -> Result<(Vec<usize>, Vec<[f64; 3]
                 .all(|p| (v3_dot(n0, *p) - d0).abs() < 1e-7 * scale.max(1.0))
     };
     // Triangles by directed edge, to walk across shared edges.
-    let mut by_edge: HashMap<((i64, i64, i64), (i64, i64, i64)), usize> = HashMap::new();
+    let mut by_edge: HashMap<(FaceKey, FaceKey), usize> = HashMap::new();
     for (i, t) in tris.iter().enumerate() {
         for k in 0..3 {
             by_edge.insert((quant(t[k], q), quant(t[(k + 1) % 3], q)), i);
@@ -1250,9 +1250,9 @@ pub fn flat_face(tris: &[Tri], start: usize) -> Result<(Vec<usize>, Vec<[f64; 3]
         }
     }
     // Boundary edges: those whose reverse is not inside the region.
-    let mut next: HashMap<(i64, i64, i64), [f64; 3]> = HashMap::new();
-    let mut at_key: HashMap<(i64, i64, i64), [f64; 3]> = HashMap::new();
-    let mut starts: Vec<(i64, i64, i64)> = Vec::new();
+    let mut next: HashMap<FaceKey, [f64; 3]> = HashMap::new();
+    let mut at_key: HashMap<FaceKey, [f64; 3]> = HashMap::new();
+    let mut starts: Vec<FaceKey> = Vec::new();
     for &i in &region {
         let t = &tris[i];
         for k in 0..3 {
