@@ -533,7 +533,7 @@ impl App {
             "UNION" | "SUBTRACT" | "INTERSECT" | "SLICE" | "CHAMFEREDGE" | "FILLETEDGE" => {
                 self.start_solid_op(&resolved)
             }
-            "EXTRUDE" | "REVOLVE" | "LOFT" => self.start_sweep(&resolved),
+            "EXTRUDE" | "REVOLVE" | "LOFT" | "SWEEP" => self.start_sweep(&resolved),
             "ERASE" => {
                 if self.selected_handles().is_empty() {
                     self.prompt = "Select objects:".to_string();

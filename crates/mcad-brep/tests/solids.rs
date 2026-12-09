@@ -419,3 +419,51 @@ mod lofts {
         assert!(loft_mesh(&square(1.0), &[[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]], 1.0).is_err());
     }
 }
+
+#[allow(clippy::expect_used, clippy::indexing_slicing)]
+mod sweeps3 {
+    use mcad_brep::solids::{is_closed_oriented, sweep_mesh, volume};
+
+    fn square(s: f64) -> Vec<[f64; 2]> {
+        vec![[-s, -s], [s, -s], [s, s], [-s, s]]
+    }
+
+    #[test]
+    fn a_straight_path_makes_a_prism_in_any_direction() {
+        for dir in [[10.0_f64, 0.0, 0.0], [0.0, 0.0, 10.0], [3.0, 4.0, 5.0]] {
+            let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+            let t = sweep_mesh(&square(1.0), &[[0.0; 3], dir]).expect("sweep");
+            assert!(is_closed_oriented(&t));
+            assert!(
+                (volume(&t) - 4.0 * len).abs() < 1e-9,
+                "{dir:?} {}",
+                volume(&t)
+            );
+        }
+    }
+
+    #[test]
+    fn a_bent_path_stays_closed_and_about_the_right_size() {
+        let path = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0]];
+        let t = sweep_mesh(&square(0.5), &path).expect("bend");
+        assert!(is_closed_oriented(&t));
+        let v = volume(&t);
+        // About area times length (20), a little off at the miter.
+        assert!(v > 17.0 && v < 21.0, "{v}");
+        let zs: Vec<f64> = t.iter().flatten().map(|p| p[2]).collect();
+        let (lo, hi) = (
+            zs.iter().copied().fold(f64::MAX, f64::min),
+            zs.iter().copied().fold(f64::MIN, f64::max),
+        );
+        assert!(lo < -0.4 && hi > 0.4);
+    }
+
+    #[test]
+    fn bad_input_is_refused() {
+        assert!(sweep_mesh(&square(1.0), &[[0.0; 3]]).is_err());
+        assert!(sweep_mesh(&square(1.0), &[[0.0; 3], [0.0; 3]]).is_err());
+        assert!(sweep_mesh(&[[0.0, 0.0], [1.0, 0.0]], &[[0.0; 3], [1.0, 0.0, 0.0]]).is_err());
+        // Doubling back.
+        assert!(sweep_mesh(&square(1.0), &[[0.0; 3], [5.0, 0.0, 0.0], [0.0, 0.0, 0.0]]).is_err());
+    }
+}

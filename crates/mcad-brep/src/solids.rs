@@ -1045,3 +1045,146 @@ pub fn scaled_outline(poly: &[[f64; 2]], factor: f64) -> Vec<[f64; 2]> {
         .map(|q| [c[0] + (q[0] - c[0]) * factor, c[1] + (q[1] - c[1]) * factor])
         .collect()
 }
+
+fn v3_sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn v3_dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn v3_cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn v3_unit(a: [f64; 3]) -> Option<[f64; 3]> {
+    let l = v3_dot(a, a).sqrt();
+    (l > 1e-12 && l.is_finite()).then(|| [a[0] / l, a[1] / l, a[2] / l])
+}
+
+/// A solid made by moving an outline along an open path. The outline (its own 2D coordinates,
+/// taken about its mean point) stands square to the path at the start and is carried along by
+/// parallel transport, so it does not twist; at a bend it turns to the average of the two
+/// directions (the sides pinch a little at sharp bends). The ends are flat caps square to the
+/// path. The path is a list of 3D points, at least two apart.
+///
+/// # Errors
+///
+/// A message when the outline has fewer than three corners or no area, the path has fewer than
+/// two distinct points, or the sweep crosses itself so the result is not a closed solid.
+pub fn sweep_mesh(profile: &[[f64; 2]], path: &[[f64; 3]]) -> Result<Vec<Tri>, String> {
+    use crate::{Body, Point3, boolean::to_mesh};
+    if profile.len() < 3 || signed_area(profile).abs() < 1e-12 {
+        return Err("the outline needs at least three corners and an area".to_string());
+    }
+    let mut pts: Vec<[f64; 3]> = Vec::new();
+    for p in path {
+        if pts.last().is_none_or(|l| {
+            let d = v3_sub(*p, *l);
+            v3_dot(d, d).sqrt() > 1e-9
+        }) {
+            pts.push(*p);
+        }
+    }
+    if pts.len() < 2 {
+        return Err("the path needs two different points".to_string());
+    }
+    let mut prof: Vec<[f64; 2]> = profile.to_vec();
+    if signed_area(&prof) < 0.0 {
+        prof.reverse();
+    }
+    let n = prof.len();
+    let c = [
+        prof.iter().map(|q| q[0]).sum::<f64>() / n as f64,
+        prof.iter().map(|q| q[1]).sum::<f64>() / n as f64,
+    ];
+    // Direction of each segment, then at each point the average of its two segments.
+    let seg: Vec<[f64; 3]> = pts
+        .windows(2)
+        .map(|w| v3_unit(v3_sub(w[1], w[0])).ok_or("the path has a zero-length piece"))
+        .collect::<Result<_, _>>()?;
+    let m = pts.len();
+    let mut tan: Vec<[f64; 3]> = Vec::with_capacity(m);
+    for i in 0..m {
+        let t = if i == 0 {
+            seg[0]
+        } else if i == m - 1 {
+            seg[m - 2]
+        } else {
+            let s = [
+                seg[i - 1][0] + seg[i][0],
+                seg[i - 1][1] + seg[i][1],
+                seg[i - 1][2] + seg[i][2],
+            ];
+            v3_unit(s).ok_or("the path doubles back on itself")?
+        };
+        tan.push(t);
+    }
+    // Starting normal: the world Z projected square to the path (or X when the path is vertical).
+    let up = if tan[0][2].abs() < 0.99 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let d = v3_dot(up, tan[0]);
+    let mut nrm = v3_unit([
+        up[0] - tan[0][0] * d,
+        up[1] - tan[0][1] * d,
+        up[2] - tan[0][2] * d,
+    ])
+    .ok_or("no starting direction")?;
+    let mut vertices: Vec<Point3> = Vec::with_capacity(m * n);
+    for i in 0..m {
+        if i > 0 {
+            // Parallel transport: remove the part of the normal along the new tangent.
+            let d = v3_dot(nrm, tan[i]);
+            nrm = v3_unit([
+                nrm[0] - tan[i][0] * d,
+                nrm[1] - tan[i][1] * d,
+                nrm[2] - tan[i][2] * d,
+            ])
+            .ok_or("the path turns back on itself")?;
+        }
+        let b = v3_cross(tan[i], nrm);
+        for q in &prof {
+            let (u, v) = (q[0] - c[0], q[1] - c[1]);
+            vertices.push(Point3::new(
+                pts[i][0] + nrm[0] * u + b[0] * v,
+                pts[i][1] + nrm[1] * u + b[1] * v,
+                pts[i][2] + nrm[2] * u + b[2] * v,
+            ));
+        }
+    }
+    let mut faces: Vec<Vec<usize>> = Vec::new();
+    faces.push((0..n).rev().collect());
+    faces.push(((m - 1) * n..m * n).collect());
+    for i in 0..m - 1 {
+        for k in 0..n {
+            let l = (k + 1) % n;
+            let (a, b, c2, d2) = (i * n + k, i * n + l, (i + 1) * n + l, (i + 1) * n + k);
+            faces.push(vec![a, b, c2]);
+            faces.push(vec![a, c2, d2]);
+        }
+    }
+    let body = Body { vertices, faces };
+    let mut tris: Vec<Tri> = to_mesh(&body)
+        .map_err(|e| e.to_string())?
+        .triangles
+        .iter()
+        .map(|t| t.map(|p| [p.x, p.y, p.z]))
+        .collect();
+    if volume(&tris) < 0.0 {
+        for t in &mut tris {
+            t.swap(1, 2);
+        }
+    }
+    if !is_closed_oriented(&tris) || volume(&tris) <= 0.0 {
+        return Err("the sweep is not a closed solid (does it cross itself?)".to_string());
+    }
+    Ok(tris)
+}

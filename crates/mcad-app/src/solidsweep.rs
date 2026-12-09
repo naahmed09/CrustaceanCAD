@@ -5,9 +5,10 @@
 //! outlines. The outlines are replaced by the solids, as one undo step. A bad outline (one that
 //! crosses itself, or crosses the axis) changes nothing and the log says why.
 //!
-//! EXTRUDE takes an optional top scale after the height (a taper), and LOFT joins two outlines.
+//! EXTRUDE takes an optional top scale after the height (a taper), LOFT joins two outlines, and
+//! SWEEP moves an outline along a path (select the outline, Enter, select the path, Enter).
 //!
-//! Not done: taper by angle, extrusion along a path (SWEEP), partial revolution, regions and
+//! Not done: taper by angle, partial revolution, regions and
 //! outlines made of separate lines (join them with PEDIT first), and extruding on a UCS.
 
 use std::f64::consts::TAU;
@@ -27,6 +28,7 @@ enum Kind {
     Extrude,
     Revolve,
     Loft,
+    Sweep,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +37,7 @@ pub(crate) enum Stage {
     Height,
     AxisStart,
     AxisEnd,
+    Path,
 }
 
 /// A running EXTRUDE or REVOLVE.
@@ -49,7 +52,7 @@ pub(crate) struct Op {
 
 impl Op {
     pub(crate) fn selecting(&self) -> bool {
-        self.stage == Stage::Select
+        matches!(self.stage, Stage::Select | Stage::Path)
     }
 }
 
@@ -165,6 +168,7 @@ impl App {
         let kind = match name {
             "REVOLVE" => Kind::Revolve,
             "LOFT" => Kind::Loft,
+            "SWEEP" => Kind::Sweep,
             _ => Kind::Extrude,
         };
         let op = Op {
@@ -174,7 +178,9 @@ impl App {
             axis_start: None,
         };
         if self.profiles_of(&self.selected_handles()).is_empty() {
-            self.prompt = if kind == Kind::Loft {
+            self.prompt = if kind == Kind::Sweep {
+                "Select the closed outline to sweep:".to_string()
+            } else if kind == Kind::Loft {
                 "Select two closed outlines to loft, bottom first:".to_string()
             } else {
                 "Select objects to extrude or revolve (closed outlines):".to_string()
@@ -234,6 +240,12 @@ impl App {
             return;
         }
         self.log.push(format!("{} found", chosen.len()));
+        if op.kind == Kind::Sweep && chosen.len() != 1 {
+            self.log
+                .push("SWEEP needs exactly one closed outline to sweep.".to_string());
+            self.prompt.clear();
+            return;
+        }
         if op.kind == Kind::Loft && chosen.len() != 2 {
             self.log
                 .push("LOFT needs exactly two closed outlines.".to_string());
@@ -251,6 +263,11 @@ impl App {
             Kind::Loft => {
                 op.stage = Stage::Height;
                 self.prompt = "Specify the distance between the two outlines:".to_string();
+            }
+            Kind::Sweep => {
+                op.stage = Stage::Path;
+                self.prompt =
+                    "Select the sweep path (a line, arc, polyline or 3D line):".to_string();
             }
             Kind::Revolve => {
                 op.stage = Stage::AxisStart;
@@ -270,6 +287,13 @@ impl App {
             Stage::Select => {
                 if text.trim().is_empty() {
                     self.sweep_enter(op);
+                } else {
+                    self.pending = Some(Pending::Sweep(op));
+                }
+            }
+            Stage::Path => {
+                if text.trim().is_empty() {
+                    self.finish_sweep_path(op);
                 } else {
                     self.pending = Some(Pending::Sweep(op));
                 }
@@ -311,6 +335,91 @@ impl App {
                 _ => keep(self, op, "Enter a point as x,y."),
             },
         }
+    }
+
+    /// SWEEP: the path was selected and Enter pressed. The outline is replaced by the solid and
+    /// the path stays, as one undo step.
+    fn finish_sweep_path(&mut self, op: Op) {
+        let picked = self.selected_handles();
+        self.set_selected(Vec::new());
+        let path = {
+            let Some(doc) = self.session.document() else {
+                return;
+            };
+            let mut found: Vec<Vec<[f64; 3]>> = Vec::new();
+            for h in &picked {
+                if let Some(ObjectKind::Entity { geometry, .. }) = doc.db.get(*h).map(|r| &r.kind) {
+                    if !matches!(geometry, Entity::Solid3(_) | Entity::Point3(_)) {
+                        found.extend(crate::view3::wire_polylines(geometry));
+                    }
+                }
+            }
+            found
+        };
+        let fail = |app: &mut App, op: Op, msg: &str| {
+            app.log.push(msg.to_string());
+            app.prompt = "Select the sweep path (a line, arc, polyline or 3D line):".to_string();
+            app.pending = Some(Pending::Sweep(op));
+        };
+        let [path] = path.as_slice() else {
+            fail(self, op, "Select exactly one open path.");
+            return;
+        };
+        let Some(profile_handles) = op.profiles.first().cloned() else {
+            return;
+        };
+        let Some((_, profile)) = self
+            .profiles_of(&profile_handles)
+            .into_iter()
+            .find(|(hs, _)| *hs == profile_handles)
+        else {
+            self.prompt.clear();
+            self.log
+                .push("SWEEP failed: the outline is gone.".to_string());
+            return;
+        };
+        if picked.iter().any(|h| profile_handles.contains(h)) {
+            fail(self, op, "The path cannot be the outline itself.");
+            return;
+        }
+        let tris = match solids::sweep_mesh(&profile.points, path) {
+            Ok(t) => t,
+            Err(msg) => {
+                self.prompt.clear();
+                self.log
+                    .push(format!("SWEEP failed: {msg}. The drawing is unchanged."));
+                return;
+            }
+        };
+        self.prompt.clear();
+        let Some(doc) = self.session.document_mut() else {
+            return;
+        };
+        let layer = match profile_handles
+            .first()
+            .and_then(|h| doc.db.get(*h))
+            .map(|r| &r.kind)
+        {
+            Some(ObjectKind::Entity { layer, .. }) => layer.clone(),
+            _ => doc.current_layer.clone(),
+        };
+        let mut txn = Transaction::new();
+        let erased = profile_handles
+            .iter()
+            .all(|h| txn.erase(&mut doc.db, *h).is_ok());
+        let kind = ObjectKind::Entity {
+            geometry: Entity::Solid3(SolidMesh::new("SWEEP", tris)),
+            layer,
+            extra: Vec::new(),
+        };
+        if !erased || txn.add(&mut doc.db, kind, None).is_err() {
+            txn.abort(&mut doc.db);
+            return;
+        }
+        txn.commit(&mut doc.history);
+        doc.record_db_change();
+        self.log.push("SWEEP: solid made.".to_string());
+        self.after_change();
     }
 
     /// LOFT: joins the first selected outline (at Z = 0) to the second (at Z = `height`) with a
@@ -708,5 +817,69 @@ mod tests {
             app.log
         );
         assert!(solids_in(&app).is_empty());
+    }
+
+    fn handle_of(app: &App, pick: impl Fn(&Entity) -> bool) -> Handle {
+        app.entities()
+            .into_iter()
+            .find(|(_, e)| pick(e))
+            .map(|(h, _)| h)
+            .expect("entity")
+    }
+
+    #[test]
+    fn sweep_a_circle_along_a_line() {
+        let mut app = App::new();
+        for l in ["CIRCLE", "0,0", "1", "LINE", "20,0", "20,10", ""] {
+            app.submit(l);
+        }
+        let circle = handle_of(&app, |e| matches!(e, Entity::Circle(_)));
+        let line = handle_of(&app, |e| matches!(e, Entity::Line(_)));
+        app.set_selected(vec![circle]);
+        app.submit("SWEEP");
+        assert!(app.prompt.contains("path"), "{}", app.prompt);
+        app.set_selected(vec![line]);
+        app.submit("");
+        let s = solids_in(&app);
+        assert_eq!(s.len(), 1, "{:?}", app.log);
+        let want = solids::cylinder_volume(1.0, 10.0);
+        assert!(
+            (s[0].volume() - want).abs() / want < 0.01,
+            "{}",
+            s[0].volume()
+        );
+        // The path stays; undo brings the outline back.
+        assert_eq!(outlines(&app).len(), 1);
+        app.submit("UNDO");
+        assert!(solids_in(&app).is_empty());
+        assert_eq!(outlines(&app).len(), 2);
+    }
+
+    #[test]
+    fn sweep_refuses_a_bad_path_and_asks_again() {
+        let mut app = App::new();
+        for l in ["CIRCLE", "0,0", "1", "CIRCLE", "9,0", "1"] {
+            app.submit(l);
+        }
+        let all = outlines(&app);
+        app.set_selected(vec![all[0]]);
+        app.submit("SWEEP");
+        // Two objects at once: not one path.
+        app.set_selected(all.clone());
+        app.submit("");
+        assert!(
+            app.log.iter().any(|l| l.contains("exactly one")),
+            "{:?}",
+            app.log
+        );
+        assert!(solids_in(&app).is_empty());
+        // Selecting the outline itself is refused too.
+        app.set_selected(vec![all[0]]);
+        app.submit("");
+        assert!(
+            app.log.iter().any(|l| l.contains("cannot be the outline")),
+            "{:?}",
+            app.log
+        );
     }
 }
