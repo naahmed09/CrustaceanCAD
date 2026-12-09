@@ -1332,3 +1332,4 @@ Left to right (blue) takes objects whose every point is inside the window; right
 takes anything that touches it. Shift adds to the selection. It works on the projected wire
 edges, so a solid is taken by its edges and not by its faces, and points hidden behind other
 solids count as visible.
+
