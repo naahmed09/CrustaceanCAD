@@ -85,6 +85,8 @@ pub struct App {
     pub view: View,
     /// The 3D wireframe view, when it is showing instead of the plan view.
     pub view3: Option<view3::View3>,
+    /// The picture of the solids in the 3D view, with the fingerprint it was drawn for.
+    view3_tex: Option<(u64, egui::TextureHandle)>,
     /// Text typed in the command line and not yet sent.
     pub command_line: String,
     /// Lines shown above the command line: what was typed and what the session said.
@@ -211,6 +213,7 @@ impl App {
             shell,
             view: View::default(),
             view3: None,
+            view3_tex: None,
             command_line: String::new(),
             log: vec![
                 "CrustaceanCAD. Type a command, or click a ribbon button.".to_string(),
