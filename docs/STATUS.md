@@ -1324,3 +1324,11 @@ needed. One undo step.
 origin. With a flat UCS the UCS X axis points right. With a tilted UCS the plane is seen face on,
 but the 3D camera keeps world Z up, so the UCS X axis may be turned away from the right: there
 is no camera roll yet. `PLAN` alone still returns to the 2D plan view.
+
+## Window select in 3D
+
+In the 3D view, Ctrl (Cmd on Mac) with a left drag draws a selection window instead of orbiting.
+Left to right (blue) takes objects whose every point is inside the window; right to left (green)
+takes anything that touches it. Shift adds to the selection. It works on the projected wire
+edges, so a solid is taken by its edges and not by its faces, and points hidden behind other
+solids count as visible.
