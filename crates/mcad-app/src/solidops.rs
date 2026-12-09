@@ -24,6 +24,8 @@ pub(crate) struct Op {
     size: Option<f64>,
     /// CHAMFEREDGE and FILLETEDGE: the first end of the edge, once given (world coordinates).
     first: Option<[f64; 3]>,
+    /// PRESSPULL: the solid and triangle of the face that was clicked.
+    face: Option<(Handle, usize)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +36,7 @@ enum Kind {
     Slice,
     Chamfer,
     Fillet,
+    PressPull,
 }
 
 impl Kind {
@@ -45,6 +48,7 @@ impl Kind {
             Kind::Slice => "SLICE",
             Kind::Chamfer => "CHAMFEREDGE",
             Kind::Fillet => "FILLETEDGE",
+            Kind::PressPull => "PRESSPULL",
         }
     }
 }
@@ -101,7 +105,16 @@ impl Op {
     /// True once the command has its solids and waits for typed answers (SLICE's plane, the
     /// size and the edge ends of CHAMFEREDGE and FILLETEDGE).
     pub(crate) fn is_slicing(&self) -> bool {
-        matches!(self.kind, Kind::Slice | Kind::Chamfer | Kind::Fillet) && self.base.is_some()
+        match self.kind {
+            Kind::Slice | Kind::Chamfer | Kind::Fillet => self.base.is_some(),
+            Kind::PressPull => self.face.is_some(),
+            _ => false,
+        }
+    }
+
+    /// True while PRESSPULL waits for a click on a face.
+    pub(crate) fn wants_face(&self) -> bool {
+        self.kind == Kind::PressPull && self.face.is_none()
     }
 
     /// True when the next answer is an edge end, so a click in the view can give it.
@@ -137,6 +150,7 @@ impl App {
             "SLICE" => Kind::Slice,
             "CHAMFEREDGE" => Kind::Chamfer,
             "FILLETEDGE" => Kind::Fillet,
+            "PRESSPULL" => Kind::PressPull,
             _ => Kind::Intersect,
         };
         let op = Op {
@@ -144,7 +158,16 @@ impl App {
             base: None,
             size: None,
             first: None,
+            face: None,
         };
+        if kind == Kind::PressPull {
+            if self.view3.is_none() {
+                self.enter_3d("SE");
+            }
+            self.prompt = "Click a flat face of a solid:".to_string();
+            self.pending = Some(Pending::Solid(op));
+            return;
+        }
         if self.solids_of(&self.selected_handles()).is_empty() {
             self.prompt = if kind == Kind::Subtract {
                 "Select solids to subtract from:".to_string()
@@ -224,6 +247,10 @@ impl App {
     /// SLICE: the plane was typed. Each chosen solid is replaced by its two halves (a half that
     /// is empty is dropped), as one undo step.
     pub(crate) fn slice_input(&mut self, op: Op, text: &str) {
+        if op.kind == Kind::PressPull {
+            self.press_input(op, text);
+            return;
+        }
         if op.kind != Kind::Slice {
             self.blend_input(op, text);
             return;
@@ -275,6 +302,45 @@ impl App {
         let n = results.len();
         self.replace_solids(&erased, results);
         self.log.push(format!("SLICE: {n} solids."));
+    }
+
+    /// PRESSPULL: a face was clicked (the solid and one of its triangles).
+    pub(crate) fn presspull_face(&mut self, solid: Handle, triangle: usize) {
+        let Some(Pending::Solid(mut op)) = self.pending.take() else {
+            return;
+        };
+        op.face = Some((solid, triangle));
+        self.prompt = "Specify the distance (negative pushes the face in):".to_string();
+        self.pending = Some(Pending::Solid(op));
+    }
+
+    /// PRESSPULL: the distance was typed.
+    fn press_input(&mut self, op: Op, text: &str) {
+        let Some(d) = text
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() && *v != 0.0)
+        else {
+            self.log.push("Enter a non-zero number.".to_string());
+            self.pending = Some(Pending::Solid(op));
+            return;
+        };
+        self.prompt.clear();
+        let Some((h, tri)) = op.face else { return };
+        let Some((_, tris)) = self.solids_of(&[h]).into_iter().next() else {
+            self.log.push("The solid is gone.".to_string());
+            return;
+        };
+        match mcad_brep::solids::press_pull(&tris, tri, d) {
+            Ok(mesh) => {
+                self.replace_solids(&[h], vec![mesh]);
+                self.log.push("PRESSPULL: done.".to_string());
+            }
+            Err(msg) => self.log.push(format!(
+                "PRESSPULL failed: {msg}. The drawing is unchanged."
+            )),
+        }
     }
 
     /// CHAMFEREDGE and FILLETEDGE: the size, then the two ends of the edge (points in the UCS,
@@ -737,5 +803,31 @@ mod tests {
         let s = solids(&app);
         assert_eq!(s.len(), 1, "{:?}", app.log);
         assert!(s[0].1.volume() < mcad_brep::solids::torus_volume(5.0, 1.0));
+    }
+
+    #[test]
+    fn presspull_pulls_and_pushes_a_clicked_face() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "4,4", "2", "PRESSPULL"]);
+        assert!(app.view3.is_some(), "PRESSPULL shows the 3D view");
+        let v = app.view3.expect("3d");
+        let (w, h) = (800.0, 600.0);
+        // The top face (Z = 2) seen from the south-east isometric view.
+        let c = v.camera().project([2.0, 2.0, 2.0], w, h).expect("visible");
+        let (solid, tri) = app.pick_face3(&v, c.x, c.y, w, h).expect("face");
+        app.presspull_face(solid, tri);
+        assert!(app.prompt.contains("distance"), "{}", app.prompt);
+        make(&mut app, &["0"]);
+        assert!(app.log.iter().any(|l| l.contains("non-zero")));
+        make(&mut app, &["3"]);
+        let s = solids(&app);
+        assert_eq!(s.len(), 1, "{:?}", app.log);
+        assert!(
+            (s[0].1.volume() - 4.0 * 4.0 * 5.0).abs() < 1e-6,
+            "{}",
+            s[0].1.volume()
+        );
+        app.submit("U");
+        assert!((solids(&app)[0].1.volume() - 32.0).abs() < 1e-6);
     }
 }

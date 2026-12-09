@@ -467,3 +467,63 @@ mod sweeps3 {
         assert!(sweep_mesh(&square(1.0), &[[0.0; 3], [5.0, 0.0, 0.0], [0.0, 0.0, 0.0]]).is_err());
     }
 }
+
+#[allow(clippy::expect_used, clippy::indexing_slicing)]
+mod presspull {
+    use mcad_brep::solids::{box_mesh, flat_face, is_closed_oriented, press_pull, volume};
+
+    /// The index of a triangle whose centre is on the plane `axis = at`.
+    fn on_plane(t: &[[[f64; 3]; 3]], axis: usize, at: f64) -> usize {
+        t.iter()
+            .position(|tri| tri.iter().all(|p| (p[axis] - at).abs() < 1e-9))
+            .expect("triangle on the plane")
+    }
+
+    #[test]
+    fn a_box_top_is_one_face_with_four_corners() {
+        let b = box_mesh(4.0, 3.0, 2.0).expect("box");
+        let (tris, outline) = flat_face(&b, on_plane(&b, 2, 2.0)).expect("face");
+        assert_eq!(tris.len(), 2);
+        assert_eq!(outline.len(), 4);
+    }
+
+    #[test]
+    fn pulling_a_face_out_adds_a_slab_and_pushing_in_removes_one() {
+        let b = box_mesh(4.0, 3.0, 2.0).expect("box");
+        let top = on_plane(&b, 2, 2.0);
+        let up = press_pull(&b, top, 5.0).expect("pull");
+        assert!(is_closed_oriented(&up));
+        assert!(
+            (volume(&up) - 4.0 * 3.0 * 7.0).abs() < 1e-6,
+            "{}",
+            volume(&up)
+        );
+        let down = press_pull(&b, top, -1.5).expect("push");
+        assert!(
+            (volume(&down) - 4.0 * 3.0 * 0.5).abs() < 1e-6,
+            "{}",
+            volume(&down)
+        );
+        // A side face works too (the x = 4 face moves out by 2).
+        let side = on_plane(&b, 0, 4.0);
+        let wide = press_pull(&b, side, 2.0).expect("side");
+        assert!(
+            (volume(&wide) - 6.0 * 3.0 * 2.0).abs() < 1e-6,
+            "{}",
+            volume(&wide)
+        );
+    }
+
+    #[test]
+    fn bad_requests_are_refused() {
+        let b = box_mesh(4.0, 3.0, 2.0).expect("box");
+        assert!(press_pull(&b, 0, 0.0).is_err());
+        assert!(press_pull(&b, 999, 1.0).is_err());
+        // Pushing through the whole solid leaves nothing sensible.
+        let top = on_plane(&b, 2, 2.0);
+        assert!(
+            press_pull(&b, top, -5.0).is_err()
+                || volume(&press_pull(&b, top, -5.0).expect("r")) < 1e-6
+        );
+    }
+}

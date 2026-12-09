@@ -325,7 +325,18 @@ impl App {
         // under the cursor (Z = ELEV). Without a command the click does nothing (drag orbits).
         let busy = self.session.active_command().is_some()
             || (self.pending.is_some() && !self.pending_selecting());
-        if !busy && response.clicked() {
+        let wants_face =
+            matches!(&self.pending, Some(crate::Pending::Solid(op)) if op.wants_face());
+        if wants_face && response.clicked() {
+            if let Some(p) = response.interact_pointer_pos() {
+                let (w, h) = (f64::from(rect.width()), f64::from(rect.height()));
+                let (px, py) = (f64::from(p.x - rect.min.x), f64::from(p.y - rect.min.y));
+                match self.pick_face3(&v, px, py, w, h) {
+                    Some((solid, tri)) => self.presspull_face(solid, tri),
+                    None => self.log.push("No solid face there. Click one.".to_string()),
+                }
+            }
+        } else if !busy && response.clicked() {
             if let Some(p) = response.interact_pointer_pos() {
                 let (w, h) = (f64::from(rect.width()), f64::from(rect.height()));
                 let (px, py) = (f64::from(p.x - rect.min.x), f64::from(p.y - rect.min.y));
@@ -432,6 +443,41 @@ impl App {
                 );
             }
         }
+    }
+
+    /// The solid and triangle under pixel (`px`, `py`): the nearest one the view ray hits.
+    pub(crate) fn pick_face3(
+        &self,
+        v: &View3,
+        px: f64,
+        py: f64,
+        w: f64,
+        h: f64,
+    ) -> Option<(Handle, usize)> {
+        let doc = self.session.document()?;
+        let (ro, rd) = v.camera().ray(px, py, w, h);
+        let mut best: Option<(f64, Handle, usize)> = None;
+        for o in doc.db.objects() {
+            let ObjectKind::Entity {
+                geometry: Entity::Solid3(s),
+                layer,
+                ..
+            } = &o.kind
+            else {
+                continue;
+            };
+            if !self.layer_visible(layer) {
+                continue;
+            }
+            for (i, t) in s.triangles.iter().enumerate() {
+                if let Some(tt) = ray_triangle(ro, rd, t) {
+                    if best.is_none_or(|(d, _, _)| tt < d) {
+                        best = Some((tt, o.handle, i));
+                    }
+                }
+            }
+        }
+        best.map(|(_, h, i)| (h, i))
     }
 
     /// The object under pixel (`px`, `py`) of the 3D view. A line, curve or point within a few
