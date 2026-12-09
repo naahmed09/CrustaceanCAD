@@ -1299,3 +1299,12 @@ command is one undo step.
 shares volume, with the shared volume, and the total. It only reports; the drawing is not
 changed (the reference application can also create the overlap solids; here use `INTERSECT` on
 the pair for that). Pairs the kernel cannot check are named in the log.
+
+## SECTIONPLANE and FLATTEN
+
+`SECTIONPLANE` takes solids and an axis-aligned plane typed as `X 2`, `Y 0` or `Z 1.5` (the same
+as SLICE) and draws the cut outline as 3D lines on the current layer. It is a one-shot outline,
+not the live section object of the reference application: it does not update when the solid
+changes, and there is no tilted plane yet. `FLATTEN` draws the visible edges of the chosen solids
+seen from above as 2D lines (sampled hidden-line removal, accurate to one sample step); the
+solids stay. Both are one undo step.
