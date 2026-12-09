@@ -1317,3 +1317,10 @@ first edges line up and the two planes coincide. The two triangles must be the s
 motion is a pure move and rotation (no scaling); otherwise the command says so and changes
 nothing. The reference application also accepts one or two point pairs; here all three are
 needed. One undo step.
+
+## PLAN Current
+
+`PLAN C` (or `PLAN UCS`) shows the 3D view looking straight down the UCS Z axis at the UCS
+origin. With a flat UCS the UCS X axis points right. With a tilted UCS the plane is seen face on,
+but the 3D camera keeps world Z up, so the UCS X axis may be turned away from the right: there
+is no camera roll yet. `PLAN` alone still returns to the 2D plan view.

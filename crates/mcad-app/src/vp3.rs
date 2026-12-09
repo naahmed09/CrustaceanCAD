@@ -83,6 +83,35 @@ impl App {
         true
     }
 
+    /// PLAN Current: looks straight down the UCS Z axis at the UCS origin, with the UCS X axis to
+    /// the right when the UCS is flat. A tilted UCS is seen face on, but the 3D camera keeps world Z
+    /// up, so its X axis can be turned away from the right (no roll yet).
+    pub(crate) fn plan_ucs(&mut self) {
+        let mut v = self.view3.unwrap_or_else(|| {
+            let mut v = View3::default();
+            if let Some((lo, hi)) = self.bounds3() {
+                v.fit(lo, hi);
+            }
+            v
+        });
+        let (x, z) = (self.ucs.x, self.ucs.z);
+        let pole = std::f64::consts::FRAC_PI_2 - 1e-3;
+        let flat = z[2].abs() > 0.9999;
+        v.pitch = if flat {
+            pole.copysign(z[2])
+        } else {
+            z[2].clamp(-1.0, 1.0).asin()
+        };
+        v.yaw = if flat {
+            (-x[0]).atan2(x[1])
+        } else {
+            z[1].atan2(z[0])
+        };
+        v.target = self.ucs.origin;
+        self.view3 = Some(v);
+        self.log.push("Plan view of the UCS.".to_string());
+    }
+
     /// Leaves the 3D view for the plan view.
     pub(crate) fn exit_3d(&mut self) {
         self.view3 = None;
@@ -131,6 +160,15 @@ impl App {
                     self.log
                         .push("ELEV needs a number, like ELEV 2.5.".to_string());
                 }
+                true
+            }
+            "PLAN"
+                if matches!(
+                    rest.to_ascii_uppercase().as_str(),
+                    "C" | "CURRENT" | "U" | "UCS"
+                ) =>
+            {
+                self.plan_ucs();
                 true
             }
             "PLAN" => {
