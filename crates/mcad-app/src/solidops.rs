@@ -484,4 +484,23 @@ mod tests {
         make(&mut app, &["ELEV x"]);
         assert!((app.elevation - 3.0).abs() < 1e-12);
     }
+
+    #[test]
+    fn snaps_find_box_corners_in_3d() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "4,4", "4", "3DORBIT"]);
+        let v = app.view3.expect("3d");
+        let (w, h) = (800.0, 600.0);
+        let s = v.camera().project([4.0, 4.0, 4.0], w, h).expect("visible");
+        let hit = app.snap3(&v, s.x + 3.0, s.y - 2.0, w, h).expect("snap");
+        assert_eq!(hit.1, "Endpoint");
+        assert!(
+            (hit.0[2] - 4.0).abs() < 1e-9 && (hit.0[0] - 4.0).abs() < 1e-9,
+            "{hit:?}"
+        );
+        // Far from any edge point: nothing.
+        assert!(app.snap3(&v, 5.0, 5.0, w, h).is_none());
+        app.shell.cad.osnap = false;
+        assert!(app.snap3(&v, s.x, s.y, w, h).is_none());
+    }
 }

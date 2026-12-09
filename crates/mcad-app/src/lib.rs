@@ -88,6 +88,8 @@ pub struct App {
     pub view3: Option<view3::View3>,
     /// The height of the drawing plane: clicks in the 3D view land on `Z = elevation`.
     pub elevation: f64,
+    /// The Z of the last click in the 3D view when it snapped to a point off the drawing plane.
+    pub click_z: Option<f64>,
     /// The picture of the solids in the 3D view, with the fingerprint it was drawn for.
     view3_tex: Option<(u64, egui::TextureHandle)>,
     /// Text typed in the command line and not yet sent.
@@ -220,6 +222,7 @@ impl App {
             view: View::default(),
             view3: None,
             elevation: 0.0,
+            click_z: None,
             view3_tex: None,
             command_line: String::new(),
             log: vec![
@@ -678,8 +681,8 @@ impl App {
                 self.session.active_command(),
                 Some("BOX" | "WEDGE" | "CYLINDER" | "CONE" | "SPHERE" | "TORUS" | "PYRAMID")
             );
-            if solid && self.elevation != 0.0 {
-                let z = self.elevation;
+            let z = self.click_z.take().unwrap_or(self.elevation);
+            if solid && z != 0.0 {
                 self.submit(&format!("{x:.4},{y:.4},{z:.4}"));
             } else {
                 self.submit(&format!("{x:.4},{y:.4}"));

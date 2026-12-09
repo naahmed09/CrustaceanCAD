@@ -16,6 +16,9 @@ const INK: Color32 = Color32::from_rgb(236, 239, 243);
 /// Triangles, edge segments and a change stamp of the visible solids.
 type SolidGeometry = (Vec<[[f64; 3]; 3]>, Vec<([f64; 3], [f64; 3])>, u64);
 
+/// How close, in pixels, the cursor must be to snap in the 3D view.
+const SNAP_PX: f64 = 10.0;
+
 impl App {
     /// Shows the 3D view, turning it to the named preset (see `view3::preset_angles`). The first
     /// time, it fits the drawing. Returns false for an unknown name.
@@ -254,16 +257,102 @@ impl App {
         // A click while a command waits for a point gives the point on the ground plane (Z = 0)
         // under the cursor (Z = ELEV). Without a command the click does nothing (drag orbits).
         let busy = self.session.active_command().is_some() || self.pending.is_some();
-        if busy && response.clicked() {
-            let p = response.interact_pointer_pos()?;
+        if busy && response.hovered() {
             let (w, h) = (f64::from(rect.width()), f64::from(rect.height()));
-            let (px, py) = (f64::from(p.x - rect.min.x), f64::from(p.y - rect.min.y));
-            return v
-                .camera()
-                .point_on_plane_z(px, py, w, h, self.elevation)
-                .map(|q| [q[0], q[1]]);
+            if let Some(hover) = response.hover_pos() {
+                let (px, py) = (
+                    f64::from(hover.x - rect.min.x),
+                    f64::from(hover.y - rect.min.y),
+                );
+                let snap = self.snap3(&v, px, py, w, h);
+                if let Some((q, kind)) = snap {
+                    if let Some(s) = v.camera().project(q, w, h) {
+                        let c = pos2(rect.min.x + s.x as f32, rect.min.y + s.y as f32);
+                        let r = Rect::from_center_size(c, vec2(10.0, 10.0));
+                        painter.rect_stroke(
+                            r,
+                            0.0,
+                            Stroke::new(1.5_f32, Color32::from_rgb(255, 220, 60)),
+                            egui::StrokeKind::Middle,
+                        );
+                        painter.text(
+                            c + vec2(10.0, -12.0),
+                            Align2::LEFT_BOTTOM,
+                            kind,
+                            FontId::proportional(11.0),
+                            Color32::from_rgb(255, 220, 60),
+                        );
+                    }
+                }
+                if response.clicked() {
+                    self.click_z = None;
+                    if let Some((q, _)) = snap {
+                        self.click_z = Some(q[2]);
+                        return Some([q[0], q[1]]);
+                    }
+                    return v
+                        .camera()
+                        .point_on_plane_z(px, py, w, h, self.elevation)
+                        .map(|q| [q[0], q[1]]);
+                }
+            }
         }
         None
+    }
+
+    /// The object snap under pixel (`px`, `py`) of the 3D view: an endpoint or midpoint of the
+    /// wireframe within a few pixels, with its name. `None` when snapping is off or nothing is
+    /// near. The nearest on screen wins; ties go to endpoints.
+    pub(crate) fn snap3(
+        &self,
+        v: &View3,
+        px: f64,
+        py: f64,
+        w: f64,
+        h: f64,
+    ) -> Option<([f64; 3], &'static str)> {
+        if !self.shell.cad.osnap {
+            return None;
+        }
+        let doc = self.session.document()?;
+        let cam = v.camera();
+        let mut best: Option<(f64, [f64; 3], &'static str)> = None;
+        let mut offer = |q: [f64; 3], name: &'static str| {
+            if let Some(s) = cam.project(q, w, h) {
+                let d = ((s.x - px).powi(2) + (s.y - py).powi(2)).sqrt();
+                if d <= SNAP_PX && best.is_none_or(|(bd, _, _)| d < bd - 1e-9) {
+                    best = Some((d, q, name));
+                }
+            }
+        };
+        for o in doc.db.objects() {
+            let ObjectKind::Entity {
+                geometry, layer, ..
+            } = &o.kind
+            else {
+                continue;
+            };
+            if !self.layer_visible(layer) {
+                continue;
+            }
+            for line in view3::wire_polylines(geometry) {
+                if let (Some(a), Some(b)) = (line.first(), line.last()) {
+                    offer(*a, "Endpoint");
+                    offer(*b, "Endpoint");
+                    if line.len() == 2 {
+                        offer(
+                            [
+                                (a[0] + b[0]) / 2.0,
+                                (a[1] + b[1]) / 2.0,
+                                (a[2] + b[2]) / 2.0,
+                            ],
+                            "Midpoint",
+                        );
+                    }
+                }
+            }
+        }
+        best.map(|(_, q, n)| (q, n))
     }
 
     /// The triangles and wireframe edges of the solids on visible layers, and a fingerprint of

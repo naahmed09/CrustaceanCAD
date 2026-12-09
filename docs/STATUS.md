@@ -1181,3 +1181,9 @@ At any "Select objects" prompt (ERASE, MOVE, COPY, ROTATE, SCALE, MIRROR, JOIN, 
 - `ELEV z` (alias `ELEVATION`) sets the height of the drawing plane; `ELEV` alone reports it. Clicks in the 3D view land on `Z = elevation`, and clicked points for BOX, WEDGE, CYLINDER, CONE, SPHERE, TORUS and PYRAMID carry that Z. Typed points keep their own Z.
 - This is a height only. A rotated or moved UCS (UCS command, UCSICON, drawing on any plane, ortho and polar tracking on it) is not done.
 - Tests: a box clicked at `ELEV 3` sits from Z = 3 to 4; a bad value changes nothing.
+
+## 3D.4 (part): object snaps in the 3D view (2026-12-09)
+
+- While a command waits for a point, the 3D view snaps to the nearest endpoint or segment midpoint of any visible object within 10 pixels, with a yellow marker and its name. The click then gives the full 3D point: a solid command takes its Z too (an edge corner of a box at Z = 4 gives Z = 4). Without a snap the click lands on the `ELEV` plane. The OSNAP switch turns it off.
+- Not done: centre, quadrant, intersection, perpendicular and nearest snaps in 3D; snapping to points on faces; snap-to-Z for 2D commands (they use X and Y only); selecting objects by clicking.
+- Tests: a box corner found within a few pixels, nothing far away, off when OSNAP is off.
