@@ -43,6 +43,7 @@ mod pedit;
 pub mod pick;
 mod plot;
 mod solidops;
+mod solidsweep;
 mod track;
 mod units;
 pub mod view3;
@@ -163,6 +164,7 @@ enum Pending {
     Layer(layers::LayerOp),
     Match(layers::MatchStage),
     Solid(solidops::Op),
+    Sweep(solidsweep::Op),
 }
 
 impl Default for App {
@@ -422,6 +424,7 @@ impl App {
                 }
                 Pending::PlotName(f) => self.plot_input(f, text),
                 Pending::Units => self.units_input(text),
+                Pending::Sweep(op) => self.sweep_input(op, text),
                 Pending::Solid(op) => {
                     if up.is_empty() {
                         self.solid_op_enter(op);
@@ -491,6 +494,7 @@ impl App {
                     .push("Drag with the left button to pan. Press Esc to exit.".to_string());
             }
             "UNION" | "SUBTRACT" | "INTERSECT" => self.start_solid_op(&resolved),
+            "EXTRUDE" | "REVOLVE" => self.start_sweep(&resolved),
             "ERASE" => {
                 if self.selected_handles().is_empty() {
                     self.prompt = "Select objects:".to_string();

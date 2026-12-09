@@ -178,3 +178,82 @@ mod boolean_cases {
         assert!(volume(&twice) > volume(&once));
     }
 }
+
+mod sweeps {
+    use super::*;
+
+    fn square(s: f64) -> Vec<[f64; 2]> {
+        vec![[0.0, 0.0], [s, 0.0], [s, s], [0.0, s]]
+    }
+
+    #[test]
+    fn a_square_prism_and_a_negative_height() {
+        let m = extrude_mesh(&square(2.0), 3.0).unwrap();
+        assert!(is_closed_oriented(&m));
+        assert!((volume(&m) - 12.0).abs() < 1e-9);
+        let down = extrude_mesh(&square(2.0), -3.0).unwrap();
+        assert!((volume(&down) - 12.0).abs() < 1e-9, "outward either way");
+        assert!(down.iter().flatten().all(|p| p[2] <= 1e-12));
+    }
+
+    #[test]
+    fn a_clockwise_and_a_concave_outline() {
+        let mut cw = square(2.0);
+        cw.reverse();
+        assert!((volume(&extrude_mesh(&cw, 1.0).unwrap()) - 4.0).abs() < 1e-9);
+        // An L: 3 x 3 minus a 2 x 2 corner = 5 square units.
+        let l = vec![
+            [0.0, 0.0],
+            [3.0, 0.0],
+            [3.0, 1.0],
+            [1.0, 1.0],
+            [1.0, 3.0],
+            [0.0, 3.0],
+        ];
+        let m = extrude_mesh(&l, 2.0).unwrap();
+        assert!(is_closed_oriented(&m));
+        assert!((volume(&m) - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_repeated_closing_point_is_tolerated_and_bad_input_is_refused() {
+        let mut closed = square(1.0);
+        closed.push(closed[0]);
+        assert!((volume(&extrude_mesh(&closed, 1.0).unwrap()) - 1.0).abs() < 1e-9);
+        assert!(extrude_mesh(&square(1.0), 0.0).is_err());
+        assert!(extrude_mesh(&[[0.0, 0.0], [1.0, 0.0]], 1.0).is_err());
+        let line = vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]];
+        assert!(extrude_mesh(&line, 1.0).is_err(), "no area");
+        // A bow tie crosses itself.
+        let bow = vec![[0.0, 0.0], [2.0, 2.0], [2.0, 0.0], [0.0, 2.0]];
+        assert!(extrude_mesh(&bow, 1.0).is_err());
+    }
+
+    #[test]
+    fn revolving_a_rectangle_gives_a_cylinder_and_pappus_gives_a_ring() {
+        // Profile: s from 0 to 5, r from 0 to 2 (touching the axis): a cylinder.
+        let rect = vec![[0.0, 0.0], [5.0, 0.0], [5.0, 2.0], [0.0, 2.0]];
+        let m = revolve_mesh(&rect, 96).unwrap();
+        assert!(is_closed_oriented(&m));
+        assert!((volume(&m) - cylinder_volume(2.0, 5.0)).abs() / cylinder_volume(2.0, 5.0) < 0.002);
+        // A square clear of the axis (r from 3 to 4): a washer, genus 1. Pappus: 2 pi * 3.5 * 1.
+        let ring = vec![[0.0, 3.0], [1.0, 3.0], [1.0, 4.0], [0.0, 4.0]];
+        let w = revolve_mesh(&ring, 96).unwrap();
+        assert!(is_closed_oriented(&w));
+        let pappus = 2.0 * std::f64::consts::PI * 3.5;
+        assert!((volume(&w) - pappus).abs() / pappus < 0.002);
+        // A triangle with its apex on the axis: a cone.
+        let tri = vec![[0.0, 0.0], [0.0, 2.0], [6.0, 0.0]];
+        let c = revolve_mesh(&tri, 96).unwrap();
+        assert!(is_closed_oriented(&c));
+        assert!((volume(&c) - cone_volume(2.0, 6.0)).abs() / cone_volume(2.0, 6.0) < 0.002);
+    }
+
+    #[test]
+    fn a_profile_across_the_axis_is_refused() {
+        let across = vec![[0.0, -1.0], [2.0, -1.0], [2.0, 1.0], [0.0, 1.0]];
+        let e = revolve_mesh(&across, 32).unwrap_err();
+        assert!(e.contains("crosses the axis"), "{e}");
+        assert!(revolve_mesh(&across[..2], 32).is_err());
+    }
+}
