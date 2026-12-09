@@ -42,6 +42,7 @@ mod paper;
 mod pedit;
 pub mod pick;
 mod plot;
+mod selopts;
 mod solidops;
 mod solidsweep;
 mod track;
@@ -115,6 +116,8 @@ pub struct App {
     shift_held: bool,
     /// The right button was clicked in the viewport while a command ran: it means Enter.
     right_click_enter: bool,
+    /// The last selection that was cleared, for the Previous option.
+    prev_selection: Vec<Handle>,
     /// A one-shot object snap typed at a point prompt (PER, TAN, NEA, ...).
     snap_override: std::cell::Cell<Option<vp::SnapKind>>,
     /// QUIT was confirmed: the window closes on the next frame.
@@ -155,6 +158,7 @@ enum Pending {
     Edit2(edit2::Op),
     Inquiry(inquiry::Op),
     Block(bedit::Op),
+    Qsel(selopts::Op),
     Mode(&'static str),
     SaveAs,
     PlotName(plot::Format),
@@ -231,6 +235,7 @@ impl App {
             pending: None,
             shift_held: false,
             right_click_enter: false,
+            prev_selection: Vec::new(),
             snap_override: std::cell::Cell::new(None),
             quit: false,
             styled: false,
@@ -371,6 +376,9 @@ impl App {
     /// Commands the application runs itself. Returns true when `text` was one.
     fn run_app_command(&mut self, text: &str) -> bool {
         let up = text.to_ascii_uppercase();
+        if self.select_option(&up) {
+            return true;
+        }
         // A typed object snap override applies to the next point.
         if let Some(kind) = vp::SnapKind::from_code(&up) {
             // Commands that take free text (names, tags, text) keep the word as typed.
@@ -454,6 +462,7 @@ impl App {
                 Pending::Edit2(op) => self.edit2_input(op, text),
                 Pending::Inquiry(op) => self.inquiry_input(op, text),
                 Pending::Block(op) => self.block_input(op, text),
+                Pending::Qsel(op) => self.qselect_input(op, text),
                 Pending::Layer(op) => self.layer_input(op, text),
                 Pending::Match(stage) => self.match_input(&stage, text),
                 Pending::Mode(name) => {
@@ -533,6 +542,8 @@ impl App {
             "BEDIT" | "BSAVE" | "BCLOSE" | "ATTDEF" | "EATTEDIT" => self.start_block_cmd(&resolved),
             "ARRAYRECT" | "ARRAYPOLAR" | "ARRAYPATH" => self.start_array_variant(&resolved),
             "BREAKATPOINT" => self.start_break_at_point(),
+            "SELECTSIMILAR" => self.select_similar(),
+            "QSELECT" => self.start_qselect(),
             "LIST" => self.list_selection(),
             "MASSPROP" => self.massprop(),
             "GROUP" => self.group_selection(),
