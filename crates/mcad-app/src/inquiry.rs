@@ -135,7 +135,15 @@ fn describe(e: &Entity, layer: &str) -> Vec<String> {
                     hi[0], hi[1], hi[2]
                 ));
             }
-            v.push(format!("  volume {:.4}", s.volume()));
+            let mp = mcad_brep::solids::mass_properties(&s.triangles);
+            v.push(format!(
+                "  volume {:.4}  surface area {:.4}",
+                mp.volume, mp.area
+            ));
+            v.push(format!(
+                "  centroid X={:.4}  Y={:.4}  Z={:.4}",
+                mp.centroid[0], mp.centroid[1], mp.centroid[2]
+            ));
         }
         Entity::Line3 { a, b } => {
             v.push(format!("LINE    Layer: {layer}"));
@@ -292,6 +300,40 @@ impl App {
                 }
             }
         }
+    }
+
+    /// MASSPROP: volume, area, centroid and inertia of the selected solids together.
+    pub(crate) fn massprop(&mut self) {
+        let mut tris: Vec<[[f64; 3]; 3]> = Vec::new();
+        let sel = self.selected_handles();
+        for (h, e) in self.entities() {
+            if let Entity::Solid3(s) = e {
+                if sel.is_empty() || sel.contains(&h) {
+                    tris.extend(s.triangles.iter().copied());
+                }
+            }
+        }
+        if tris.is_empty() {
+            self.log.push("No solids to measure.".to_string());
+            return;
+        }
+        let m = mcad_brep::solids::mass_properties(&tris);
+        let (c, i) = (m.centroid, m.inertia);
+        self.log.push("MASS PROPERTIES (density 1)".to_string());
+        self.log.push(format!("  Volume: {:.4}", m.volume));
+        self.log.push(format!("  Surface area: {:.4}", m.area));
+        self.log.push(format!(
+            "  Centroid: X={:.4}  Y={:.4}  Z={:.4}",
+            c[0], c[1], c[2]
+        ));
+        self.log.push(format!(
+            "  Moments of inertia about the centroid: Ixx={:.4}  Iyy={:.4}  Izz={:.4}",
+            i[0], i[1], i[2]
+        ));
+        self.log.push(format!(
+            "  Products of inertia: Ixy={:.4}  Iyz={:.4}  Izx={:.4}",
+            i[3], i[4], i[5]
+        ));
     }
 
     /// GROUP: makes the selected objects one group.

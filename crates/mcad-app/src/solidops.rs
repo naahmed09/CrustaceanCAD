@@ -303,4 +303,17 @@ mod tests {
         );
         assert_eq!(solids(&app).len(), 1);
     }
+
+    #[test]
+    fn massprop_reports_a_box() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "2,2", "2", "MASSPROP"]);
+        let log = app.log.join("\n");
+        assert!(log.contains("Volume: 8.0000"), "{log}");
+        assert!(
+            log.contains("Centroid: X=1.0000  Y=1.0000  Z=1.0000"),
+            "{log}"
+        );
+        assert!(log.contains("Ixx=5.3333"), "{log}");
+    }
 }

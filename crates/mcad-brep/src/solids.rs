@@ -692,3 +692,67 @@ pub fn torus_volume(major: f64, minor: f64) -> f64 {
 pub fn cone_volume(r: f64, h: f64) -> f64 {
     std::f64::consts::PI * r * r * h / 3.0
 }
+
+/// Volume, centroid and inertia of a closed triangle mesh of unit density.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MassProps {
+    /// Enclosed volume.
+    pub volume: f64,
+    /// Surface area.
+    pub area: f64,
+    /// Centre of mass.
+    pub centroid: [f64; 3],
+    /// Inertia tensor about the centroid (rows xx, yy, zz, xy, yz, zx products as
+    /// `[ixx, iyy, izz, ixy, iyz, izx]` with the usual sign: products are negated sums).
+    pub inertia: [f64; 6],
+}
+
+/// Mass properties by summing signed tetrahedra from the origin (exact for the mesh).
+#[must_use]
+pub fn mass_properties(tris: &[Tri]) -> MassProps {
+    let mut vol = 0.0;
+    let mut c = [0.0; 3];
+    // Second moments about the origin: xx, yy, zz, xy, yz, zx integrals of the products.
+    let mut m = [0.0; 6];
+    for t in tris {
+        let (a, b, d) = (t[0], t[1], t[2]);
+        let v = (a[0] * (b[1] * d[2] - b[2] * d[1]) - a[1] * (b[0] * d[2] - b[2] * d[0])
+            + a[2] * (b[0] * d[1] - b[1] * d[0]))
+            / 6.0;
+        vol += v;
+        for k in 0..3 {
+            c[k] += v * (a[k] + b[k] + d[k]) / 4.0;
+        }
+        // Integral over the tetrahedron (0,a,b,d) of x_i x_j = v/20 * (sum_p p_i p_j + S_i S_j).
+        let s = [a[0] + b[0] + d[0], a[1] + b[1] + d[1], a[2] + b[2] + d[2]];
+        let pair =
+            |i: usize, j: usize| v / 20.0 * (a[i] * a[j] + b[i] * b[j] + d[i] * d[j] + s[i] * s[j]);
+        m[0] += pair(0, 0);
+        m[1] += pair(1, 1);
+        m[2] += pair(2, 2);
+        m[3] += pair(0, 1);
+        m[4] += pair(1, 2);
+        m[5] += pair(2, 0);
+    }
+    let centroid = if vol.abs() > 1e-300 {
+        [c[0] / vol, c[1] / vol, c[2] / vol]
+    } else {
+        [0.0; 3]
+    };
+    // Shift to the centroid: integral of x_i x_j about g = m_ij - vol * g_i g_j.
+    let g = centroid;
+    let s = [
+        m[0] - vol * g[0] * g[0],
+        m[1] - vol * g[1] * g[1],
+        m[2] - vol * g[2] * g[2],
+        m[3] - vol * g[0] * g[1],
+        m[4] - vol * g[1] * g[2],
+        m[5] - vol * g[2] * g[0],
+    ];
+    MassProps {
+        volume: vol,
+        area: surface_area(tris),
+        centroid,
+        inertia: [s[1] + s[2], s[0] + s[2], s[0] + s[1], -s[3], -s[4], -s[5]],
+    }
+}
