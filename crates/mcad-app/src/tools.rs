@@ -215,7 +215,7 @@ impl App {
 
     /// A click on an object while DIVIDE, MEASURE or LENGTHEN wants one.
     pub(crate) fn tool_pick(&mut self, mut op: Op, h: Option<Handle>, at: P) {
-        let ent = h.and_then(|h| Some((h, self.entity_of(h)?)));
+        let ent = h.and_then(|h| Some((h, self.flat_entity_of(h)?)));
         match (op.kind, ent) {
             (Kind::Divide | Kind::Measure, Some((h, e))) if path_info(&e).is_some() => {
                 op.first = Some(h);
@@ -389,7 +389,7 @@ impl App {
     }
 
     fn finish_divide(&mut self, op: &Op, n: u32) {
-        let Some(e) = op.first.and_then(|h| self.entity_of(h)) else {
+        let Some(e) = op.first.and_then(|h| self.flat_entity_of(h)) else {
             return;
         };
         let Some(info) = path_info(&e) else { return };
@@ -411,7 +411,7 @@ impl App {
     }
 
     fn finish_measure(&mut self, op: &Op, len: f64) {
-        let Some(e) = op.first.and_then(|h| self.entity_of(h)) else {
+        let Some(e) = op.first.and_then(|h| self.flat_entity_of(h)) else {
             return;
         };
         let Some(info) = path_info(&e) else { return };
@@ -449,7 +449,7 @@ impl App {
         }
         let mut moved = 0;
         for h in self.selected_handles() {
-            let Some(mut e) = self.entity_of(h) else {
+            let Some(mut e) = self.flat_entity_of(h) else {
                 continue;
             };
             let mut ok = true;

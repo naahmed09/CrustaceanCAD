@@ -188,7 +188,7 @@ impl App {
     }
 
     fn pedit_set(&mut self, op: &mut Op, h: Handle, new: Entity) {
-        if let Some(old) = self.entity_of(h) {
+        if let Some(old) = self.flat_entity_of(h) {
             op.undo.push((h, old));
         }
         if let Some(doc) = self.session.document_mut() {
@@ -222,7 +222,7 @@ impl App {
                         return self.pedit_done();
                     }
                     let kinds: Vec<Option<Entity>> =
-                        hs.iter().map(|h| self.entity_of(*h)).collect();
+                        hs.iter().map(|h| self.flat_entity_of(*h)).collect();
                     let all_poly = kinds.iter().all(|e| matches!(e, Some(Entity::Polyline(_))));
                     let convertible = kinds.iter().all(|e| {
                         matches!(
@@ -247,7 +247,7 @@ impl App {
                 if up.is_empty() || up == "Y" || up == "YES" {
                     let targets = op.targets.clone();
                     for h in targets {
-                        if let Some(p) = self.entity_of(h).as_ref().and_then(to_polyline) {
+                        if let Some(p) = self.flat_entity_of(h).as_ref().and_then(to_polyline) {
                             self.pedit_set(&mut op, h, Entity::Polyline(p));
                         }
                     }
@@ -264,7 +264,7 @@ impl App {
                     let close = up.starts_with('C');
                     let targets = op.targets.clone();
                     for h in targets {
-                        if let Some(Entity::Polyline(mut p)) = self.entity_of(h) {
+                        if let Some(Entity::Polyline(mut p)) = self.flat_entity_of(h) {
                             if p.closed != close {
                                 p.closed = close;
                                 self.pedit_set(&mut op, h, Entity::Polyline(p));
@@ -275,7 +275,7 @@ impl App {
                 "R" | "REVERSE" => {
                     let targets = op.targets.clone();
                     for h in targets {
-                        if let Some(Entity::Polyline(p)) = self.entity_of(h) {
+                        if let Some(Entity::Polyline(p)) = self.flat_entity_of(h) {
                             self.pedit_set(&mut op, h, Entity::Polyline(reversed(&p)));
                         }
                     }
@@ -305,7 +305,7 @@ impl App {
         let closed = op
             .targets
             .first()
-            .and_then(|h| self.entity_of(*h))
+            .and_then(|h| self.flat_entity_of(*h))
             .is_some_and(|e| matches!(e, Entity::Polyline(p) if p.closed));
         op.nums = vec![f64::from(u8::from(closed))];
         self.prompt = prompt(&op);
@@ -314,7 +314,7 @@ impl App {
 
     fn pedit_join(&mut self, op: &mut Op, base: Option<Handle>) {
         let Some(base) = base else { return };
-        let Some(Entity::Polyline(mut cur)) = self.entity_of(base) else {
+        let Some(Entity::Polyline(mut cur)) = self.flat_entity_of(base) else {
             return;
         };
         let others: Vec<Handle> = self
@@ -324,7 +324,7 @@ impl App {
             .collect();
         let pieces: Vec<Option<Polyline2>> = others
             .iter()
-            .map(|h| self.entity_of(*h).as_ref().and_then(to_polyline))
+            .map(|h| self.flat_entity_of(*h).as_ref().and_then(to_polyline))
             .collect();
         let idx: Vec<usize> = (0..pieces.len()).filter(|i| pieces[*i].is_some()).collect();
         let list: Vec<Polyline2> = idx.iter().filter_map(|i| pieces[*i].clone()).collect();
@@ -377,7 +377,7 @@ mod tests {
     }
 
     fn pl(a: &App, h: Handle) -> Polyline2 {
-        match a.entity_of(h) {
+        match a.flat_entity_of(h) {
             Some(Entity::Polyline(p)) => p,
             other => panic!("not a polyline: {other:?}"),
         }
