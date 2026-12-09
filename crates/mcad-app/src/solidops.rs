@@ -27,6 +27,7 @@ enum Kind {
     Union,
     Subtract,
     Intersect,
+    Slice,
 }
 
 impl Kind {
@@ -35,11 +36,65 @@ impl Kind {
             Kind::Union => "UNION",
             Kind::Subtract => "SUBTRACT",
             Kind::Intersect => "INTERSECT",
+            Kind::Slice => "SLICE",
         }
     }
 }
 
 type Tris = Vec<[[f64; 3]; 3]>;
+
+/// The parts of `tris` on each side of the plane `coord[axis] = at`; a side with nothing is
+/// left out, so a plane that misses the solid gives an empty list.
+fn slice_mesh(tris: &[[[f64; 3]; 3]], axis: usize, at: f64) -> Result<Vec<Tris>, String> {
+    let mut lo = [f64::MAX; 3];
+    let mut hi = [f64::MIN; 3];
+    for t in tris {
+        for p in t {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+    }
+    if axis > 2 || at <= lo[axis] || at >= hi[axis] {
+        return Ok(Vec::new());
+    }
+    let span = (0..3)
+        .map(|k| hi[k] - lo[k])
+        .fold(0.0_f64, f64::max)
+        .max(1.0);
+    let pad = span;
+    let mut out = Vec::new();
+    for upper in [false, true] {
+        // A box covering one side of the plane, larger than the solid in the other axes.
+        let mut size = [0.0; 3];
+        let mut origin = [0.0; 3];
+        for k in 0..3 {
+            if k == axis {
+                size[k] = pad;
+                origin[k] = if upper { at } else { at - pad };
+            } else {
+                size[k] = hi[k] - lo[k] + 2.0 * pad;
+                origin[k] = lo[k] - pad;
+            }
+        }
+        let b =
+            mcad_brep::solids::box_mesh(size[0], size[1], size[2]).map_err(|e| e.to_string())?;
+        let b = mcad_brep::solids::translate(&b, origin);
+        let part = mesh_boolean(tris, &b, BoolOp::Intersect)?;
+        if !part.is_empty() {
+            out.push(part);
+        }
+    }
+    Ok(out)
+}
+
+impl Op {
+    /// True once SLICE has its solids and waits for the plane.
+    pub(crate) fn is_slicing(&self) -> bool {
+        self.kind == Kind::Slice && self.base.is_some()
+    }
+}
 
 impl App {
     /// The solids among `handles`, with their triangles, in order.
@@ -65,12 +120,15 @@ impl App {
         let kind = match name {
             "UNION" => Kind::Union,
             "SUBTRACT" => Kind::Subtract,
+            "SLICE" => Kind::Slice,
             _ => Kind::Intersect,
         };
         let op = Op { kind, base: None };
         if self.solids_of(&self.selected_handles()).is_empty() {
             self.prompt = if kind == Kind::Subtract {
                 "Select solids to subtract from:".to_string()
+            } else if kind == Kind::Slice {
+                "Select solids to slice:".to_string()
             } else {
                 "Select solids:".to_string()
             };
@@ -100,6 +158,13 @@ impl App {
             self.pending = Some(Pending::Solid(op));
             return;
         }
+        if op.kind == Kind::Slice {
+            self.log.push(format!("{} found", chosen.len()));
+            op.base = Some(chosen);
+            self.prompt = "Slice plane, an axis and where it cuts (X 2, Y 0, Z 1.5):".to_string();
+            self.pending = Some(Pending::Solid(op));
+            return;
+        }
         let result = match (&op.kind, &op.base) {
             (Kind::Subtract, Some(base)) => self.do_subtract(base, &chosen),
             (Kind::Union, _) => self.do_fold(&chosen, BoolOp::Union),
@@ -107,7 +172,7 @@ impl App {
         };
         match result {
             Ok((erased, mesh)) => {
-                self.replace_solids(&erased, mesh);
+                self.replace_solids(&erased, vec![mesh]);
                 self.log.push(format!("{}: done.", op.kind.name()));
             }
             Err(msg) => self.log.push(format!(
@@ -115,6 +180,58 @@ impl App {
                 op.kind.name()
             )),
         }
+    }
+
+    /// SLICE: the plane was typed. Each chosen solid is replaced by its two halves (a half that
+    /// is empty is dropped), as one undo step.
+    pub(crate) fn slice_input(&mut self, op: Op, text: &str) {
+        let parts: Vec<&str> = text.split_whitespace().collect();
+        let plane = match parts.as_slice() {
+            [a, d] => d
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .and_then(|d| match a.to_ascii_uppercase().as_str() {
+                    "X" => Some((0, d)),
+                    "Y" => Some((1, d)),
+                    "Z" => Some((2, d)),
+                    _ => None,
+                }),
+            _ => None,
+        };
+        let Some((axis, at)) = plane else {
+            self.log
+                .push("Type an axis and a position, like Z 2.".to_string());
+            self.prompt = "Slice plane, an axis and where it cuts (X 2, Y 0, Z 1.5):".to_string();
+            self.pending = Some(Pending::Solid(op));
+            return;
+        };
+        self.prompt.clear();
+        let base = op.base.clone().unwrap_or_default();
+        let mut results: Vec<Tris> = Vec::new();
+        let mut erased = Vec::new();
+        for (h, t) in self.solids_of(&base) {
+            match slice_mesh(&t, axis, at) {
+                Ok(parts) if !parts.is_empty() => {
+                    erased.push(h);
+                    results.extend(parts);
+                }
+                Ok(_) => self
+                    .log
+                    .push("The plane does not cut the solid.".to_string()),
+                Err(msg) => {
+                    self.log
+                        .push(format!("SLICE failed: {msg}. The drawing is unchanged."));
+                    return;
+                }
+            }
+        }
+        if erased.is_empty() {
+            return;
+        }
+        let n = results.len();
+        self.replace_solids(&erased, results);
+        self.log.push(format!("SLICE: {n} solids."));
     }
 
     /// Combines all `handles` with one operation, in order.
@@ -157,7 +274,7 @@ impl App {
     }
 
     /// Erases `erased` and adds the result, as one undo step.
-    fn replace_solids(&mut self, erased: &[Handle], triangles: Tris) {
+    fn replace_solids(&mut self, erased: &[Handle], results: Vec<Tris>) {
         let Some(doc) = self.session.document_mut() else {
             return;
         };
@@ -176,14 +293,16 @@ impl App {
                 return;
             }
         }
-        let kind = ObjectKind::Entity {
-            geometry: Entity::Solid3(SolidMesh::new("SOLID", triangles)),
-            layer,
-            extra: Vec::new(),
-        };
-        if txn.add(&mut doc.db, kind, None).is_err() {
-            txn.abort(&mut doc.db);
-            return;
+        for triangles in results {
+            let kind = ObjectKind::Entity {
+                geometry: Entity::Solid3(SolidMesh::new("SOLID", triangles)),
+                layer: layer.clone(),
+                extra: Vec::new(),
+            };
+            if txn.add(&mut doc.db, kind, None).is_err() {
+                txn.abort(&mut doc.db);
+                return;
+            }
         }
         txn.commit(&mut doc.history);
         doc.record_db_change();
@@ -315,5 +434,36 @@ mod tests {
             "{log}"
         );
         assert!(log.contains("Ixx=5.3333"), "{log}");
+    }
+
+    #[test]
+    fn slice_cuts_a_box_in_two() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "2,2", "4", "SLICE"]);
+        // nothing selected: select it first
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        make(&mut app, &[""]);
+        make(&mut app, &["Z 1"]);
+        let s = solids(&app);
+        assert_eq!(s.len(), 2, "{:?}", app.log);
+        let mut v: Vec<f64> = s.iter().map(|(_, m)| m.volume()).collect();
+        v.sort_by(f64::total_cmp);
+        assert!(
+            (v[0] - 4.0).abs() < 1e-6 && (v[1] - 12.0).abs() < 1e-6,
+            "{v:?}"
+        );
+        app.submit("U");
+        assert_eq!(solids(&app).len(), 1);
+    }
+
+    #[test]
+    fn slice_that_misses_changes_nothing() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "2,2", "4"]);
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        make(&mut app, &["SLICE", "Z 9"]);
+        assert_eq!(solids(&app).len(), 1);
     }
 }

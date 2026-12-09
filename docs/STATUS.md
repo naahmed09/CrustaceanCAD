@@ -1164,3 +1164,8 @@ STRETCH takes a crossing polygon (CP). BREAK accepts `@` (break at the first poi
 
 ## Selection options (2026-12-09)
 At any "Select objects" prompt (ERASE, MOVE, COPY, ROTATE, SCALE, MIRROR, JOIN, ARRAY, PEDIT, clipboard commands) you can type `P` (the last selection that was cleared), `L` (the newest object) or `ALL`. SELECTSIMILAR selects every object with the type and layer of the selected ones. QSELECT asks for an object type and then a layer on the command line. Not done: Fence, WPolygon and CPolygon at a selection prompt, Remove and Add modes, QSELECT property filters (colour, linetype, and so on), and a QSELECT dialog.
+## 3D.9 (part): SLICE (2026-12-09)
+
+- `SLICE`: select solids, Enter, then type the plane as an axis and a position (`Z 2`, `X -1.5`). Each solid becomes its two halves, one undo step. A plane that misses a solid leaves it alone.
+- Built on the mesh boolean (intersect with a half-space box), so the same input limits apply (single closed piece, no through-hole). Planes are axis-aligned only; a plane from three points, a surface, or the UCS comes with the UCS step.
+- Tests: box cut in two with volumes and undo, a missing plane.
