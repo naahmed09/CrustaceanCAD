@@ -39,6 +39,7 @@ mod layers;
 mod modify;
 mod nav;
 mod osnap;
+mod overkill;
 mod paper;
 mod pedit;
 pub mod pick;
@@ -588,6 +589,7 @@ impl App {
             "REVCLOUD" => self.start_drawx(drawx::Kind::Revcloud),
             "MLINE" => self.start_drawx(drawx::Kind::Mline),
             "PURGE" => self.purge(),
+            "OVERKILL" => self.overkill(),
             "SELECTSIMILAR" => self.select_similar(),
             "QSELECT" => self.start_qselect(),
             "LIST" => self.list_selection(),
