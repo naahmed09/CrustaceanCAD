@@ -1368,3 +1368,10 @@ the plan's 2D coordinates, which are wrong for an entity in a tilted (or flipped
 They now skip such entities as if they were not pickable, rather than change them with the wrong
 numbers. An entity that is only lifted along Z (normal up, any elevation) is still edited. Doing
 these edits inside a tilted plane, as TRIM, EXTEND and OFFSET now do, is still to do.
+
+## DIVIDE and MEASURE inside a tilted plane
+
+DIVIDE and MEASURE now work on circles, arcs and polylines in a tilted or lifted object plane.
+The points are placed along the real curve in space and are 3D points; on the world plane they
+stay plain points as before. BREAK, JOIN and CHAMFER only act on lines, which have no object
+plane, so they need nothing. STRETCH, PEDIT, LENGTHEN and ALIGN still skip tilted entities.
