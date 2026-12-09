@@ -1173,3 +1173,9 @@ STRETCH takes a crossing polygon (CP). BREAK accepts `@` (break at the first poi
 - While a command waits for a point, a click in the 3D view gives the point where the cursor's ray meets the ground plane (Z = 0), in both parallel and perspective views. Drag still orbits. In an exactly side-on view (ray parallel to the ground) the click is ignored.
 - Kernel: `Camera3::ray` and `Camera3::point_on_plane_z` in `mcad-render`, tested as the inverse of projection.
 - Not done: snaps in 3D (object snap on solid vertices and edges, Z-aware), picking other planes or a Z height (type `x,y,z` for that; the UCS step adds a drawing plane), selecting objects by clicking in 3D, rubber-band previews.
+
+## 3D.5 (part): ELEV drawing height (2026-12-09)
+
+- `ELEV z` (alias `ELEVATION`) sets the height of the drawing plane; `ELEV` alone reports it. Clicks in the 3D view land on `Z = elevation`, and clicked points for BOX, WEDGE, CYLINDER, CONE, SPHERE, TORUS and PYRAMID carry that Z. Typed points keep their own Z.
+- This is a height only. A rotated or moved UCS (UCS command, UCSICON, drawing on any plane, ortho and polar tracking on it) is not done.
+- Tests: a box clicked at `ELEV 3` sits from Z = 3 to 4; a bad value changes nothing.

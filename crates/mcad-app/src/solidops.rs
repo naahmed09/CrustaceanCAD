@@ -466,4 +466,22 @@ mod tests {
         make(&mut app, &["SLICE", "Z 9"]);
         assert_eq!(solids(&app).len(), 1);
     }
+
+    #[test]
+    fn elevation_lifts_clicked_solids() {
+        let mut app = App::new();
+        make(&mut app, &["ELEV 3", "BOX"]);
+        app.click_world([0.0, 0.0]);
+        app.click_world([2.0, 2.0]);
+        make(&mut app, &["1"]);
+        let s = solids(&app);
+        assert_eq!(s.len(), 1, "{:?}", app.log);
+        let (lo, hi) = s[0].1.bounds().unwrap();
+        assert!(
+            (lo[2] - 3.0).abs() < 1e-9 && (hi[2] - 4.0).abs() < 1e-9,
+            "{lo:?} {hi:?}"
+        );
+        make(&mut app, &["ELEV x"]);
+        assert!((app.elevation - 3.0).abs() < 1e-12);
+    }
 }
