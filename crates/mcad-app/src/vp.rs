@@ -225,6 +225,11 @@ impl App {
     fn select_in_rect(&self, rect: Rect, center: Pos2, crossing: bool) -> Vec<Handle> {
         let mut out = Vec::new();
         for (h, e) in self.selectable_entities() {
+            let flat = self.document().and_then(|d| match &d.db.get(h)?.kind {
+                ObjectKind::Entity { extra, .. } => crate::view3::plan_standin(&e, extra),
+                _ => None,
+            });
+            let e = flat.unwrap_or(e);
             let pts: Vec<Pos2> = match &e {
                 Entity::Text { at, .. } => vec![to_screen(&self.view, center, [at.x, at.y])],
                 _ => pick::outline(&e)
@@ -257,8 +262,12 @@ impl App {
             return None;
         }
         let mut best: Option<(f32, [f64; 2], SnapKind)> = None;
-        for (_, e) in self.entities() {
-            for (p, k) in osnap_points(&e) {
+        for (h, e) in self.entities() {
+            let flat = self.document().and_then(|d| match &d.db.get(h)?.kind {
+                ObjectKind::Entity { extra, .. } => crate::view3::plan_standin(&e, extra),
+                _ => None,
+            });
+            for (p, k) in osnap_points(flat.as_ref().unwrap_or(&e)) {
                 let d = to_screen(&self.view, center, p).distance(pos);
                 if d <= 11.0 && best.is_none_or(|b| d < b.0) {
                     best = Some((d, p, k));
@@ -812,6 +821,9 @@ impl App {
                 if !self.layer_visible(layer) {
                     continue;
                 }
+                // An entity in a tilted object plane draws as its projection onto the plan.
+                let flat = crate::view3::plan_standin(geometry, extra);
+                let geometry = flat.as_ref().unwrap_or(geometry);
                 let (color, width, pattern) = self.entity_style(layer, extra, ink);
                 // Objects on a locked layer are drawn dimmer.
                 let color = if self.layer_locked(layer) {
