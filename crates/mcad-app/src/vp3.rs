@@ -234,6 +234,18 @@ impl App {
             FontId::proportional(12.0),
             Color32::from_rgb(190, 198, 210),
         );
+        // A click while a command waits for a point gives the point on the ground plane (Z = 0)
+        // under the cursor. Without a command the click does nothing (drag orbits).
+        let busy = self.session.active_command().is_some() || self.pending.is_some();
+        if busy && response.clicked() {
+            let p = response.interact_pointer_pos()?;
+            let (w, h) = (f64::from(rect.width()), f64::from(rect.height()));
+            let (px, py) = (f64::from(p.x - rect.min.x), f64::from(p.y - rect.min.y));
+            return v
+                .camera()
+                .point_on_plane_z(px, py, w, h, 0.0)
+                .map(|q| [q[0], q[1]]);
+        }
         None
     }
 

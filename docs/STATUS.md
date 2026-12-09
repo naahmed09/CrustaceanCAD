@@ -1167,3 +1167,9 @@ STRETCH takes a crossing polygon (CP). BREAK accepts `@` (break at the first poi
 - `SLICE`: select solids, Enter, then type the plane as an axis and a position (`Z 2`, `X -1.5`). Each solid becomes its two halves, one undo step. A plane that misses a solid leaves it alone.
 - Built on the mesh boolean (intersect with a half-space box), so the same input limits apply (single closed piece, no through-hole). Planes are axis-aligned only; a plane from three points, a surface, or the UCS comes with the UCS step.
 - Tests: box cut in two with volumes and undo, a missing plane.
+
+## 3D.4 (part): clicking points in the 3D view (2026-12-09)
+
+- While a command waits for a point, a click in the 3D view gives the point where the cursor's ray meets the ground plane (Z = 0), in both parallel and perspective views. Drag still orbits. In an exactly side-on view (ray parallel to the ground) the click is ignored.
+- Kernel: `Camera3::ray` and `Camera3::point_on_plane_z` in `mcad-render`, tested as the inverse of projection.
+- Not done: snaps in 3D (object snap on solid vertices and edges, Z-aware), picking other planes or a Z height (type `x,y,z` for that; the UCS step adds a drawing plane), selecting objects by clicking in 3D, rubber-band previews.

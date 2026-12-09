@@ -111,6 +111,60 @@ impl Camera3 {
         [dot(d, right), dot(d, up), dot(d, forward)]
     }
 
+    /// The ray through screen pixel (`x`, `y`) of a `width` by `height` view: its origin and unit
+    /// direction in world space.
+    #[must_use]
+    pub fn ray(&self, x: f64, y: f64, width: f64, height: f64) -> ([f64; 3], [f64; 3]) {
+        let (forward, right, up) = self.basis();
+        let aspect = width / height;
+        let nx = x / width * 2.0 - 1.0;
+        let ny = 1.0 - y / height * 2.0;
+        let eye = self.eye();
+        match self.projection {
+            Projection::Perspective { fov_y } => {
+                let t = (fov_y / 2.0).tan();
+                let d = [
+                    forward[0] + right[0] * nx * t * aspect + up[0] * ny * t,
+                    forward[1] + right[1] * nx * t * aspect + up[1] * ny * t,
+                    forward[2] + right[2] * nx * t * aspect + up[2] * ny * t,
+                ];
+                (eye, unit(d))
+            }
+            Projection::Orthographic { height: h } => {
+                let half = h / 2.0;
+                let o = [
+                    eye[0] + right[0] * nx * half * aspect + up[0] * ny * half,
+                    eye[1] + right[1] * nx * half * aspect + up[1] * ny * half,
+                    eye[2] + right[2] * nx * half * aspect + up[2] * ny * half,
+                ];
+                (o, forward)
+            }
+        }
+    }
+
+    /// Where the ray through pixel (`x`, `y`) meets the horizontal plane `Z = z`. `None` when the
+    /// ray is parallel to it or the plane is behind the eye.
+    #[must_use]
+    pub fn point_on_plane_z(
+        &self,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        z: f64,
+    ) -> Option<[f64; 3]> {
+        let (o, d) = self.ray(x, y, width, height);
+        if d[2].abs() < 1e-9 {
+            return None;
+        }
+        let t = (z - o[2]) / d[2];
+        if !t.is_finite() || (matches!(self.projection, Projection::Perspective { .. }) && t <= 0.0)
+        {
+            return None;
+        }
+        Some([o[0] + d[0] * t, o[1] + d[1] * t, z])
+    }
+
     /// Projects a world point to the screen of `width` by `height` pixels. Returns `None` for
     /// points on or behind the eye.
     #[must_use]
@@ -161,5 +215,46 @@ pub(crate) fn unit(v: [f64; 3]) -> [f64; 3] {
         [0.0, 0.0, 0.0]
     } else {
         [v[0] / len, v[1] / len, v[2] / len]
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::indexing_slicing)]
+mod ray_tests {
+    use super::*;
+
+    #[test]
+    fn picking_inverts_projection() {
+        for proj in [
+            Projection::Perspective { fov_y: 0.8 },
+            Projection::Orthographic { height: 20.0 },
+        ] {
+            let cam = Camera3::new([1.0, 2.0, 0.0], 30.0, 0.7, 0.6, proj);
+            for p in [[0.0, 0.0, 0.0], [3.0, -2.0, 0.0], [-4.0, 5.5, 0.0]] {
+                let s = cam.project(p, 800.0, 600.0).expect("visible");
+                let q = cam
+                    .point_on_plane_z(s.x, s.y, 800.0, 600.0, 0.0)
+                    .expect("hit");
+                assert!(
+                    (q[0] - p[0]).abs() < 1e-6 && (q[1] - p[1]).abs() < 1e-6,
+                    "{p:?} {q:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn side_view_does_not_pick() {
+        let cam = Camera3::new(
+            [0.0; 3],
+            10.0,
+            0.0,
+            0.0,
+            Projection::Orthographic { height: 10.0 },
+        );
+        assert!(
+            cam.point_on_plane_z(400.0, 300.0, 800.0, 600.0, 0.0)
+                .is_none()
+        );
     }
 }
