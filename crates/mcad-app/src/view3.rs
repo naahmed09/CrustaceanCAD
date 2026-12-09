@@ -219,6 +219,27 @@ pub fn solid_edges(s: &mcad_db::SolidMesh) -> Vec<([f64; 3], [f64; 3])> {
 /// with no finite outline (rays and construction lines) give nothing.
 #[must_use]
 pub fn wire_polylines(e: &Entity) -> Vec<Vec<[f64; 3]>> {
+    wire_polylines_in(e, &[])
+}
+
+/// Like [`wire_polylines`], for an entity with its unmodelled group codes `extra`: a circle, arc,
+/// polyline or text that has an object plane (normal and elevation) is placed in that plane, so
+/// a tilted circle is drawn tilted instead of flat at Z = 0.
+#[must_use]
+pub fn wire_polylines_in(e: &Entity, extra: &[(i32, mcad_db::RawValue)]) -> Vec<Vec<[f64; 3]>> {
+    let plane = mcad_db::plane::plane_of(e, extra);
+    let mut lines = wire_polylines_flat(e);
+    if !plane.is_world() {
+        for line in &mut lines {
+            for p in line.iter_mut() {
+                *p = plane.to_world(p[0], p[1]);
+            }
+        }
+    }
+    lines
+}
+
+fn wire_polylines_flat(e: &Entity) -> Vec<Vec<[f64; 3]>> {
     match e {
         Entity::Line3 { a, b } => vec![vec![[a.x, a.y, a.z], [b.x, b.y, b.z]]],
         Entity::Point3(p) => vec![vec![[p.x, p.y, p.z]]],
@@ -241,11 +262,19 @@ pub fn wire_polylines(e: &Entity) -> Vec<Vec<[f64; 3]>> {
 /// The box around the wireframes of `entities`, or `None` when there are no points.
 #[must_use]
 pub fn bounds<'a>(entities: impl Iterator<Item = &'a Entity>) -> Option<([f64; 3], [f64; 3])> {
+    bounds_in(entities.map(|e| (e, &[][..])))
+}
+
+/// Like [`bounds`], with each entity's unmodelled group codes (so object planes count).
+#[must_use]
+pub fn bounds_in<'a>(
+    entities: impl Iterator<Item = (&'a Entity, &'a [(i32, mcad_db::RawValue)])>,
+) -> Option<([f64; 3], [f64; 3])> {
     let mut min = [f64::INFINITY; 3];
     let mut max = [f64::NEG_INFINITY; 3];
     let mut any = false;
-    for e in entities {
-        for line in wire_polylines(e) {
+    for (e, extra) in entities {
+        for line in wire_polylines_in(e, extra) {
             for p in line {
                 any = true;
                 for i in 0..3 {
@@ -464,5 +493,32 @@ mod tests {
         let whole = project_polyline(&v, &[[0.0, 0.0, 0.0], [1.0, 1.0, 0.0]], 800.0, 600.0);
         assert_eq!(whole.len(), 1);
         assert_eq!(whole[0].len(), 2);
+    }
+
+    #[test]
+    fn an_object_plane_places_a_circle_in_space() {
+        use mcad_db::RawValue;
+        let c = Entity::Circle(mcad_geom::Circle2 {
+            center: mcad_geom::Point2::new(1.0, 2.0),
+            radius: 3.0,
+        });
+        // Normal along Y at elevation 5: plane x = -X, plane y = Z, so the world centre is (-1, 5, 2).
+        let extra = vec![
+            (210, RawValue::Real(0.0)),
+            (220, RawValue::Real(1.0)),
+            (230, RawValue::Real(0.0)),
+            (30, RawValue::Real(5.0)),
+        ];
+        let lines = wire_polylines_in(&c, &extra);
+        assert_eq!(lines.len(), 1);
+        for p in &lines[0] {
+            assert!((p[1] - 5.0).abs() < 1e-9, "{p:?}");
+            let d = ((p[0] + 1.0).powi(2) + (p[2] - 2.0).powi(2)).sqrt();
+            assert!((d - 3.0).abs() < 1e-9, "{p:?}");
+        }
+        // Without the groups it is flat at Z = 0.
+        assert!(wire_polylines_in(&c, &[])[0].iter().all(|p| p[2] == 0.0));
+        let (lo, hi) = bounds_in([(&c, extra.as_slice())].into_iter()).expect("bounds");
+        assert!((lo[1] - 5.0).abs() < 1e-9 && (hi[1] - 5.0).abs() < 1e-9);
     }
 }
