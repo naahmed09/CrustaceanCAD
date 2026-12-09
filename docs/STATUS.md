@@ -1189,3 +1189,10 @@ DIVIDE and MEASURE put point objects along a line, arc, circle or polyline (equa
 - While a command waits for a point, the 3D view snaps to the nearest endpoint or segment midpoint of any visible object within 10 pixels, with a yellow marker and its name. The click then gives the full 3D point: a solid command takes its Z too (an edge corner of a box at Z = 4 gives Z = 4). Without a snap the click lands on the `ELEV` plane. The OSNAP switch turns it off.
 - Not done: centre, quadrant, intersection, perpendicular and nearest snaps in 3D; snapping to points on faces; snap-to-Z for 2D commands (they use X and Y only); selecting objects by clicking.
 - Tests: a box corner found within a few pixels, nothing far away, off when OSNAP is off.
+
+## DONUT and REVCLOUD (2026-12-09)
+
+- DONUT asks for the inside and outside diameter, then places rings at each click until Enter. Each ring is two concentric circles.
+- REVCLOUD draws a closed cloud of arcs from two corners (Rectangular) or a list of points (Polygonal). `A` sets the arc length.
+- Not done: filled donuts, REVCLOUD Freehand, Object, Style and Modify.
+- Tests: ring placement and a closed outward-arc cloud.
