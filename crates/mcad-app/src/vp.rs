@@ -174,6 +174,22 @@ impl App {
         }
     }
 
+    /// True when what is pending (or nothing) takes a click as picking objects.
+    pub(crate) fn pending_selecting(&self) -> bool {
+        match &self.pending {
+            None
+            | Some(super::Pending::Erase | super::Pending::Clip(_) | super::Pending::Edit(_)) => {
+                true
+            }
+            Some(super::Pending::Solid(op)) => !op.wants_point(),
+            Some(super::Pending::Modify(op)) => op.stage == super::modify::Stage::Select,
+            Some(super::Pending::Edit2(op)) => op.selecting(),
+            Some(super::Pending::Tool(op)) => op.selecting(),
+            Some(super::Pending::Sweep(op)) => op.selecting(),
+            _ => false,
+        }
+    }
+
     /// Every selected handle: the selection set plus the single selection, without repeats.
     pub(crate) fn selected_handles(&self) -> Vec<Handle> {
         let mut v = self.selected.clone();
@@ -649,18 +665,7 @@ impl App {
             self.zoom_extents();
         }
 
-        let selecting = match &self.pending {
-            None
-            | Some(super::Pending::Erase | super::Pending::Clip(_) | super::Pending::Edit(_)) => {
-                true
-            }
-            Some(super::Pending::Solid(op)) => !op.wants_point(),
-            Some(super::Pending::Modify(op)) => op.stage == super::modify::Stage::Select,
-            Some(super::Pending::Edit2(op)) => op.selecting(),
-            Some(super::Pending::Tool(op)) => op.selecting(),
-            Some(super::Pending::Sweep(op)) => op.selecting(),
-            _ => false,
-        };
+        let selecting = self.pending_selecting();
         let idle =
             self.session.active_command().is_none() && self.shell.armed.is_none() && selecting;
         // A primary drag from a grip moves it; from empty space it draws a selection window.
