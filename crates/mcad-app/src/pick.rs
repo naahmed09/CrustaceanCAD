@@ -60,6 +60,9 @@ pub fn outline(e: &Entity) -> Vec<World> {
         }
         Entity::Polyline(pl) => polyline_outline(pl),
         Entity::Point(p) => vec![[p.x, p.y]],
+        // 3D entities show and pick in plan view (their X and Y).
+        Entity::Point3(p) => vec![[p.x, p.y]],
+        Entity::Line3 { a, b } => vec![[a.x, a.y], [b.x, b.y]],
         Entity::Text { at, .. } => vec![[at.x, at.y]],
         _ => Vec::new(),
     }
@@ -212,6 +215,8 @@ pub fn grips(e: &Entity) -> Vec<World> {
     match e {
         Entity::Line(l) => vec![[l.a.x, l.a.y], [l.b.x, l.b.y]],
         Entity::Point(p) => vec![[p.x, p.y]],
+        Entity::Point3(p) => vec![[p.x, p.y]],
+        Entity::Line3 { a, b } => vec![[a.x, a.y], [b.x, b.y]],
         Entity::Polyline(pl) => pl.vertices.iter().map(|v| [v.point.x, v.point.y]).collect(),
         Entity::Circle(c) => vec![[c.center.x, c.center.y]],
         Entity::Arc { arc, .. } => vec![[arc.center.x, arc.center.y]],
@@ -233,6 +238,13 @@ pub fn move_grip(e: &Entity, index: usize, to: World) -> Option<Entity> {
             _ => return None,
         },
         Entity::Point(q) if index == 0 => *q = p,
+        // Moving a plan-view grip of a 3D entity keeps its Z.
+        Entity::Point3(q) if index == 0 => *q = mcad_geom::Point3::new(p.x, p.y, q.z),
+        Entity::Line3 { a, b } => match index {
+            0 => *a = mcad_geom::Point3::new(p.x, p.y, a.z),
+            1 => *b = mcad_geom::Point3::new(p.x, p.y, b.z),
+            _ => return None,
+        },
         Entity::Polyline(pl) => pl.vertices.get_mut(index)?.point = p,
         Entity::Circle(c) if index == 0 => c.center = p,
         Entity::Arc { arc, .. } if index == 0 => arc.center = p,
@@ -383,5 +395,30 @@ mod shape_tests {
             direction: mcad_geom::Vector2 { x: 1.0, y: 0.0 },
         };
         assert_eq!(distance(&xl, [-5.0, 2.0]), Some(2.0));
+    }
+}
+
+#[cfg(test)]
+mod tests3d {
+    use super::*;
+    use mcad_geom::Point3;
+
+    #[test]
+    fn a_3d_line_shows_in_plan_and_keeps_z_when_a_grip_moves() {
+        let e = Entity::Line3 {
+            a: Point3::new(0.0, 0.0, 1.0),
+            b: Point3::new(4.0, 0.0, 5.0),
+        };
+        assert_eq!(outline(&e), vec![[0.0, 0.0], [4.0, 0.0]]);
+        assert_eq!(grips(&e).len(), 2);
+        let moved = move_grip(&e, 1, [4.0, 3.0]).expect("grip");
+        assert_eq!(
+            moved,
+            Entity::Line3 {
+                a: Point3::new(0.0, 0.0, 1.0),
+                b: Point3::new(4.0, 3.0, 5.0),
+            }
+        );
+        assert!(distance(&e, [2.0, 1.0]).is_some_and(|d| (d - 1.0).abs() < 1e-9));
     }
 }

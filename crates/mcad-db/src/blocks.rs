@@ -291,6 +291,21 @@ pub fn transform_entity(e: &Entity, t: &Transform2) -> Result<Entity, BlockError
             rotation_deg: rotation_deg + t.rotation_deg(),
         },
         Entity::Point(p) => Entity::Point(t.apply(*p)),
+        // A 2D transform moves a 3D entity in plan and leaves its Z values alone.
+        Entity::Line3 { a, b } => {
+            let (pa, pb) = (
+                t.apply(Point2::new(a.x, a.y)),
+                t.apply(Point2::new(b.x, b.y)),
+            );
+            Entity::Line3 {
+                a: mcad_geom::Point3::new(pa.x, pa.y, a.z),
+                b: mcad_geom::Point3::new(pb.x, pb.y, b.z),
+            }
+        }
+        Entity::Point3(p) => {
+            let q = t.apply(Point2::new(p.x, p.y));
+            Entity::Point3(mcad_geom::Point3::new(q.x, q.y, p.z))
+        }
         Entity::Ray { origin, direction } => Entity::Ray {
             origin: t.apply(*origin),
             direction: apply_vector(t, *direction),
