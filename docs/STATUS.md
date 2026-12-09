@@ -1113,6 +1113,8 @@ BEDIT, BSAVE, BCLOSE, ATTDEF and EATTEDIT work. BEDIT draws the block's items as
 - [x] Constraint bars (tags such as H, //, T next to the constrained objects, with hover text) and dimension labels on the canvas; SHOWCONSTRAINTS, HIDECONSTRAINTS, CONSTRAINTBAR. The Parameters Manager window (PARAMETERS) edits parameters and dimension expressions. `-PARAMETERS` is the command-line form. **Not yet seen on a real display**: covered by headless frame tests only.
 - [ ] Constraint icons for the ribbon buttons (they show a letter tile or a stand-in icon for now). Dragging a constrained object with live solving. Polylines, ellipses and splines.
 
+## Editing options (2026-12-09)
+STRETCH takes a crossing polygon (CP). BREAK accepts `@` (break at the first point) and `F` (new first point), and BREAKATPOINT splits a line at one point with no gap. ARRAY has a path type (PA, or the ARRAYPATH drop-down item): pick a line, arc, circle or polyline and the number of items; copies are spaced evenly along the path. Limits: path array does not rotate items to follow the path, items are plain copies (not associative), BREAK still works on lines only. PEDIT Width, Edit vertex, Fit, Spline, Decurve and Ltype gen remain unavailable (polylines have no width in the model).
 ## 3D.2: 3D view mode (2026-12-09)
 
 - `mcad-app::view3` holds the 3D view state (`View3`: target, size, yaw, pitch, parallel or perspective) and pure helpers: preset views (TOP, BOTTOM, FRONT, BACK, LEFT, RIGHT, SW/SE/NE/NW isometric), orbit, pan, zoom, fit, wireframe polylines of entities, and projection with near-plane clipping. It uses `mcad_render::view3::Camera3`.
