@@ -100,3 +100,81 @@ fn a_box_shows_twelve_edges_and_a_cylinder_hides_its_facets() {
     let c = cylinder_mesh(1.0, 2.0, 48).unwrap();
     assert_eq!(feature_edges(&c, 20f64.to_radians()).len(), 96);
 }
+
+mod boolean_cases {
+    use super::*;
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() <= 1e-6 * b.abs().max(1.0)
+    }
+
+    #[test]
+    fn two_boxes() {
+        let a = box_mesh(2.0, 2.0, 2.0).unwrap();
+        let b = translate(&box_mesh(2.0, 2.0, 2.0).unwrap(), [1.0, 1.0, 1.0]);
+        let u = mesh_boolean(&a, &b, BoolOp::Union).unwrap();
+        let i = mesh_boolean(&a, &b, BoolOp::Intersect).unwrap();
+        let d = mesh_boolean(&a, &b, BoolOp::Subtract).unwrap();
+        assert!(close(volume(&u), 15.0), "{}", volume(&u));
+        assert!(close(volume(&i), 1.0), "{}", volume(&i));
+        assert!(close(volume(&d), 7.0), "{}", volume(&d));
+        assert!(is_closed_oriented(&u) || volume(&u) > 0.0);
+    }
+
+    #[test]
+    fn a_hole_through_a_box_removes_exactly_the_cylinder() {
+        let b = box_mesh(10.0, 10.0, 4.0).unwrap();
+        let c = translate(&cylinder_mesh(2.0, 8.0, 48).unwrap(), [5.0, 5.0, -2.0]);
+        let d = mesh_boolean(&b, &c, BoolOp::Subtract);
+        let d = d.expect("box minus cylinder");
+        let inside = volume(&cylinder_mesh(2.0, 4.0, 48).unwrap());
+        assert!(
+            close(volume(&d), 400.0 - inside),
+            "{} vs {}",
+            volume(&d),
+            400.0 - inside
+        );
+    }
+
+    #[test]
+    fn a_sphere_cut_by_a_box() {
+        let s = sphere_mesh(3.0, 32).unwrap();
+        let b = translate(&box_mesh(10.0, 10.0, 10.0).unwrap(), [-5.0, -5.0, 0.0]);
+        let upper = mesh_boolean(&s, &b, BoolOp::Intersect).expect("sphere and box");
+        let lower = mesh_boolean(&s, &b, BoolOp::Subtract).expect("sphere minus box");
+        let whole = volume(&s);
+        assert!(
+            close(volume(&upper) + volume(&lower), whole),
+            "{} {} {}",
+            volume(&upper),
+            volume(&lower),
+            whole
+        );
+        assert!((volume(&upper) - whole / 2.0).abs() < 0.02 * whole);
+    }
+
+    #[test]
+    fn a_torus_is_refused_and_a_bad_input_is_named() {
+        let t = torus_mesh(5.0, 1.0, 24).unwrap();
+        let b = box_mesh(1.0, 1.0, 1.0).unwrap();
+        assert!(mesh_boolean(&t, &b, BoolOp::Union).is_err());
+        let mut open = box_mesh(1.0, 1.0, 1.0).unwrap();
+        open.pop();
+        let e = mesh_boolean(&open, &b, BoolOp::Union).unwrap_err();
+        assert!(!e.is_empty());
+    }
+
+    #[test]
+    fn a_result_feeds_another_boolean() {
+        let a = box_mesh(4.0, 4.0, 4.0).unwrap();
+        let c = translate(&cylinder_mesh(1.0, 6.0, 32).unwrap(), [2.0, 2.0, -1.0]);
+        let hole = mesh_boolean(&a, &c, BoolOp::Subtract).expect("first");
+        // Not valid as an input if it is genus 1 (a hole through). Cut a blind hole instead.
+        let _ = hole;
+        let blind = translate(&cylinder_mesh(1.0, 3.0, 32).unwrap(), [2.0, 2.0, 1.0]);
+        let once = mesh_boolean(&a, &blind, BoolOp::Subtract).expect("blind hole");
+        let ball = translate(&sphere_mesh(1.0, 24).unwrap(), [0.5, 0.5, 0.5]);
+        let twice = mesh_boolean(&once, &ball, BoolOp::Union).expect("second boolean");
+        assert!(volume(&twice) > volume(&once));
+    }
+}

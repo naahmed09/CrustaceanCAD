@@ -125,8 +125,10 @@ pub fn boolean(a: &Body, b: &Body, op: Op) -> Result<Mesh, BooleanError> {
     let planes_a = body_planes(a)?;
     let planes_b = body_planes(b)?;
 
-    let frags_a = split_all(&tris_a, &planes_b, eps);
-    let frags_b = split_all(&tris_b, &planes_a, eps);
+    let boxes_a = face_boxes(a);
+    let boxes_b = face_boxes(b);
+    let frags_a = split_all(&tris_a, &planes_b, &boxes_b, eps);
+    let frags_b = split_all(&tris_b, &planes_a, &boxes_a, eps);
 
     let ctx_b = Classifier {
         tris: &tris_b,
@@ -382,12 +384,56 @@ fn ear_clip(ring: &[Point3]) -> Result<Vec<Tri>, BooleanError> {
     Ok(out)
 }
 
-/// Splits every triangle by every plane. Returns convex fragments.
-fn split_all(tris: &[Tri], planes: &[Plane], eps: f64) -> Vec<Vec<Point3>> {
+/// The box around each face of a body.
+fn face_boxes(body: &Body) -> Vec<([f64; 3], [f64; 3])> {
+    body.faces
+        .iter()
+        .map(|ring| {
+            let mut lo = [f64::INFINITY; 3];
+            let mut hi = [f64::NEG_INFINITY; 3];
+            for &v in ring {
+                let p = body.vertices[v];
+                for (k, x) in [p.x, p.y, p.z].into_iter().enumerate() {
+                    lo[k] = lo[k].min(x);
+                    hi[k] = hi[k].max(x);
+                }
+            }
+            (lo, hi)
+        })
+        .collect()
+}
+
+/// True when the box around `poly`, grown by `eps`, meets `bx`.
+fn meets(poly: &[Point3], bx: &([f64; 3], [f64; 3]), eps: f64) -> bool {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for p in poly {
+        for (k, x) in [p.x, p.y, p.z].into_iter().enumerate() {
+            lo[k] = lo[k].min(x);
+            hi[k] = hi[k].max(x);
+        }
+    }
+    (0..3).all(|k| lo[k] <= bx.1[k] + eps && hi[k] >= bx.0[k] - eps)
+}
+
+/// Splits every triangle by the planes of the other body's faces. A plane only cuts a fragment
+/// whose box meets the box of that face: the other body's surface can cross a fragment only
+/// where one of its faces is, so a fragment away from a face needs no cut by that face's plane.
+/// Returns convex fragments.
+fn split_all(
+    tris: &[Tri],
+    planes: &[Plane],
+    boxes: &[([f64; 3], [f64; 3])],
+    eps: f64,
+) -> Vec<Vec<Point3>> {
     let mut cur: Vec<Vec<Point3>> = tris.iter().map(|t| t.to_vec()).collect();
-    for pl in planes {
+    for (pl, bx) in planes.iter().zip(boxes) {
         let mut next = Vec::with_capacity(cur.len());
         for poly in cur {
+            if !meets(&poly, bx, eps) {
+                next.push(poly);
+                continue;
+            }
             match split_poly(&poly, pl, eps) {
                 None => next.push(poly),
                 Some((a, b)) => {
