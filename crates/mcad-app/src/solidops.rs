@@ -1483,4 +1483,28 @@ mod tests {
         let (lo, _) = lo_hi(&solids(&app)[0].1);
         assert!(lo[0].abs() < 1e-9);
     }
+
+    #[test]
+    fn plan_current_faces_the_ucs() {
+        let mut app = App::new();
+        app.submit("UCS X 90");
+        app.submit("PLAN C");
+        let v = app.view3.expect("3D view");
+        // After a 90 degree turn about X the UCS Z axis is -Y: the eye looks along it.
+        let eye = [
+            v.yaw.cos() * v.pitch.cos(),
+            v.yaw.sin() * v.pitch.cos(),
+            v.pitch.sin(),
+        ];
+        let z = app.ucs.z;
+        for k in 0..3 {
+            assert!((eye[k] - z[k]).abs() < 1e-9, "{eye:?} {z:?}");
+        }
+        app.submit("UCS W");
+        app.submit("PLAN C");
+        let v = app.view3.expect("3D view");
+        assert!(v.pitch > 1.5);
+        app.submit("PLAN");
+        assert!(app.view3.is_none());
+    }
 }
