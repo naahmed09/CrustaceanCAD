@@ -1237,3 +1237,10 @@ DIVIDE and MEASURE put point objects along a line, arc, circle or polyline (equa
 - Kernel: `mcad_brep::solids::loft_mesh` and `scaled_outline` (ruled sides, planar caps, closed and outward check).
 - Not done: taper by angle, loft through three or more sections, guide curves, loft with the outlines at different heights or tilted, SWEEP along a path, PRESSPULL.
 - Tests: frustum volume exactly 7 for a square tapered to half scale, equal outlines make a prism, circle to square, refusals, and the commands in the app with undo.
+
+## 3D.8 (part): SWEEP along a path (2026-12-09)
+
+- `SWEEP`: select one closed outline, Enter, select the path (a line, arc, polyline, spline, or a 3D line), Enter. The outline is replaced by the solid and the path stays. One undo step. The outline stands square to the path at its start (taken about its own mean point, in its own 2D shape) and is carried along without twisting; at bends it turns to the average direction, so sharp bends pinch the sides a little. Ends are flat caps square to the path.
+- Kernel: `mcad_brep::solids::sweep_mesh` (parallel transport, closed and outward check).
+- Not done: closed paths, twist and scale along the path, a guide curve, picking the start point or the outline's placement on the path, surface sweeps, and a path made of several separate objects (join them with PEDIT first). A path that doubles back, or crosses its own sweep, is refused.
+- Tests: straight paths in three directions (volume area times length), a bent path, refusals, a circle swept along a line against the cylinder volume with undo, a bad path asking again.
