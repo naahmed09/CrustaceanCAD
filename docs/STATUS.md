@@ -1140,3 +1140,10 @@ STRETCH takes a crossing polygon (CP). BREAK accepts `@` (break at the first poi
 - Speed: the boolean split every triangle by the plane of every face of the other body. It now cuts a fragment only by faces whose box meets the fragment's box. A 32-segment sphere against a box went from 6.6 s to 0.02 s in a release build; 48-segment sphere minus cylinder takes about 0.2 s (2.4 s in a debug build). All the older boolean tests still pass.
 - Not done: FILLETEDGE and CHAMFEREDGE as commands, SLICE, INTERFERE, booleans of solids with through-holes (needs genus support in the weld and validate step), and 3DMOVE, 3DROTATE and 3DALIGN.
 - Tests: 5 kernel cases (boxes, exact through-hole volume, sphere cut by a box with a volume identity, torus refused, a result feeding a second boolean) and 4 app tests (union and intersect with undo, SUBTRACT's two prompts and a blind hole with an analytic volume, a refused operation, too few solids).
+
+## 3D.8: EXTRUDE and REVOLVE (2026-12-09)
+
+- `mcad-app::solidsweep`: select closed outlines (or use the selection), Enter, then the height (EXTRUDE) or the two axis points (REVOLVE). Outlines are circles, ellipses, closed polylines with arcs, and lines that close up end to end (a RECTANG rectangle). The outlines are replaced by solids, one undo step; any bad outline changes nothing and the log says why (a self-crossing outline, or one that crosses the axis).
+- Kernel (`mcad_brep::solids`): `extrude_mesh` (concave and clockwise outlines, negative height) and `revolve_mesh` (full turn, the outline may touch the axis, 48 steps). Volumes are tested against area times height, a cylinder, a cone and Pappus's theorem for a washer.
+- Not done: taper angle, extrusion along a path (SWEEP), LOFT, partial-angle REVOLVE, regions, outlines made of arcs and lines mixed as separate objects (join with PEDIT first), PRESSPULL, and working on a UCS. A revolved solid with a hole through it (a washer) cannot feed a boolean yet (same limit as the torus).
+- Tests: 5 kernel sweep tests and 5 app tests (extrude with undo, revolve, either side of the axis, refusals, no valid selection).

@@ -289,6 +289,135 @@ pub fn torus_mesh(major: f64, minor: f64, segments: usize) -> Result<Vec<Tri>, S
     Ok(b.finish())
 }
 
+/// A prism: the closed `polygon` in the plane Z = 0 pushed up by `height` (down when negative).
+/// The polygon may be concave but must not cross itself.
+///
+/// # Errors
+///
+/// A message when the polygon has fewer than three distinct corners, has no area, crosses itself
+/// (it cannot be split into triangles), or the height is zero.
+pub fn extrude_mesh(polygon: &[[f64; 2]], height: f64) -> Result<Vec<Tri>, String> {
+    use crate::{Point3, boolean::to_mesh, primitives::extrude};
+    if !height.is_finite() || height == 0.0 {
+        return Err("the height must be a non-zero number".to_string());
+    }
+    let mut pts: Vec<Point3> = Vec::new();
+    for p in polygon {
+        let q = Point3::new(p[0], p[1], 0.0);
+        let dup = pts
+            .last()
+            .is_some_and(|l| (l.x - q.x).hypot(l.y - q.y) < 1e-12);
+        if !dup {
+            pts.push(q);
+        }
+    }
+    if pts.len() > 1 {
+        if let (Some(f), Some(l)) = (pts.first(), pts.last()) {
+            if (f.x - l.x).hypot(f.y - l.y) < 1e-12 {
+                pts.pop();
+            }
+        }
+    }
+    let body = extrude(&pts, Point3::new(0.0, 0.0, height)).map_err(|e| format!("{e}"))?;
+    let mesh = to_mesh(&body).map_err(|e| e.to_string())?;
+    let mut tris: Vec<Tri> = mesh
+        .triangles
+        .iter()
+        .map(|t| t.map(|p| [p.x, p.y, p.z]))
+        .collect();
+    if volume(&tris) < 0.0 {
+        for t in &mut tris {
+            t.swap(1, 2);
+        }
+    }
+    if !is_closed_oriented(&tris) {
+        return Err(
+            "the outline cannot be turned into a solid (does it cross itself?)".to_string(),
+        );
+    }
+    Ok(tris)
+}
+
+/// A solid of revolution. `profile` is a closed ring of (s, r) pairs: `s` runs along the axis
+/// and `r` is the distance from it, never negative. The ring may touch the axis (`r` = 0) but
+/// must not cross it. The solid is swept a full turn in `segments` steps about the X axis (the
+/// X axis is `s`), so callers move it into place with a frame of their own.
+///
+/// # Errors
+///
+/// A message when the ring has fewer than three points, crosses the axis (a negative `r`), or
+/// `segments` is below 3.
+pub fn revolve_mesh(profile: &[[f64; 2]], segments: usize) -> Result<Vec<Tri>, String> {
+    if profile.len() < 3 {
+        return Err("the profile needs at least three points".to_string());
+    }
+    if segments < 3 {
+        return Err("at least 3 segments are needed".to_string());
+    }
+    let scale = profile
+        .iter()
+        .flatten()
+        .fold(1.0_f64, |m, v| m.max(v.abs()));
+    let tol = 1e-9 * scale;
+    if profile.iter().any(|p| p[1] < -tol) {
+        return Err("the profile crosses the axis".to_string());
+    }
+    let mut b = Builder::new();
+    // grid[k][i] is ring point i at step k. Points on the axis share one vertex.
+    let on_axis = |p: &[f64; 2]| p[1].abs() <= tol;
+    let mut axis_vertex: Vec<Option<usize>> = vec![None; profile.len()];
+    let mut grid: Vec<Vec<usize>> = Vec::new();
+    for k in 0..segments {
+        let a = TAU * k as f64 / segments as f64;
+        let mut row = Vec::with_capacity(profile.len());
+        for (i, p) in profile.iter().enumerate() {
+            if on_axis(p) {
+                let id = match axis_vertex.get(i).copied().flatten() {
+                    Some(id) => id,
+                    None => {
+                        let id = b.point([p[0], 0.0, 0.0]);
+                        if let Some(slot) = axis_vertex.get_mut(i) {
+                            *slot = Some(id);
+                        }
+                        id
+                    }
+                };
+                row.push(id);
+            } else {
+                row.push(b.point([p[0], p[1] * a.cos(), p[1] * a.sin()]));
+            }
+        }
+        grid.push(row);
+    }
+    let m = profile.len();
+    for k in 0..segments {
+        let k2 = (k + 1) % segments;
+        for i in 0..m {
+            let j = (i + 1) % m;
+            let (a, bb, c, d) = (grid[k][i], grid[k2][i], grid[k2][j], grid[k][j]);
+            // A quad, or a triangle where an end of the edge sits on the axis, or nothing where
+            // the edge lies along the axis.
+            let (pi, pj) = (&profile[i], &profile[j]);
+            match (on_axis(pi), on_axis(pj)) {
+                (true, true) => {}
+                (true, false) => b.tri(a, c, d),
+                (false, true) => b.tri(a, bb, c),
+                (false, false) => b.quad(a, bb, c, d),
+            }
+        }
+    }
+    let mut tris = b.finish();
+    if volume(&tris) < 0.0 {
+        for t in &mut tris {
+            t.swap(1, 2);
+        }
+    }
+    if !is_closed_oriented(&tris) {
+        return Err("the profile cannot be revolved (does it cross itself?)".to_string());
+    }
+    Ok(tris)
+}
+
 /// A line segment shown on a curved surface.
 pub type Seg = [[f64; 3]; 2];
 
