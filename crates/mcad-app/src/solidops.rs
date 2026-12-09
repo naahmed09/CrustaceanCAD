@@ -503,4 +503,39 @@ mod tests {
         app.shell.cad.osnap = false;
         assert!(app.snap3(&v, s.x, s.y, w, h).is_none());
     }
+
+    #[test]
+    fn solids_are_built_in_the_ucs() {
+        let mut app = App::new();
+        make(&mut app, &["UCS X 90", "BOX", "0,0", "2,2", "3"]);
+        let s = solids(&app);
+        assert_eq!(s.len(), 1, "{:?}", app.log);
+        let (lo, hi) = s[0].1.bounds().unwrap();
+        let want_lo = [0.0, -3.0, 0.0];
+        let want_hi = [2.0, 0.0, 2.0];
+        for k in 0..3 {
+            assert!((lo[k] - want_lo[k]).abs() < 1e-9, "{lo:?}");
+            assert!((hi[k] - want_hi[k]).abs() < 1e-9, "{hi:?}");
+        }
+        assert!((s[0].1.volume() - 12.0).abs() < 1e-9);
+        make(&mut app, &["UCS WORLD", "BOX", "0,0", "1,1", "1"]);
+        assert_eq!(solids(&app).len(), 2);
+        let m = solids(&app)
+            .iter()
+            .map(|(_, m)| m.volume())
+            .fold(f64::MAX, f64::min);
+        assert!((m - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn ucs_errors_are_logged() {
+        let mut app = App::new();
+        make(&mut app, &["UCS 3POINT 0,0,0 1,0,0 2,0,0"]);
+        assert!(app.ucs.is_world());
+        assert!(
+            app.log.iter().any(|l| l.contains("in a line")),
+            "{:?}",
+            app.log
+        );
+    }
 }
