@@ -42,6 +42,8 @@ enum Kind {
     Move3,
     Rotate3,
     Interfere,
+    Section,
+    Flatten,
 }
 
 impl Kind {
@@ -57,6 +59,8 @@ impl Kind {
             Kind::Move3 => "3DMOVE",
             Kind::Rotate3 => "3DROTATE",
             Kind::Interfere => "INTERFERE",
+            Kind::Section => "SECTIONPLANE",
+            Kind::Flatten => "FLATTEN",
         }
     }
 }
@@ -114,7 +118,7 @@ impl Op {
     /// size and the edge ends of CHAMFEREDGE and FILLETEDGE).
     pub(crate) fn is_slicing(&self) -> bool {
         match self.kind {
-            Kind::Slice | Kind::Chamfer | Kind::Fillet => self.base.is_some(),
+            Kind::Slice | Kind::Section | Kind::Chamfer | Kind::Fillet => self.base.is_some(),
             Kind::PressPull => self.face.is_some(),
             Kind::Move3 | Kind::Rotate3 => self.base.is_some(),
             _ => false,
@@ -168,6 +172,8 @@ impl App {
             "3DMOVE" => Kind::Move3,
             "3DROTATE" => Kind::Rotate3,
             "INTERFERE" => Kind::Interfere,
+            "SECTIONPLANE" => Kind::Section,
+            "FLATTEN" => Kind::Flatten,
             _ => Kind::Intersect,
         };
         let op = Op {
@@ -198,7 +204,7 @@ impl App {
         if self.solids_of(&self.selected_handles()).is_empty() {
             self.prompt = if kind == Kind::Subtract {
                 "Select solids to subtract from:".to_string()
-            } else if kind == Kind::Slice {
+            } else if matches!(kind, Kind::Slice | Kind::Section) {
                 "Select solids to slice:".to_string()
             } else if matches!(kind, Kind::Chamfer | Kind::Fillet) {
                 "Select the solid to blend:".to_string()
@@ -251,7 +257,11 @@ impl App {
             self.pending = Some(Pending::Solid(op));
             return;
         }
-        if op.kind == Kind::Slice {
+        if op.kind == Kind::Flatten {
+            self.flatten(&chosen);
+            return;
+        }
+        if matches!(op.kind, Kind::Slice | Kind::Section) {
             self.log.push(format!("{} found", chosen.len()));
             op.base = Some(chosen);
             self.prompt = "Slice plane, an axis and where it cuts (X 2, Y 0, Z 1.5):".to_string();
@@ -290,7 +300,7 @@ impl App {
             self.move3_input(op, text);
             return;
         }
-        if op.kind != Kind::Slice {
+        if !matches!(op.kind, Kind::Slice | Kind::Section) {
             self.blend_input(op, text);
             return;
         }
@@ -317,6 +327,10 @@ impl App {
         };
         self.prompt.clear();
         let base = op.base.clone().unwrap_or_default();
+        if op.kind == Kind::Section {
+            self.section(&base, axis, at);
+            return;
+        }
         let mut results: Vec<Tris> = Vec::new();
         let mut erased = Vec::new();
         for (h, t) in self.solids_of(&base) {
@@ -666,6 +680,96 @@ impl App {
     }
 
     /// Combines all `handles` with one operation, in order.
+    /// SECTIONPLANE: draws the outline where the plane `axis = at` cuts each solid, as 3D lines
+    /// on the current layer, in one undo step.
+    fn section(&mut self, base: &[Handle], axis: usize, at: f64) {
+        use mcad_brep::Point3 as P;
+        use mcad_brep::section::{SectionPlane, section};
+        let mut n = [0.0; 3];
+        let mut o = [0.0; 3];
+        n[axis.min(2)] = 1.0;
+        o[axis.min(2)] = at;
+        let Ok(plane) = SectionPlane::new(P::new(o[0], o[1], o[2]), P::new(n[0], n[1], n[2]))
+        else {
+            return;
+        };
+        let mut lines = Vec::new();
+        for (_, t) in self.solids_of(base) {
+            let tris: Vec<[P; 3]> = t
+                .iter()
+                .map(|tri| tri.map(|q| P::new(q[0], q[1], q[2])))
+                .collect();
+            for lp in section(&tris, &plane) {
+                let k = lp.points.len();
+                let segs = if lp.closed { k } else { k.saturating_sub(1) };
+                for i in 0..segs {
+                    let (a, b) = (lp.points[i], lp.points[(i + 1) % k]);
+                    lines.push(Entity::Line3 {
+                        a: mcad_geom::Point3::new(a.x, a.y, a.z),
+                        b: mcad_geom::Point3::new(b.x, b.y, b.z),
+                    });
+                }
+            }
+        }
+        if lines.is_empty() {
+            self.log
+                .push("The plane does not cut the solids.".to_string());
+            return;
+        }
+        let count = lines.len();
+        self.add_entities(lines);
+        self.log.push(format!("SECTIONPLANE: {count} lines drawn."));
+    }
+
+    /// FLATTEN: draws the visible edges of the chosen solids, seen from above, as 2D lines on
+    /// the current layer, in one undo step. The solids stay.
+    fn flatten(&mut self, handles: &[Handle]) {
+        use mcad_brep::Point3 as P;
+        let mut lines = Vec::new();
+        for (_, t) in self.solids_of(handles) {
+            let tris: Vec<[P; 3]> = t
+                .iter()
+                .map(|tri| tri.map(|q| P::new(q[0], q[1], q[2])))
+                .collect();
+            for (a, b) in mcad_brep::section::flatten_visible(&tris, 32) {
+                lines.push(Entity::Line(mcad_geom::LineSeg {
+                    a: mcad_geom::Point2::new(a[0], a[1]),
+                    b: mcad_geom::Point2::new(b[0], b[1]),
+                }));
+            }
+        }
+        if lines.is_empty() {
+            self.log.push("Nothing to flatten.".to_string());
+            return;
+        }
+        let count = lines.len();
+        self.add_entities(lines);
+        self.log.push(format!("FLATTEN: {count} lines drawn."));
+    }
+
+    /// Adds entities on the current layer as one undo step.
+    fn add_entities(&mut self, entities: Vec<Entity>) {
+        let Some(doc) = self.session.document_mut() else {
+            return;
+        };
+        let layer = doc.current_layer.clone();
+        let mut txn = Transaction::new();
+        for geometry in entities {
+            let kind = ObjectKind::Entity {
+                geometry,
+                layer: layer.clone(),
+                extra: Vec::new(),
+            };
+            if txn.add(&mut doc.db, kind, None).is_err() {
+                txn.abort(&mut doc.db);
+                return;
+            }
+        }
+        txn.commit(&mut doc.history);
+        doc.record_db_change();
+        self.after_change();
+    }
+
     /// INTERFERE: reports which pairs of the chosen solids share volume, and how much. The
     /// drawing is not changed.
     fn interfere(&mut self, handles: &[Handle]) {
@@ -1205,5 +1309,42 @@ mod tests {
             "{:?}",
             app.log
         );
+    }
+
+    #[test]
+    fn sectionplane_draws_the_cut_outline() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "2,2", "4"]);
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        make(&mut app, &["SECTIONPLANE", "Z 1"]);
+        let n = app
+            .entities()
+            .iter()
+            .filter(|(_, e)| matches!(e, Entity::Line3 { .. }))
+            .count();
+        assert!(n >= 4, "{n} {:?}", app.log);
+        assert_eq!(solids(&app).len(), 1);
+        app.submit("U");
+        assert!(
+            !app.entities()
+                .iter()
+                .any(|(_, e)| matches!(e, Entity::Line3 { .. }))
+        );
+    }
+
+    #[test]
+    fn flatten_draws_the_top_view_edges() {
+        let mut app = App::new();
+        make(&mut app, &["BOX", "0,0", "2,3", "4"]);
+        let h = solids(&app)[0].0;
+        app.set_selected(vec![h]);
+        make(&mut app, &["FLATTEN"]);
+        let n = app
+            .entities()
+            .iter()
+            .filter(|(_, e)| matches!(e, Entity::Line(_)))
+            .count();
+        assert!(n >= 4, "{n} {:?}", app.log);
     }
 }
