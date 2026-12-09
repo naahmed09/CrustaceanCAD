@@ -65,6 +65,36 @@ fn ray_triangle(o: [f64; 3], d: [f64; 3], t: &[[f64; 3]; 3]) -> Option<f64> {
     (tt > 0.0).then_some(tt)
 }
 
+/// True when the segment `p`-`q` touches the rectangle `(x0, y0, x1, y1)`.
+fn segment_hits_rect(p: [f64; 2], q: [f64; 2], (x0, y0, x1, y1): (f64, f64, f64, f64)) -> bool {
+    // Liang-Barsky clipping.
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    let d = [q[0] - p[0], q[1] - p[1]];
+    for (pk, qk) in [
+        (-d[0], p[0] - x0),
+        (d[0], x1 - p[0]),
+        (-d[1], p[1] - y0),
+        (d[1], y1 - p[1]),
+    ] {
+        if pk == 0.0 {
+            if qk < 0.0 {
+                return false;
+            }
+        } else {
+            let r = qk / pk;
+            if pk < 0.0 {
+                t0 = t0.max(r);
+            } else {
+                t1 = t1.min(r);
+            }
+            if t0 > t1 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 impl App {
     /// Shows the 3D view, turning it to the named preset (see `view3::preset_angles`). The first
     /// time, it fits the drawing. Returns false for an unknown name.
@@ -234,8 +264,44 @@ impl App {
         let d = response.drag_delta();
         let (dx, dy) = (f64::from(d.x), f64::from(d.y));
         // Primary drag, or Shift with the middle button, orbits. The middle button pans.
+        let ctrl = ui.input(|i| i.modifiers.command);
+        let win_id = response.id.with("win3");
+        if ctrl && response.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(p) = response.interact_pointer_pos() {
+                ui.data_mut(|m| m.insert_temp(win_id, p));
+            }
+        }
+        let win_start: Option<egui::Pos2> = ui.data(|m| m.get_temp(win_id));
+        if let (Some(a), Some(b)) = (win_start, response.interact_pointer_pos()) {
+            if response.dragged_by(egui::PointerButton::Primary) {
+                let crossing = b.x < a.x;
+                let col = if crossing {
+                    Color32::from_rgb(110, 220, 130)
+                } else {
+                    Color32::from_rgb(110, 170, 255)
+                };
+                let r = Rect::from_two_pos(a, b);
+                painter.rect_filled(r, 0.0, col.gamma_multiply(0.15));
+                painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, col), egui::StrokeKind::Middle);
+            }
+        }
+        if response.drag_stopped() {
+            if let (Some(a), Some(b)) = (win_start, response.interact_pointer_pos()) {
+                let o = rect.min;
+                self.select_window3(
+                    &v,
+                    [f64::from(a.x - o.x), f64::from(a.y - o.y)],
+                    [f64::from(b.x - o.x), f64::from(b.y - o.y)],
+                    (w, h),
+                    shift,
+                );
+            }
+            ui.data_mut(|m| m.remove::<egui::Pos2>(win_id));
+        }
         if response.dragged_by(egui::PointerButton::Middle) && !shift {
             v.pan_by_pixels(dx, dy, h);
+        } else if win_start.is_some() {
+            // Ctrl-drag draws a selection window instead of orbiting.
         } else if response.dragged_by(egui::PointerButton::Primary)
             || (shift && response.dragged_by(egui::PointerButton::Middle))
         {
@@ -520,6 +586,81 @@ impl App {
     /// The object under pixel (`px`, `py`) of the 3D view. A line, curve or point within a few
     /// pixels wins; then the nearest solid face the cursor ray hits; then a solid's edge within
     /// a few pixels.
+    /// Selects what a window drawn in the 3D view takes, corners in viewport pixels. Dragging
+    /// left to right takes only objects whose every point is inside; right to left takes any
+    /// object that touches the window. `add` keeps the current selection. A drag too small to
+    /// be a window does nothing.
+    pub(crate) fn select_window3(
+        &mut self,
+        v: &View3,
+        a: [f64; 2],
+        b: [f64; 2],
+        (w, h): (f64, f64),
+        add: bool,
+    ) {
+        if (a[0] - b[0]).abs() < 3.0 && (a[1] - b[1]).abs() < 3.0 {
+            return;
+        }
+        let crossing = b[0] < a[0];
+        let (x0, x1) = (a[0].min(b[0]), a[0].max(b[0]));
+        let (y0, y1) = (a[1].min(b[1]), a[1].max(b[1]));
+        let inside = |p: [f64; 2]| p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1;
+        let cam = v.camera();
+        let mut hits: Vec<Handle> = Vec::new();
+        if let Some(doc) = self.session.document() {
+            for o in doc.db.objects() {
+                let ObjectKind::Entity {
+                    geometry,
+                    layer,
+                    extra,
+                } = &o.kind
+                else {
+                    continue;
+                };
+                if !self.layer_visible(layer) {
+                    continue;
+                }
+                let mut any_in = false;
+                let mut all_in = true;
+                let mut seen = false;
+                for line in view3::wire_polylines_in(geometry, extra) {
+                    let pts: Vec<Option<[f64; 2]>> = line
+                        .iter()
+                        .map(|p| cam.project(*p, w, h).map(|s| [s.x, s.y]))
+                        .collect();
+                    for p in &pts {
+                        seen = true;
+                        match p {
+                            Some(p) if inside(*p) => any_in = true,
+                            _ => all_in = false,
+                        }
+                    }
+                    for s in pts.windows(2) {
+                        if let (Some(p), Some(q)) = (s[0], s[1]) {
+                            if segment_hits_rect(p, q, (x0, y0, x1, y1)) {
+                                any_in = true;
+                            }
+                        }
+                    }
+                }
+                if seen && (if crossing { any_in } else { all_in }) {
+                    hits.push(o.handle);
+                }
+            }
+        }
+        let mut set = if add {
+            self.selected_handles()
+        } else {
+            Vec::new()
+        };
+        for hnd in hits {
+            if !set.contains(&hnd) {
+                set.push(hnd);
+            }
+        }
+        self.set_selected(set);
+    }
+
     pub(crate) fn pick3(&self, v: &View3, px: f64, py: f64, w: f64, h: f64) -> Option<Handle> {
         let doc = self.session.document()?;
         let cam = v.camera();

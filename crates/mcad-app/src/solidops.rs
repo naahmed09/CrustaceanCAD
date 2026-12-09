@@ -1507,4 +1507,34 @@ mod tests {
         app.submit("PLAN");
         assert!(app.view3.is_none());
     }
+
+    #[test]
+    fn window_select_in_3d_takes_inside_or_crossing() {
+        let mut app = App::new();
+        make(
+            &mut app,
+            &["BOX", "0,0", "2,2", "2", "BOX", "50,50", "52,52", "2"],
+        );
+        app.submit("VIEW3D TOP");
+        let mut v = app.view3.expect("view");
+        v.target = [1.0, 1.0, 1.0];
+        v.size = 10.0;
+        app.view3 = Some(v);
+        let (w, h) = (400.0, 400.0);
+        // Window around the first box only, drawn left to right.
+        app.select_window3(&v, [0.0, 0.0], [400.0, 400.0], (w, h), false);
+        assert_eq!(app.selected_handles().len(), 1);
+        // Crossing: a thin window across the first box's middle, right to left.
+        app.set_selected(Vec::new());
+        app.select_window3(&v, [210.0, 250.0], [190.0, 150.0], (w, h), false);
+        assert_eq!(app.selected_handles().len(), 1);
+        // A small window inside the box takes nothing when it must enclose.
+        app.set_selected(Vec::new());
+        app.select_window3(&v, [195.0, 195.0], [205.0, 205.0], (w, h), false);
+        assert!(app.selected_handles().is_empty());
+        // Shift adds.
+        app.select_window3(&v, [0.0, 0.0], [400.0, 400.0], (w, h), false);
+        app.select_window3(&v, [0.0, 0.0], [5.0, 5.0], (w, h), true);
+        assert_eq!(app.selected_handles().len(), 1);
+    }
 }

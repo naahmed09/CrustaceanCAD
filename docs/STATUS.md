@@ -1335,3 +1335,11 @@ is no camera roll yet. `PLAN` alone still returns to the 2D plan view.
 - PURGE removes every block definition that is not placed (nor nested in a placed block) and every layer that holds nothing, keeping layer 0 and the current layer, then reports the counts. It acts on the whole drawing at once, like Purge All in the dialog.
 - Not done: the dialog with a list and per-item choice, and purging linetypes, text styles, dimension styles and other named items.
 - Tests: blocks (placed and nested ones kept, a spare one removed) and layers.
+## Window select in 3D
+
+In the 3D view, Ctrl (Cmd on Mac) with a left drag draws a selection window instead of orbiting.
+Left to right (blue) takes objects whose every point is inside the window; right to left (green)
+takes anything that touches it. Shift adds to the selection. It works on the projected wire
+edges, so a solid is taken by its edges and not by its faces, and points hidden behind other
+solids count as visible.
+
