@@ -1354,3 +1354,9 @@ of the plane straight above or below it, and the copy keeps the original's plane
 stands on edge in the plan cannot take that click, and OFFSET then says it needs a line, circle or
 arc. Still on raw coordinates (see the next section): BREAK, STRETCH, PEDIT, JOIN, CHAMFER, LENGTHEN,
 DIVIDE, MEASURE and ALIGN.
+
+## OVERKILL (2026-12-09)
+
+- OVERKILL deletes duplicate lines (either direction), circles and arcs, removes zero-length lines, and joins lines that overlap or touch end to end on the same straight line. It uses the selection, or every shown unlocked object when nothing is selected, and reports the counts.
+- Not done: the dialog (tolerance, ignore-property switches, polyline and arc-segment options), and duplicate or overlapping polylines, arcs and other types.
+- Test: duplicates, reversed duplicates, overlapping and touching collinear lines and a duplicate circle.
