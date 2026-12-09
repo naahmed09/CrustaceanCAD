@@ -1308,3 +1308,9 @@ not the live section object of the reference application: it does not update whe
 changes, and there is no tilted plane yet. `FLATTEN` draws the visible edges of the chosen solids
 seen from above as 2D lines (sampled hidden-line removal, accurate to one sample step); the
 solids stay. Both are one undo step.
+
+## MLINE (2026-12-09)
+
+- MLINE draws a double line through clicked points with mitred corners. Options: Justification (Top, Zero, Bottom), Scale (the spacing between the lines), Close and Undo.
+- Not done: named multiline styles (MLSTYLE), end caps, fills, MLEDIT. The two lines are ordinary separate polylines, not one multiline object.
+- Test: a two-segment multiline gives the right mitred corner points on both lines.

@@ -132,6 +132,8 @@ pub struct App {
     donut: (f64, f64),
     /// REVCLOUD's arc length.
     cloud_len: f64,
+    /// MLINE scale and justification (0 Top, 1 Zero, 2 Bottom).
+    mline: (f64, usize),
     /// The last selection that was cleared, for the Previous option.
     prev_selection: Vec<Handle>,
     /// A one-shot object snap typed at a point prompt (PER, TAN, NEA, ...).
@@ -260,6 +262,7 @@ impl App {
             right_click_enter: false,
             donut: (0.5, 1.0),
             cloud_len: 0.5,
+            mline: (1.0, 0),
             prev_selection: Vec::new(),
             snap_override: std::cell::Cell::new(None),
             quit: false,
@@ -583,6 +586,7 @@ impl App {
             }
             "DONUT" => self.start_drawx(drawx::Kind::Donut),
             "REVCLOUD" => self.start_drawx(drawx::Kind::Revcloud),
+            "MLINE" => self.start_drawx(drawx::Kind::Mline),
             "SELECTSIMILAR" => self.select_similar(),
             "QSELECT" => self.start_qselect(),
             "LIST" => self.list_selection(),
