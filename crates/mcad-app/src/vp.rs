@@ -593,6 +593,9 @@ impl App {
         painter: egui::Painter,
         rect: Rect,
     ) -> Option<[f64; 2]> {
+        if self.view3.is_some() && self.paper.embedded.is_none() {
+            return self.draw_model3(ui, response, painter, rect);
+        }
         let center = rect.center();
         self.viewport_rect = Some(rect);
         // Inside a layout viewport: drawn as ink on paper, with no grid or navigation widgets,
@@ -1535,6 +1538,45 @@ mod shots {
         app.shell.cad.layout = 1;
         let img = shot(&mut app, vec![vec![], vec![]]);
         save("workspace-layout.png", &img)?;
+        Ok(())
+    }
+
+    /// The 3D wireframe view: commands switch it on and off, and it draws the sample drawing
+    /// and a 3D line. Screenshots are written when `MCAD_SCREENSHOT_DIR` is set.
+    #[test]
+    fn the_3d_view_draws_and_commands_switch_it() -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = App::new();
+        app.load_sample_drawing();
+        let plan = shot(&mut app, vec![vec![]]);
+        assert!(app.view3.is_none());
+        app.submit("3DORBIT");
+        assert!(app.view3.is_some(), "3DORBIT shows the 3D view");
+        let iso = shot(&mut app, vec![vec![], vec![]]);
+        assert!(
+            iso.count_not([33, 40, 48, 255]) > 5_000,
+            "the 3D view draws something"
+        );
+        assert_ne!(
+            plan.count_not([33, 40, 48, 255]),
+            iso.count_not([33, 40, 48, 255])
+        );
+        save("view3-iso.png", &iso)?;
+
+        app.submit("VIEW3D FRONT");
+        let v = app.view3.expect("still in 3D");
+        assert!(
+            (v.pitch).abs() < 1e-12,
+            "the front view looks along the ground"
+        );
+        app.submit("PERSPECTIVE");
+        assert!(app.view3.is_some_and(|v| v.perspective));
+        let persp = shot(&mut app, vec![vec![], vec![]]);
+        save("view3-front-perspective.png", &persp)?;
+        app.submit("VIEW3D sideways");
+        assert!(app.log.last().is_some_and(|l| l.contains("VIEW3D name")));
+
+        app.submit("PLAN");
+        assert!(app.view3.is_none(), "PLAN returns to the plan view");
         Ok(())
     }
 

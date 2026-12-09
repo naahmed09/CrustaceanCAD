@@ -116,9 +116,9 @@ impl App {
             CubeAction::Home => self.view.twist = 0.0,
             CubeAction::TwistTo(t) => self.view.twist = t.rem_euclid(360.0),
             CubeAction::TwistBy(d) => self.twist_by(d),
-            CubeAction::Needs3d(name) => self.log.push(format!(
-                "{name} view needs 3D, which this edition does not have yet."
-            )),
+            CubeAction::Needs3d(name) => {
+                self.enter_3d(name);
+            }
         }
     }
 
@@ -303,8 +303,10 @@ mod tests {
         assert_eq!(app.view.twist, 270.0);
         app.apply_cube(CubeAction::Home);
         assert_eq!(app.view.twist, 0.0);
+        // An edge or corner of the cube shows the 3D view from there.
         app.apply_cube(CubeAction::Needs3d("Front"));
-        assert!(app.log.last().is_some_and(|l| l.contains("Front")));
+        let v = app.view3.expect("the front view is a 3D view");
+        assert!(v.pitch.abs() < 1e-12);
     }
 
     #[test]
