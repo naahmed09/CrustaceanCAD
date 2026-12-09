@@ -13,15 +13,38 @@ pub(crate) enum SnapKind {
     Midpoint,
     Center,
     Quadrant,
+    Intersection,
+    Perpendicular,
+    Tangent,
+    Nearest,
 }
 
 impl SnapKind {
+    /// The kind a typed override such as `PER` or `END` asks for.
+    pub(crate) fn from_code(code: &str) -> Option<Self> {
+        Some(match code {
+            "END" | "ENDP" | "ENDPOINT" => Self::Endpoint,
+            "MID" | "MIDPOINT" => Self::Midpoint,
+            "CEN" | "CENTER" => Self::Center,
+            "QUA" | "QUADRANT" => Self::Quadrant,
+            "INT" | "INTERSECTION" => Self::Intersection,
+            "PER" | "PERPENDICULAR" => Self::Perpendicular,
+            "TAN" | "TANGENT" => Self::Tangent,
+            "NEA" | "NEAREST" => Self::Nearest,
+            _ => return None,
+        })
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::Endpoint => "Endpoint",
             Self::Midpoint => "Midpoint",
             Self::Center => "Center",
             Self::Quadrant => "Quadrant",
+            Self::Intersection => "Intersection",
+            Self::Perpendicular => "Perpendicular",
+            Self::Tangent => "Tangent",
+            Self::Nearest => "Nearest",
         }
     }
 }
@@ -208,6 +231,9 @@ impl App {
 
     /// The object snap under a screen position, if object snap is on and one is close.
     fn osnap_at(&self, center: Pos2, pos: Pos2) -> Option<([f64; 2], SnapKind)> {
+        if let Some(kind) = self.snap_override.get() {
+            return self.override_snap(kind, center, pos);
+        }
         if !self.shell.cad.osnap {
             return None;
         }
@@ -220,7 +246,50 @@ impl App {
                 }
             }
         }
-        best.map(|(_, p, k)| (p, k))
+        if best.is_some() {
+            return best.map(|(_, p, k)| (p, k));
+        }
+        // Intersections are running snaps; perpendicular, tangent and nearest are one-shot
+        // overrides (typed PER, TAN, NEA).
+        let raw = to_world(&self.view, center, pos);
+        let tol = 11.0 / self.view.px_per_unit;
+        let ents: Vec<Entity> = self.entities().into_iter().map(|(_, e)| e).collect();
+        super::osnap::dynamic_snaps(&ents, raw, self.last_point, tol)
+            .into_iter()
+            .find(|(_, k)| *k == SnapKind::Intersection)
+    }
+
+    /// The snap for a one-shot override: only that kind, with a wider reach, and whether or not
+    /// object snap is on.
+    fn override_snap(
+        &self,
+        kind: SnapKind,
+        center: Pos2,
+        pos: Pos2,
+    ) -> Option<([f64; 2], SnapKind)> {
+        let raw = to_world(&self.view, center, pos);
+        let tol = 24.0 / self.view.px_per_unit;
+        let ents: Vec<Entity> = self.entities().into_iter().map(|(_, e)| e).collect();
+        let mut best: Option<(f64, [f64; 2])> = None;
+        let mut consider = |p: [f64; 2]| {
+            let d = (p[0] - raw[0]).hypot(p[1] - raw[1]);
+            if d <= tol && best.is_none_or(|b| d < b.0) {
+                best = Some((d, p));
+            }
+        };
+        for e in &ents {
+            for (p, k) in osnap_points(e) {
+                if k == kind {
+                    consider(p);
+                }
+            }
+        }
+        for (p, k) in super::osnap::dynamic_snaps(&ents, raw, self.last_point, tol) {
+            if k == kind {
+                consider(p);
+            }
+        }
+        best.map(|(_, p)| (p, kind))
     }
 
     /// The point a click at `pos` gives: object snap first, then polar or ortho from the last
@@ -1012,6 +1081,31 @@ impl App {
                     SnapKind::Center => {
                         painter.circle_stroke(c, 7.0, ms);
                     }
+                    SnapKind::Intersection => {
+                        painter.line_segment([c + vec2(-7.0, -7.0), c + vec2(7.0, 7.0)], ms);
+                        painter.line_segment([c + vec2(-7.0, 7.0), c + vec2(7.0, -7.0)], ms);
+                    }
+                    SnapKind::Perpendicular => {
+                        painter.line_segment([c + vec2(-7.0, 7.0), c + vec2(-7.0, -7.0)], ms);
+                        painter.line_segment([c + vec2(-7.0, 7.0), c + vec2(7.0, 7.0)], ms);
+                        painter.line_segment([c + vec2(-7.0, 0.0), c + vec2(0.0, 0.0)], ms);
+                        painter.line_segment([c + vec2(0.0, 0.0), c + vec2(0.0, 7.0)], ms);
+                    }
+                    SnapKind::Tangent => {
+                        painter.circle_stroke(c, 6.0, ms);
+                        painter.line_segment([c + vec2(-8.0, -7.0), c + vec2(8.0, -7.0)], ms);
+                    }
+                    SnapKind::Nearest => {
+                        painter.add(Shape::closed_line(
+                            vec![
+                                c + vec2(-7.0, -7.0),
+                                c + vec2(7.0, -7.0),
+                                c + vec2(-7.0, 7.0),
+                                c + vec2(7.0, 7.0),
+                            ],
+                            ms,
+                        ));
+                    }
                     SnapKind::Quadrant => {
                         painter.add(Shape::closed_line(
                             vec![
@@ -1081,6 +1175,7 @@ impl App {
                         to_world(&self.view, center, p)
                     } else {
                         let (w, _) = self.resolve_point(center, p, shift);
+                        self.snap_override.set(None);
                         w
                     }
                 });
