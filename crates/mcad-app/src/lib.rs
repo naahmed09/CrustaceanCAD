@@ -42,6 +42,7 @@ mod paper;
 mod pedit;
 pub mod pick;
 mod plot;
+mod solidops;
 mod track;
 mod units;
 pub mod view3;
@@ -161,6 +162,7 @@ enum Pending {
     Mview,
     Layer(layers::LayerOp),
     Match(layers::MatchStage),
+    Solid(solidops::Op),
 }
 
 impl Default for App {
@@ -420,6 +422,13 @@ impl App {
                 }
                 Pending::PlotName(f) => self.plot_input(f, text),
                 Pending::Units => self.units_input(text),
+                Pending::Solid(op) => {
+                    if up.is_empty() {
+                        self.solid_op_enter(op);
+                    } else {
+                        self.pending = Some(Pending::Solid(op));
+                    }
+                }
                 Pending::Clip(kind) => {
                     if up.is_empty() {
                         self.finish_clip(kind);
@@ -481,6 +490,7 @@ impl App {
                 self.log
                     .push("Drag with the left button to pan. Press Esc to exit.".to_string());
             }
+            "UNION" | "SUBTRACT" | "INTERSECT" => self.start_solid_op(&resolved),
             "ERASE" => {
                 if self.selected_handles().is_empty() {
                     self.prompt = "Select objects:".to_string();

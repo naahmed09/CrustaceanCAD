@@ -485,6 +485,61 @@ pub fn feature_edges(tris: &[Tri], angle: f64) -> Vec<([f64; 3], [f64; 3])> {
     out
 }
 
+/// Which boolean to do.
+pub use crate::boolean::Op as BoolOp;
+
+/// Union, intersection or difference of two closed solids given as triangle meshes. Each input
+/// must be a closed, outward mesh of one piece with no holes through it (Euler characteristic
+/// 2: a box, cylinder, cone, sphere or the result of earlier booleans on them; a torus is
+/// refused). The result is a closed mesh, so it can feed another boolean.
+///
+/// # Errors
+///
+/// A message when an input is not a valid closed solid, a triangle is degenerate, or the result
+/// is not closed (the operation then leaves the inputs unchanged).
+pub fn mesh_boolean(a: &[Tri], b: &[Tri], op: BoolOp) -> Result<Vec<Tri>, String> {
+    use crate::Point3;
+    use crate::boolean::{Mesh, boolean, mesh_to_body};
+    let to_mesh = |t: &[Tri]| Mesh {
+        triangles: t
+            .iter()
+            .map(|tri| {
+                let p = |q: [f64; 3]| Point3::new(q[0], q[1], q[2]);
+                [p(tri[0]), p(tri[1]), p(tri[2])]
+            })
+            .collect(),
+    };
+    let scale = {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for p in a.iter().chain(b.iter()).flatten() {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        (0..3)
+            .map(|k| (hi[k] - lo[k]).powi(2))
+            .sum::<f64>()
+            .sqrt()
+            .max(1.0)
+    };
+    let tol = 1e-9 * scale;
+    let body = |t: &[Tri], which: &str| {
+        mesh_to_body(&to_mesh(t), tol).map_err(|e| format!("the {which} solid is not valid: {e}"))
+    };
+    let (ba, bb) = (body(a, "first")?, body(b, "second")?);
+    let result = boolean(&ba, &bb, op).map_err(|e| e.to_string())?;
+    if !result.is_closed(tol * 10.0) {
+        return Err("the result is not a closed solid".to_string());
+    }
+    Ok(result
+        .triangles
+        .iter()
+        .map(|t| t.map(|p| [p.x, p.y, p.z]))
+        .collect())
+}
+
 /// The analytic volume of a cylinder.
 #[must_use]
 pub fn cylinder_volume(radius: f64, height: f64) -> f64 {

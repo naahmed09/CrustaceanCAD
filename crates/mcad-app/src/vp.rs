@@ -648,9 +648,12 @@ impl App {
 
         let selecting = match &self.pending {
             None
-            | Some(super::Pending::Erase | super::Pending::Clip(_) | super::Pending::Edit(_)) => {
-                true
-            }
+            | Some(
+                super::Pending::Erase
+                | super::Pending::Clip(_)
+                | super::Pending::Edit(_)
+                | super::Pending::Solid(_),
+            ) => true,
             Some(super::Pending::Modify(op)) => op.stage == super::modify::Stage::Select,
             Some(super::Pending::Edit2(op)) => op.selecting(),
             _ => false,
