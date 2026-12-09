@@ -1229,3 +1229,11 @@ DIVIDE and MEASURE put point objects along a line, arc, circle or polyline (equa
 - Tests: torus against a box with the union/intersect/difference volume identities (`V(A∪B) + V(A∩B) = V(A) + V(B)`), and a torus cut by a box in the app.
 - Still refused: self-touching inputs where two faces touch along an edge, and tolerance trouble on nearly coplanar faces.
 - 2D commands and the UCS: not done on purpose. Plan entities have no plane of their own (they live at Z = 0), so a 2D command on a tilted UCS would need an object coordinate system on every plan entity first. That is a data-model change and is left until it can be designed with the DXF/DWG round trip in mind.
+
+## 3D.8 (part): LOFT and a taper for EXTRUDE (2026-12-09)
+
+- `EXTRUDE` takes an optional top scale after the height: `10 0.5` makes a solid whose top is half the size of the base (scaled about the outline's mean point). A scale of 1 is a plain extrusion; zero or negative is refused.
+- `LOFT`: select exactly two closed outlines, Enter, then the distance between them. The first outline sits at Z = 0 and the second at that distance above (a negative distance goes down). Circles, ellipses and closed polylines come before outlines made of separate lines in that order, so swap them with a negative distance if the solid is the wrong way up. The outlines may differ in shape and corner count; corners of both are kept, and the outlines are lined up where a ray from each one's mean point along +X crosses it. One undo step; a crossing result is refused.
+- Kernel: `mcad_brep::solids::loft_mesh` and `scaled_outline` (ruled sides, planar caps, closed and outward check).
+- Not done: taper by angle, loft through three or more sections, guide curves, loft with the outlines at different heights or tilted, SWEEP along a path, PRESSPULL.
+- Tests: frustum volume exactly 7 for a square tapered to half scale, equal outlines make a prism, circle to square, refusals, and the commands in the app with undo.

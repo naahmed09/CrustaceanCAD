@@ -371,3 +371,51 @@ mod blends {
         );
     }
 }
+
+#[allow(clippy::expect_used, clippy::indexing_slicing)]
+mod lofts {
+    use mcad_brep::solids::{is_closed_oriented, loft_mesh, scaled_outline, volume};
+
+    fn square(s: f64) -> Vec<[f64; 2]> {
+        vec![[-s, -s], [s, -s], [s, s], [-s, s]]
+    }
+
+    #[test]
+    fn a_square_lofted_to_a_smaller_square_is_a_frustum() {
+        let big = square(1.0);
+        let small = scaled_outline(&big, 0.5);
+        let t = loft_mesh(&big, &small, 3.0).expect("loft");
+        assert!(is_closed_oriented(&t));
+        // h/3 (A1 + A2 + sqrt(A1 A2)) = 1 * (4 + 1 + 2) = 7
+        assert!((volume(&t) - 7.0).abs() < 1e-9, "{}", volume(&t));
+        let down = loft_mesh(&big, &small, -3.0).expect("downwards");
+        assert!((volume(&down) - 7.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn equal_outlines_make_a_prism_and_different_shapes_join() {
+        let sq = square(1.0);
+        let t = loft_mesh(&sq, &sq, 5.0).expect("prism");
+        assert!((volume(&t) - 20.0).abs() < 1e-9);
+        // Clockwise input is accepted.
+        let mut cw = sq.clone();
+        cw.reverse();
+        assert!((volume(&loft_mesh(&cw, &sq, 5.0).expect("cw")) - 20.0).abs() < 1e-9);
+        // A circle of 48 corners to a square.
+        let circle: Vec<[f64; 2]> = (0..48)
+            .map(|i| {
+                let a = std::f64::consts::TAU * f64::from(i) / 48.0;
+                [a.cos(), a.sin()]
+            })
+            .collect();
+        let t = loft_mesh(&circle, &scaled_outline(&sq, 0.8), 2.0).expect("circle to square");
+        assert!(is_closed_oriented(&t) && volume(&t) > 4.0 && volume(&t) < 12.0);
+    }
+
+    #[test]
+    fn bad_input_is_refused() {
+        assert!(loft_mesh(&square(1.0), &square(1.0), 0.0).is_err());
+        assert!(loft_mesh(&[[0.0, 0.0], [1.0, 0.0]], &square(1.0), 1.0).is_err());
+        assert!(loft_mesh(&square(1.0), &[[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]], 1.0).is_err());
+    }
+}
