@@ -244,8 +244,24 @@ impl App {
         };
         match (op.kind, op.first) {
             (Kind::Offset, Some((h, _))) if op.have_value => self
-                .entity_of(h)
-                .and_then(|e| offset_entity(&e, op.value, cursor))
+                .local_in_plane_of(h, cursor)
+                .and_then(|side| {
+                    let e = self.entity_of(h)?;
+                    let n = offset_entity(&e, op.value, side)?;
+                    let ex = self.extra_of(h);
+                    Some(
+                        crate::view3::plan_standin(&n, &{
+                            let mut ex2 = ex.clone();
+                            mcad_db::plane::set_plane(
+                                &n,
+                                &mut ex2,
+                                mcad_db::plane::plane_of(&e, &ex),
+                            );
+                            ex2
+                        })
+                        .unwrap_or(n),
+                    )
+                })
                 .into_iter()
                 .collect(),
             (Kind::Fillet, Some((h1, c1))) => match self.pick_at(cursor) {
@@ -278,8 +294,18 @@ impl App {
             }
             Some((h, _)) => {
                 if let Some(e) = self.entity_of(h) {
-                    match offset_entity(&e, op.value, point) {
-                        Some(n) => self.add_entity(n),
+                    let side = self.local_in_plane_of(h, point);
+                    match side.and_then(|s| offset_entity(&e, op.value, s)) {
+                        // The copy lies in the same plane as the original.
+                        Some(n) => {
+                            let extra =
+                                if mcad_db::plane::plane_of(&e, &self.extra_of(h)).is_world() {
+                                    Vec::new()
+                                } else {
+                                    self.extra_of(h)
+                                };
+                            self.add_entity_with(n, extra);
+                        }
                         None => self
                             .log
                             .push("Offset needs a line, circle or arc.".to_string()),
@@ -291,12 +317,31 @@ impl App {
         self.pending = Some(Pending::Edit(op));
     }
 
+    /// The other entities as TRIM and EXTEND see them: what is drawn on the plan. An entity in a
+    /// tilted (or lifted) object plane stands in as its outline dropped onto the plan.
     fn other_entities(&self, skip: Handle) -> Vec<Entity> {
         self.entities()
             .into_iter()
             .filter(|(h, _)| *h != skip)
-            .map(|(_, e)| e)
+            .map(|(h, e)| crate::view3::plan_standin(&e, &self.extra_of(h)).unwrap_or(e))
             .collect()
+    }
+
+    /// The point `plan` of the plan view as a point in the plane of `h`: the point of that plane
+    /// straight above or below it. `None` for a plane that stands on edge in the plan.
+    fn local_in_plane_of(&self, h: Handle, plan: P) -> Option<P> {
+        let e = self.entity_of(h)?;
+        let plane = mcad_db::plane::plane_of(&e, &self.extra_of(h));
+        if plane.is_world() {
+            return Some(plan);
+        }
+        let n = plane.normal;
+        if n[2].abs() < 1e-6 {
+            return None;
+        }
+        let z = (plane.elevation - n[0] * plan[0] - n[1] * plan[1]) / n[2];
+        let l = plane.from_world([plan[0], plan[1], z]);
+        Some([l[0], l[1]])
     }
 
     fn trim_click(&mut self, point: P) {
@@ -767,5 +812,58 @@ mod tests {
         a.select_all();
         a.submit("X");
         assert_eq!(lines(&a).len(), 2);
+    }
+
+    fn tilted_circle(a: &mut App, r: f64) {
+        let c = Entity::Circle(Circle2 {
+            center: Point2::new(0.0, 0.0),
+            radius: r,
+        });
+        let mut extra = Vec::new();
+        let s = std::f64::consts::FRAC_1_SQRT_2;
+        mcad_db::plane::set_plane(&c, &mut extra, mcad_db::plane::Plane::new([s, 0.0, s], 0.0));
+        a.add_entity_with(c, extra);
+    }
+
+    #[test]
+    fn trim_uses_a_tilted_circle_as_seen_on_the_plan() {
+        let mut a = app();
+        tilted_circle(&mut a, 2.0);
+        a.add_entity(line([-5.0, 0.0], [5.0, 0.0]));
+        a.submit("TR");
+        a.click_world([4.0, 0.0]);
+        // The circle shows on the plan as an ellipse reaching x = 2 cos 45 degrees.
+        let r = 2.0 * std::f64::consts::FRAC_1_SQRT_2;
+        assert!(
+            lines(&a)
+                .iter()
+                .any(|(p, q)| p[0] == -5.0 && (q[0] - r).abs() < 1e-3),
+            "{:?}",
+            lines(&a)
+        );
+    }
+
+    #[test]
+    fn offset_of_a_tilted_circle_stays_in_its_plane() {
+        let mut a = app();
+        tilted_circle(&mut a, 2.0);
+        a.submit("O");
+        a.submit("0.5");
+        a.click_world([0.0, 2.0]);
+        a.click_world([0.1, 0.1]);
+        let found: Vec<_> = a
+            .entities()
+            .into_iter()
+            .filter_map(|(h, e)| match e {
+                Entity::Circle(c) => Some((c.radius, mcad_db::plane::plane_of(&e, &a.extra_of(h)))),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(found.len(), 2, "{:?}", a.log);
+        let small = found
+            .iter()
+            .find(|(r, _)| (*r - 1.5).abs() < 1e-9)
+            .expect("1.5");
+        assert!(!small.1.is_world());
     }
 }

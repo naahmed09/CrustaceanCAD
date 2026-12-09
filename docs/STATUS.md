@@ -1343,3 +1343,14 @@ takes anything that touches it. Shift adds to the selection. It works on the pro
 edges, so a solid is taken by its edges and not by its faces, and points hidden behind other
 solids count as visible.
 
+
+## TRIM, EXTEND, FILLET and OFFSET with tilted entities
+
+TRIM and EXTEND only change lines, which have no object plane, so what matters is the cutting
+edges: an entity in a tilted or lifted plane now counts as what is drawn on the plan (its outline
+dropped onto XY), so a line trims to where it visibly crosses a tilted circle. OFFSET of a circle
+or arc in a tilted plane works in that plane: the click that picks the side is taken to the point
+of the plane straight above or below it, and the copy keeps the original's plane. A plane that
+stands on edge in the plan cannot take that click, and OFFSET then says it needs a line, circle or
+arc. Still on raw coordinates (see the next section): BREAK, STRETCH, PEDIT, JOIN, CHAMFER, LENGTHEN,
+DIVIDE, MEASURE and ALIGN.
