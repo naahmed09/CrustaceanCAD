@@ -1154,3 +1154,10 @@ STRETCH takes a crossing polygon (CP). BREAK accepts `@` (break at the first poi
 - Display: our software renderer (`mcad_render::mesh_view`) draws the solids into a texture that is placed over the view (white becomes transparent). Hidden-line shows only visible edges (back edges are removed by depth, with an absolute slack so orthographic views work); shaded shows lit faces. Other entities stay vector lines without occlusion.
 - Limits: solids only; no edges drawn on shaded faces; large viewports render at half resolution; CPU only until the GPU path (3D.12).
 - Tests: app test `visual_styles_draw_solids` (screenshots with `MCAD_SCREENSHOT_DIR`) and renderer tests.
+
+## 3D.11 (part): MASSPROP (2026-12-09)
+
+- `MASSPROP` reports volume, surface area, centroid and the inertia tensor (about the centroid, density 1) of the selected solids together, or of all solids when nothing is selected. LIST on a solid now also shows surface area and centroid.
+- Kernel: `mcad_brep::solids::mass_properties`, exact for the mesh (signed tetrahedra); curved solids are faceted so values are slightly under analytic ones.
+- Not done: SECTIONPLANE, FLATTEN, SLICE, INTERFERE, principal axes and radii of gyration.
+- Tests: box inertia and centroid in the kernel; MASSPROP command in the app.

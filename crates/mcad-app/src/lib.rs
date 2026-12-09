@@ -532,6 +532,7 @@ impl App {
             "ARRAYRECT" | "ARRAYPOLAR" | "ARRAYPATH" => self.start_array_variant(&resolved),
             "BREAKATPOINT" => self.start_break_at_point(),
             "LIST" => self.list_selection(),
+            "MASSPROP" => self.massprop(),
             "GROUP" => self.group_selection(),
             "UNGROUP" => self.ungroup_selection(),
             "EXPLODE" => self.explode_selection(),

@@ -257,3 +257,24 @@ mod sweeps {
         assert!(revolve_mesh(&across[..2], 32).is_err());
     }
 }
+
+#[allow(clippy::expect_used, clippy::indexing_slicing)]
+mod massprops {
+    use mcad_brep::solids::{box_mesh, mass_properties, translate};
+
+    #[test]
+    fn box_inertia_and_centroid() {
+        let b = translate(&box_mesh(2.0, 3.0, 4.0).expect("box"), [5.0, -1.0, 2.0]);
+        let m = mass_properties(&b);
+        assert!((m.volume - 24.0).abs() < 1e-9);
+        assert!((m.area - 52.0).abs() < 1e-9);
+        assert!((m.centroid[0] - 6.0).abs() < 1e-9);
+        assert!((m.centroid[1] - 0.5).abs() < 1e-9);
+        assert!((m.centroid[2] - 4.0).abs() < 1e-9);
+        // Ixx = m/12 (y^2 + z^2) = 2 * (9 + 16) = 50
+        assert!((m.inertia[0] - 50.0).abs() < 1e-9);
+        assert!((m.inertia[1] - 2.0 * (4.0 + 16.0)).abs() < 1e-9);
+        assert!((m.inertia[2] - 2.0 * (4.0 + 9.0)).abs() < 1e-9);
+        assert!(m.inertia[3].abs() < 1e-9);
+    }
+}
