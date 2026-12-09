@@ -348,9 +348,12 @@ impl App {
             };
             let mut found: Vec<Vec<[f64; 3]>> = Vec::new();
             for h in &picked {
-                if let Some(ObjectKind::Entity { geometry, .. }) = doc.db.get(*h).map(|r| &r.kind) {
+                if let Some(ObjectKind::Entity {
+                    geometry, extra, ..
+                }) = doc.db.get(*h).map(|r| &r.kind)
+                {
                     if !matches!(geometry, Entity::Solid3(_) | Entity::Point3(_)) {
-                        found.extend(crate::view3::wire_polylines(geometry));
+                        found.extend(crate::view3::wire_polylines_in(geometry, extra));
                     }
                 }
             }

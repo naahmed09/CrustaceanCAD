@@ -71,8 +71,7 @@ impl App {
     pub(crate) fn enter_3d(&mut self, name: &str) -> bool {
         let mut v = self.view3.unwrap_or_else(|| {
             let mut v = View3::default();
-            let ents = self.entities();
-            if let Some((lo, hi)) = view3::bounds(ents.iter().map(|(_, e)| e)) {
+            if let Some((lo, hi)) = self.bounds3() {
                 v.fit(lo, hi);
             }
             v
@@ -278,7 +277,7 @@ impl App {
                 {
                     continue;
                 }
-                for line in view3::wire_polylines(geometry) {
+                for line in view3::wire_polylines_in(geometry, extra) {
                     for run in view3::project_polyline(&v, &line, w, h) {
                         let pts: Vec<egui::Pos2> = run
                             .iter()
@@ -492,7 +491,9 @@ impl App {
         let mut edge: Option<(f64, Handle)> = None;
         for o in doc.db.objects() {
             let ObjectKind::Entity {
-                geometry, layer, ..
+                geometry,
+                layer,
+                extra,
             } = &o.kind
             else {
                 continue;
@@ -502,7 +503,7 @@ impl App {
             }
             let solid = matches!(geometry, Entity::Solid3(_));
             let mut best = f64::MAX;
-            for line in view3::wire_polylines(geometry) {
+            for line in view3::wire_polylines_in(geometry, extra) {
                 let pts: Vec<_> = line.iter().filter_map(|p| cam.project(*p, w, h)).collect();
                 if pts.len() == 1 {
                     best = best.min((pts[0].x - px).hypot(pts[0].y - py));
@@ -556,7 +557,9 @@ impl App {
         };
         for o in doc.db.objects() {
             let ObjectKind::Entity {
-                geometry, layer, ..
+                geometry,
+                layer,
+                extra,
             } = &o.kind
             else {
                 continue;
@@ -564,7 +567,7 @@ impl App {
             if !self.layer_visible(layer) {
                 continue;
             }
-            for line in view3::wire_polylines(geometry) {
+            for line in view3::wire_polylines_in(geometry, extra) {
                 if let (Some(a), Some(b)) = (line.first(), line.last()) {
                     offer(*a, "Endpoint");
                     offer(*b, "Endpoint");
@@ -678,10 +681,20 @@ impl App {
     }
 
     fn fit_3d(&self, v: &mut View3) {
-        let ents = self.entities();
-        if let Some((lo, hi)) = view3::bounds(ents.iter().map(|(_, e)| e)) {
+        if let Some((lo, hi)) = self.bounds3() {
             v.fit(lo, hi);
         }
+    }
+
+    /// The box around everything drawn in 3D, object planes included.
+    fn bounds3(&self) -> Option<([f64; 3], [f64; 3])> {
+        let doc = self.session.document()?;
+        view3::bounds_in(doc.db.objects().filter_map(|o| match &o.kind {
+            ObjectKind::Entity {
+                geometry, extra, ..
+            } => Some((geometry, extra.as_slice())),
+            _ => None,
+        }))
     }
 
     /// The axis triad at the bottom left, turned with the camera: X red, Y green, Z blue.

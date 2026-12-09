@@ -1251,3 +1251,15 @@ DIVIDE and MEASURE put point objects along a line, arc, circle or polyline (equa
 - Kernel: `mcad_brep::solids::flat_face` (the face region and its outline) and `press_pull` (a prism over the face, joined or cut with the mesh boolean; the prism reaches 0.1% into the solid so its end does not lie on the face).
 - Not done: faces with holes, curved faces (the facets of a cylinder's side count as separate small faces), dragging with live preview, a click inside a bounded area of a flat drawing (the classic form), and tapered push-pull.
 - Tests: a box top and a side pulled and pushed (exact volumes), refusals, and the whole command in the app with a pick through the view ray, a bad distance and undo.
+
+## UCS data model, step 1: object planes (2026-12-09)
+
+Plan for 2D commands following the UCS, in small steps, using the DXF object coordinate system (OCS) so files round-trip:
+
+1. **Done here.** `mcad_db::plane`: a flat entity's plane is a normal (groups 210, 220, 230) and an elevation (group 30 for circle, arc and text, group 38 for a polyline), kept in the entity's `extra` groups (they were already preserved verbatim, so nothing changes in the files). The plane's X and Y come from the arbitrary axis algorithm. The 3D view, picking, snaps, zoom extents and SWEEP paths now place circles, arcs, polylines and text in their plane, so an imported tilted circle is drawn tilted instead of flat at Z = 0.
+2. Plan view and picking in plan: draw and pick entities with a non-world plane by their projection onto the world XY plane.
+3. Drawing on the UCS: when the UCS is not the world system, a 2D command works in the UCS's own 2D coordinates and, when it finishes, its new entities are moved into the UCS plane (rigid move of the 2D shape plus the normal and elevation).
+4. Editing entities on other planes (move, rotate, copy, trim and so on) in the plane's own coordinates, and DWG.
+
+- Not done in this step: ellipses and splines (DXF stores them in world coordinates with their own normal), lines (2D lines have no plane; a tilted line is a 3D line), hatch and dimension planes, and any change to how the plan view draws them.
+- Tests: arbitrary axis rules, round trips of points through a plane, reading and writing the groups; DXF ASCII and binary round trips keep normal and elevation for circle and polyline; a tilted circle in the 3D view.
