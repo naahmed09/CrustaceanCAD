@@ -864,7 +864,10 @@ impl App {
             // Grips.
             for h in &selected {
                 let Some(geometry) = doc.db.get(*h).and_then(|r| match &r.kind {
-                    ObjectKind::Entity { geometry, .. } => Some(geometry),
+                    // No grips on entities in a tilted plane yet.
+                    ObjectKind::Entity {
+                        geometry, extra, ..
+                    } if mcad_db::plane::plane_of(geometry, extra).is_world() => Some(geometry),
                     _ => None,
                 }) else {
                     continue;
