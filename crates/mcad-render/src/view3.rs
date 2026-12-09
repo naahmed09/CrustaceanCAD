@@ -142,8 +142,32 @@ impl Camera3 {
         }
     }
 
-    /// Where the ray through pixel (`x`, `y`) meets the horizontal plane `Z = z`. `None` when the
-    /// ray is parallel to it or the plane is behind the eye.
+    /// Where the ray through pixel (`x`, `y`) meets the plane through `origin` with `normal`.
+    /// `None` when the ray is parallel to it or the plane is behind the eye.
+    #[must_use]
+    pub fn point_on_plane(
+        &self,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        origin: [f64; 3],
+        normal: [f64; 3],
+    ) -> Option<[f64; 3]> {
+        let (o, d) = self.ray(x, y, width, height);
+        let denom = dot(d, normal);
+        if denom.abs() < 1e-9 {
+            return None;
+        }
+        let t = dot(sub(origin, o), normal) / denom;
+        if !t.is_finite() || (matches!(self.projection, Projection::Perspective { .. }) && t <= 0.0)
+        {
+            return None;
+        }
+        Some([o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t])
+    }
+
+    /// Where the ray through pixel (`x`, `y`) meets the horizontal plane `Z = z`.
     #[must_use]
     pub fn point_on_plane_z(
         &self,
@@ -153,16 +177,7 @@ impl Camera3 {
         height: f64,
         z: f64,
     ) -> Option<[f64; 3]> {
-        let (o, d) = self.ray(x, y, width, height);
-        if d[2].abs() < 1e-9 {
-            return None;
-        }
-        let t = (z - o[2]) / d[2];
-        if !t.is_finite() || (matches!(self.projection, Projection::Perspective { .. }) && t <= 0.0)
-        {
-            return None;
-        }
-        Some([o[0] + d[0] * t, o[1] + d[1] * t, z])
+        self.point_on_plane(x, y, width, height, [0.0, 0.0, z], [0.0, 0.0, 1.0])
     }
 
     /// Projects a world point to the screen of `width` by `height` pixels. Returns `None` for

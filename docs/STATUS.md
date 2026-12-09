@@ -1196,3 +1196,10 @@ DIVIDE and MEASURE put point objects along a line, arc, circle or polyline (equa
 - REVCLOUD draws a closed cloud of arcs from two corners (Rectangular) or a list of points (Polygonal). `A` sets the arc length.
 - Not done: filled donuts, REVCLOUD Freehand, Object, Style and Modify.
 - Tests: ring placement and a closed outward-arc cloud.
+## 3D.5: UCS (2026-12-09)
+
+- `UCS options`: `WORLD`, `ORIGIN x,y,z`, `X|Y|Z angle` (turn about the UCS's own axis, degrees), `3POINT origin xpoint ypoint`, `ZAXIS origin zpoint`. Bad input is logged and nothing changes. A coloured X/Y/Z icon shows at the UCS origin in the 3D view when it is not the world system.
+- Effect: BOX, WEDGE, CYLINDER, CONE, SPHERE, TORUS and PYRAMID read their points in the UCS and build the solid on its axes, then it is moved to world coordinates (one undo step; stored in world coordinates). Clicks in the 3D view land on the UCS plane at `ELEV` and snaps are reported in UCS coordinates.
+- Not done: the UCS applied to 2D commands, ortho and polar tracking, UCSICON on or off and origin placement, naming and saving a UCS, aligning a UCS to a face, PLAN to the UCS, dynamic UCS, and EXTRUDE/REVOLVE/SLICE planes following the UCS (they stay in world coordinates).
+- Kernel: `mcad_cmd::solidcmd::set_frame` (a per-thread frame) and `Camera3::point_on_plane`.
+- Tests: rotation, round trips, three points and refusals in `ucs`; a box under `UCS X 90` sits at the right world place with the right volume; an error is logged.
