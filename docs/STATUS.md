@@ -1329,3 +1329,9 @@ needed. One undo step.
 origin. With a flat UCS the UCS X axis points right. With a tilted UCS the plane is seen face on,
 but the 3D camera keeps world Z up, so the UCS X axis may be turned away from the right: there
 is no camera roll yet. `PLAN` alone still returns to the 2D plan view.
+
+## PURGE (2026-12-09)
+
+- PURGE removes every block definition that is not placed (nor nested in a placed block) and every layer that holds nothing, keeping layer 0 and the current layer, then reports the counts. It acts on the whole drawing at once, like Purge All in the dialog.
+- Not done: the dialog with a list and per-item choice, and purging linetypes, text styles, dimension styles and other named items.
+- Tests: blocks (placed and nested ones kept, a spare one removed) and layers.

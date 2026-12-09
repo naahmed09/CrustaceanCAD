@@ -43,6 +43,7 @@ mod paper;
 mod pedit;
 pub mod pick;
 mod plot;
+mod purge;
 mod selopts;
 mod solidops;
 mod solidsweep;
@@ -586,6 +587,7 @@ impl App {
             "DONUT" => self.start_drawx(drawx::Kind::Donut),
             "REVCLOUD" => self.start_drawx(drawx::Kind::Revcloud),
             "MLINE" => self.start_drawx(drawx::Kind::Mline),
+            "PURGE" => self.purge(),
             "SELECTSIMILAR" => self.select_similar(),
             "QSELECT" => self.start_qselect(),
             "LIST" => self.list_selection(),

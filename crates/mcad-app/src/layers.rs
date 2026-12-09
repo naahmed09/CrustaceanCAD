@@ -300,7 +300,7 @@ impl App {
     }
 
     /// Every layer name, in the order shown: "0" first, then the others as the file lists them.
-    fn layer_names(&self) -> Vec<String> {
+    pub(super) fn layer_names(&self) -> Vec<String> {
         let mut names: Vec<String> = vec!["0".to_string()];
         let mut add = |n: &str| {
             if !names.iter().any(|x| x.eq_ignore_ascii_case(n)) {
@@ -636,7 +636,7 @@ impl App {
         }
     }
 
-    fn delete_layer(&mut self, name: &str) {
+    pub(super) fn delete_layer(&mut self, name: &str) {
         if name == "0" {
             self.log.push("Layer 0 cannot be deleted.".to_string());
             return;
