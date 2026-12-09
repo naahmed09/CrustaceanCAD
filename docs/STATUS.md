@@ -1161,3 +1161,9 @@ STRETCH takes a crossing polygon (CP). BREAK accepts `@` (break at the first poi
 - Kernel: `mcad_brep::solids::mass_properties`, exact for the mesh (signed tetrahedra); curved solids are faceted so values are slightly under analytic ones.
 - Not done: SECTIONPLANE, FLATTEN, SLICE, INTERFERE, principal axes and radii of gyration.
 - Tests: box inertia and centroid in the kernel; MASSPROP command in the app.
+
+## 3D.9 (part): SLICE (2026-12-09)
+
+- `SLICE`: select solids, Enter, then type the plane as an axis and a position (`Z 2`, `X -1.5`). Each solid becomes its two halves, one undo step. A plane that misses a solid leaves it alone.
+- Built on the mesh boolean (intersect with a half-space box), so the same input limits apply (single closed piece, no through-hole). Planes are axis-aligned only; a plane from three points, a surface, or the UCS comes with the UCS step.
+- Tests: box cut in two with volumes and undo, a missing plane.
