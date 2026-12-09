@@ -217,7 +217,11 @@ impl App {
     pub(crate) fn tool_pick(&mut self, mut op: Op, h: Option<Handle>, at: P) {
         let ent = h.and_then(|h| Some((h, self.flat_entity_of(h)?)));
         match (op.kind, ent) {
-            (Kind::Divide | Kind::Measure, Some((h, e))) if path_info(&e).is_some() => {
+            (Kind::Divide | Kind::Measure, _)
+                if h.and_then(|h| self.entity_of(h))
+                    .is_some_and(|e| path_info(&e).is_some()) =>
+            {
+                let Some(h) = h else { return };
                 op.first = Some(h);
                 op.stage = if op.kind == Kind::Divide {
                     Stage::Number
@@ -388,11 +392,23 @@ impl App {
         self.tool_pending(op);
     }
 
+    /// The object plane of the entity `h`, the world plane when there is none.
+    fn plane_of_handle(&self, h: Option<Handle>) -> mcad_db::plane::Plane {
+        h.and_then(|h| {
+            Some(mcad_db::plane::plane_of(
+                &self.entity_of(h)?,
+                &self.extra_of(h),
+            ))
+        })
+        .unwrap_or(mcad_db::plane::Plane::WORLD)
+    }
+
     fn finish_divide(&mut self, op: &Op, n: u32) {
-        let Some(e) = op.first.and_then(|h| self.flat_entity_of(h)) else {
+        let Some(e) = op.first.and_then(|h| self.entity_of(h)) else {
             return;
         };
         let Some(info) = path_info(&e) else { return };
+        let plane = self.plane_of_handle(op.first);
         let pts: Vec<P> = if info.closed {
             let step = info.total / f64::from(n);
             (0..n)
@@ -405,21 +421,22 @@ impl App {
                 .collect()
         };
         for p in &pts {
-            self.add_entity(Entity::Point(Point2::new(p[0], p[1])));
+            self.add_entity(point_in(&plane, *p));
         }
         self.log.push(format!("{} point(s) added.", pts.len()));
     }
 
     fn finish_measure(&mut self, op: &Op, len: f64) {
-        let Some(e) = op.first.and_then(|h| self.flat_entity_of(h)) else {
+        let Some(e) = op.first.and_then(|h| self.entity_of(h)) else {
             return;
         };
         let Some(info) = path_info(&e) else { return };
+        let plane = self.plane_of_handle(op.first);
         let mut added = 0;
         let mut s = len;
         while s < info.total - 1e-9 {
             if let Some(p) = info.at(s) {
-                self.add_entity(Entity::Point(Point2::new(p[0], p[1])));
+                self.add_entity(point_in(&plane, p));
                 added += 1;
             }
             s += len;
@@ -472,6 +489,15 @@ impl App {
         self.log.push(format!("{moved} object(s) aligned."));
         self.after_change();
     }
+}
+
+/// A point at plane coordinates `p`: a plain point in the world plane, a 3D point anywhere else.
+fn point_in(plane: &mcad_db::plane::Plane, p: P) -> Entity {
+    if plane.is_world() {
+        return Entity::Point(Point2::new(p[0], p[1]));
+    }
+    let w = plane.to_world(p[0], p[1]);
+    Entity::Point3(mcad_geom::Point3::new(w[0], w[1], w[2]))
 }
 
 #[cfg(test)]
@@ -570,5 +596,37 @@ mod tests {
             (l.b.x - 10.0).abs() < 1e-9 && (l.b.y - 14.0).abs() < 1e-9,
             "{l:?}"
         );
+    }
+
+    #[test]
+    fn divide_a_tilted_circle_puts_points_on_it_in_space() {
+        let mut a = App::new();
+        let c = Entity::Circle(mcad_geom::Circle2 {
+            center: Point2::new(0.0, 0.0),
+            radius: 2.0,
+        });
+        let mut extra = Vec::new();
+        let s = std::f64::consts::FRAC_1_SQRT_2;
+        mcad_db::plane::set_plane(&c, &mut extra, mcad_db::plane::Plane::new([s, 0.0, s], 0.0));
+        a.add_entity_with(c, extra);
+        a.submit("DIVIDE");
+        // The plan shows the circle as an ellipse through (0, 2).
+        a.click_world([0.0, 2.0]);
+        a.submit("4");
+        let pts: Vec<[f64; 3]> = a
+            .entities()
+            .into_iter()
+            .filter_map(|(_, e)| match e {
+                Entity::Point3(p) => Some([p.x, p.y, p.z]),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pts.len(), 4, "{:?}", a.log);
+        for p in pts {
+            // On the sphere of radius 2 about the origin, and in the plane n . p = 0.
+            let r = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+            assert!((r - 2.0).abs() < 1e-9, "{p:?}");
+            assert!((p[0] * s + p[2] * s).abs() < 1e-9, "{p:?}");
+        }
     }
 }
