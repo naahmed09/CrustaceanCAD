@@ -75,3 +75,28 @@ fn a_line_with_nonzero_z_reads_as_3d_and_zero_z_stays_flat() {
     assert!(matches!(geoms[0], Entity::Line3 { b, .. } if b.z == 2.0));
     assert!(matches!(geoms[1], Entity::Line(_)));
 }
+
+#[test]
+fn a_solid_is_written_as_3dface_triangles_and_the_file_still_reads() {
+    let tris = vec![
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    ];
+    let mut db = Database::new();
+    db.insert(
+        ObjectKind::Entity {
+            geometry: Entity::Solid3(mcad_db::SolidMesh::new("BOX", tris)),
+            layer: "0".to_string(),
+            extra: vec![],
+        },
+        None,
+    )
+    .expect("insert");
+    let text = write_ascii(&db);
+    assert_eq!(text.matches("3DFACE").count(), 2, "one 3DFACE per triangle");
+    // The corner 4 repeats corner 3, as a triangle is written.
+    assert!(text.contains("13\r\n0.0") || text.contains("13\n0.0"));
+    let again = read_pairs(&ascii::parse(&text).expect("parse")).expect("read");
+    // Our reader keeps 3DFACE verbatim for now; the file must still load.
+    assert!(again.db.objects().count() >= 1);
+}

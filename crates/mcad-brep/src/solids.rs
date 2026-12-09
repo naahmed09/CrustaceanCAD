@@ -1,0 +1,510 @@
+//! Triangle meshes of the standard solids (3D.7): box, wedge, cylinder, cone, pyramid, sphere
+//! and torus. Curved solids are faceted with a chosen number of segments; the analytic volume of
+//! each is given beside it so tests can compare.
+//!
+//! All meshes are closed and wound counter-clockwise seen from outside. The base sits on the
+//! plane Z = 0 (the sphere and torus are centred on the origin); callers move them with
+//! [`translate`]. Triangles are plain `[[f64; 3]; 3]` arrays, so callers need no kernel types.
+
+use std::collections::HashMap;
+use std::f64::consts::TAU;
+
+/// One triangle: three points, counter-clockwise seen from outside.
+pub type Tri = [[f64; 3]; 3];
+
+/// Why a solid could not be made.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SolidError {
+    /// A size was zero, negative or not a number.
+    BadSize(&'static str),
+    /// Too few segments to close a solid.
+    TooFewSegments,
+}
+
+impl std::fmt::Display for SolidError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SolidError::BadSize(what) => write!(f, "{what} must be a positive number"),
+            SolidError::TooFewSegments => write!(f, "at least 3 sides are needed"),
+        }
+    }
+}
+
+impl std::error::Error for SolidError {}
+
+fn positive(v: f64, what: &'static str) -> Result<f64, SolidError> {
+    if v.is_finite() && v > 0.0 {
+        Ok(v)
+    } else {
+        Err(SolidError::BadSize(what))
+    }
+}
+
+/// An indexed mesh being built.
+struct Builder {
+    pts: Vec<[f64; 3]>,
+    tris: Vec<[usize; 3]>,
+}
+
+impl Builder {
+    fn new() -> Self {
+        Self {
+            pts: Vec::new(),
+            tris: Vec::new(),
+        }
+    }
+    fn point(&mut self, p: [f64; 3]) -> usize {
+        self.pts.push(p);
+        self.pts.len() - 1
+    }
+    fn tri(&mut self, a: usize, b: usize, c: usize) {
+        self.tris.push([a, b, c]);
+    }
+    /// A quad `a b c d` (counter-clockwise from outside) as two triangles.
+    fn quad(&mut self, a: usize, b: usize, c: usize, d: usize) {
+        self.tri(a, b, c);
+        self.tri(a, c, d);
+    }
+    fn finish(self) -> Vec<Tri> {
+        self.tris
+            .iter()
+            .map(|t| [self.pts[t[0]], self.pts[t[1]], self.pts[t[2]]])
+            .collect()
+    }
+}
+
+/// A box with one corner at the origin and sides `length` (X), `width` (Y), `height` (Z).
+///
+/// # Errors
+///
+/// A size is not a positive number.
+pub fn box_mesh(length: f64, width: f64, height: f64) -> Result<Vec<Tri>, SolidError> {
+    let (l, w, h) = (
+        positive(length, "length")?,
+        positive(width, "width")?,
+        positive(height, "height")?,
+    );
+    let mut b = Builder::new();
+    let v: Vec<usize> = [
+        [0.0, 0.0, 0.0],
+        [l, 0.0, 0.0],
+        [l, w, 0.0],
+        [0.0, w, 0.0],
+        [0.0, 0.0, h],
+        [l, 0.0, h],
+        [l, w, h],
+        [0.0, w, h],
+    ]
+    .into_iter()
+    .map(|p| b.point(p))
+    .collect();
+    b.quad(v[0], v[3], v[2], v[1]); // bottom, facing down
+    b.quad(v[4], v[5], v[6], v[7]); // top
+    b.quad(v[0], v[1], v[5], v[4]); // front (y = 0)
+    b.quad(v[1], v[2], v[6], v[5]); // right (x = l)
+    b.quad(v[2], v[3], v[7], v[6]); // back (y = w)
+    b.quad(v[3], v[0], v[4], v[7]); // left (x = 0)
+    Ok(b.finish())
+}
+
+/// A wedge: a right triangle in X and Z (full `height` at x = 0, falling to nothing at
+/// x = `length`) extended `width` along Y.
+///
+/// # Errors
+///
+/// A size is not a positive number.
+pub fn wedge_mesh(length: f64, width: f64, height: f64) -> Result<Vec<Tri>, SolidError> {
+    let (l, w, h) = (
+        positive(length, "length")?,
+        positive(width, "width")?,
+        positive(height, "height")?,
+    );
+    let mut b = Builder::new();
+    let a0 = b.point([0.0, 0.0, 0.0]);
+    let a1 = b.point([l, 0.0, 0.0]);
+    let a2 = b.point([0.0, 0.0, h]);
+    let c0 = b.point([0.0, w, 0.0]);
+    let c1 = b.point([l, w, 0.0]);
+    let c2 = b.point([0.0, w, h]);
+    b.tri(a0, a2, a1); // front end (y = 0), facing -Y
+    b.tri(c0, c1, c2); // back end, facing +Y
+    b.quad(a0, a1, c1, c0); // bottom
+    b.quad(a0, c0, c2, a2); // vertical back wall (x = 0)
+    b.quad(a1, a2, c2, c1); // the slope
+    // The faces above are listed as seen from inside; turn every triangle round.
+    for t in &mut b.tris {
+        t.swap(1, 2);
+    }
+    Ok(b.finish())
+}
+
+/// A frustum standing on Z = 0 with `sides` flat sides, radius `bottom` at the base and `top`
+/// at the height. A `top` of zero gives a cone or pyramid with an apex. The radius is the
+/// circumscribed one: the corners lie on it.
+///
+/// # Errors
+///
+/// A size is not positive (`top` may be zero), or `sides` is below 3.
+pub fn frustum_mesh(
+    bottom: f64,
+    top: f64,
+    height: f64,
+    sides: usize,
+) -> Result<Vec<Tri>, SolidError> {
+    let rb = positive(bottom, "radius")?;
+    let h = positive(height, "height")?;
+    if !(top.is_finite() && top >= 0.0) {
+        return Err(SolidError::BadSize("top radius"));
+    }
+    if sides < 3 {
+        return Err(SolidError::TooFewSegments);
+    }
+    let mut b = Builder::new();
+    let ring = |b: &mut Builder, r: f64, z: f64| -> Vec<usize> {
+        (0..sides)
+            .map(|i| {
+                let a = TAU * i as f64 / sides as f64;
+                b.point([r * a.cos(), r * a.sin(), z])
+            })
+            .collect()
+    };
+    let lo = ring(&mut b, rb, 0.0);
+    let centre_lo = b.point([0.0, 0.0, 0.0]);
+    for i in 0..sides {
+        // Base fan, facing down.
+        b.tri(centre_lo, lo[(i + 1) % sides], lo[i]);
+    }
+    if top > 0.0 {
+        let hi = ring(&mut b, top, h);
+        let centre_hi = b.point([0.0, 0.0, h]);
+        for i in 0..sides {
+            let j = (i + 1) % sides;
+            b.quad(lo[i], lo[j], hi[j], hi[i]);
+            b.tri(centre_hi, hi[i], hi[j]);
+        }
+    } else {
+        let apex = b.point([0.0, 0.0, h]);
+        for i in 0..sides {
+            b.tri(lo[i], lo[(i + 1) % sides], apex);
+        }
+    }
+    Ok(b.finish())
+}
+
+/// A cylinder standing on Z = 0 with `sides` facets.
+///
+/// # Errors
+///
+/// See [`frustum_mesh`].
+pub fn cylinder_mesh(radius: f64, height: f64, sides: usize) -> Result<Vec<Tri>, SolidError> {
+    frustum_mesh(radius, radius, height, sides)
+}
+
+/// A sphere centred on the origin, with `segments` around the equator and half as many rings.
+///
+/// # Errors
+///
+/// `radius` is not positive, or `segments` is below 3.
+pub fn sphere_mesh(radius: f64, segments: usize) -> Result<Vec<Tri>, SolidError> {
+    let r = positive(radius, "radius")?;
+    if segments < 4 {
+        return Err(SolidError::TooFewSegments);
+    }
+    let rings = (segments / 2).max(2);
+    let mut b = Builder::new();
+    let south = b.point([0.0, 0.0, -r]);
+    let north = b.point([0.0, 0.0, r]);
+    let mut grid: Vec<Vec<usize>> = Vec::new();
+    for k in 1..rings {
+        let phi = std::f64::consts::PI * k as f64 / rings as f64 - std::f64::consts::FRAC_PI_2;
+        let (z, rho) = (r * phi.sin(), r * phi.cos());
+        grid.push(
+            (0..segments)
+                .map(|i| {
+                    let a = TAU * i as f64 / segments as f64;
+                    b.point([rho * a.cos(), rho * a.sin(), z])
+                })
+                .collect(),
+        );
+    }
+    for i in 0..segments {
+        let j = (i + 1) % segments;
+        if let Some(first) = grid.first() {
+            b.tri(south, first[j], first[i]);
+        }
+        if let Some(last) = grid.last() {
+            b.tri(north, last[i], last[j]);
+        }
+    }
+    for pair in grid.windows(2) {
+        for i in 0..segments {
+            let j = (i + 1) % segments;
+            b.quad(pair[0][i], pair[0][j], pair[1][j], pair[1][i]);
+        }
+    }
+    Ok(b.finish())
+}
+
+/// A torus centred on the origin in the XY plane: `major` is the distance from the centre to
+/// the middle of the tube, `minor` the tube radius. `segments` go round the ring and round the
+/// tube.
+///
+/// # Errors
+///
+/// A radius is not positive, `minor` is not less than `major`, or `segments` is below 3.
+pub fn torus_mesh(major: f64, minor: f64, segments: usize) -> Result<Vec<Tri>, SolidError> {
+    let (big, small) = (
+        positive(major, "major radius")?,
+        positive(minor, "tube radius")?,
+    );
+    if small >= big {
+        return Err(SolidError::BadSize(
+            "tube radius (it must be less than the major radius)",
+        ));
+    }
+    if segments < 3 {
+        return Err(SolidError::TooFewSegments);
+    }
+    let mut b = Builder::new();
+    let mut grid: Vec<Vec<usize>> = Vec::new();
+    for i in 0..segments {
+        let a = TAU * i as f64 / segments as f64;
+        grid.push(
+            (0..segments)
+                .map(|k| {
+                    let t = TAU * k as f64 / segments as f64;
+                    let rho = big + small * t.cos();
+                    b.point([rho * a.cos(), rho * a.sin(), small * t.sin()])
+                })
+                .collect(),
+        );
+    }
+    for i in 0..segments {
+        let i2 = (i + 1) % segments;
+        for k in 0..segments {
+            let k2 = (k + 1) % segments;
+            b.quad(grid[i][k], grid[i2][k], grid[i2][k2], grid[i][k2]);
+        }
+    }
+    Ok(b.finish())
+}
+
+/// A line segment shown on a curved surface.
+pub type Seg = [[f64; 3]; 2];
+
+fn polyline_segs(pts: &[[f64; 3]], out: &mut Vec<Seg>) {
+    for w in pts.windows(2) {
+        out.push([w[0], w[1]]);
+    }
+}
+
+/// Surface lines for a faceted cone or cylinder: four lines from the base to the top (or apex).
+/// With a smooth surface these stand in for the lines a wireframe cannot take from the facets.
+#[must_use]
+pub fn frustum_isolines(bottom: f64, top: f64, height: f64, sides: usize) -> Vec<Seg> {
+    (0..4)
+        .map(|q| {
+            let a = TAU * (q * sides / 4) as f64 / sides as f64;
+            [
+                [bottom * a.cos(), bottom * a.sin(), 0.0],
+                [top * a.cos(), top * a.sin(), height],
+            ]
+        })
+        .collect()
+}
+
+/// Surface lines for a faceted sphere: the equator and four meridians.
+#[must_use]
+pub fn sphere_isolines(radius: f64, segments: usize) -> Vec<Seg> {
+    let rings = (segments / 2).max(2);
+    let mut out = Vec::new();
+    let equator: Vec<[f64; 3]> = (0..=segments)
+        .map(|i| {
+            let a = TAU * i as f64 / segments as f64;
+            [radius * a.cos(), radius * a.sin(), 0.0]
+        })
+        .collect();
+    polyline_segs(&equator, &mut out);
+    for q in 0..4 {
+        let a = TAU * (q * segments / 4) as f64 / segments as f64;
+        let meridian: Vec<[f64; 3]> = (0..=rings)
+            .map(|k| {
+                let phi =
+                    std::f64::consts::PI * k as f64 / rings as f64 - std::f64::consts::FRAC_PI_2;
+                [
+                    radius * phi.cos() * a.cos(),
+                    radius * phi.cos() * a.sin(),
+                    radius * phi.sin(),
+                ]
+            })
+            .collect();
+        polyline_segs(&meridian, &mut out);
+    }
+    out
+}
+
+/// Surface lines for a faceted torus: four circles round the tube and four round the ring.
+#[must_use]
+pub fn torus_isolines(major: f64, minor: f64, segments: usize) -> Vec<Seg> {
+    let mut out = Vec::new();
+    for q in 0..4 {
+        let a = TAU * (q * segments / 4) as f64 / segments as f64;
+        let tube: Vec<[f64; 3]> = (0..=segments)
+            .map(|k| {
+                let t = TAU * k as f64 / segments as f64;
+                let rho = major + minor * t.cos();
+                [rho * a.cos(), rho * a.sin(), minor * t.sin()]
+            })
+            .collect();
+        polyline_segs(&tube, &mut out);
+        let t = TAU * (q * segments / 4) as f64 / segments as f64;
+        let rho = major + minor * t.cos();
+        let ring: Vec<[f64; 3]> = (0..=segments)
+            .map(|i| {
+                let a = TAU * i as f64 / segments as f64;
+                [rho * a.cos(), rho * a.sin(), minor * t.sin()]
+            })
+            .collect();
+        polyline_segs(&ring, &mut out);
+    }
+    out
+}
+
+/// The meshes moved by `offset`.
+#[must_use]
+pub fn translate(tris: &[Tri], offset: [f64; 3]) -> Vec<Tri> {
+    tris.iter()
+        .map(|t| {
+            let m = |p: [f64; 3]| [p[0] + offset[0], p[1] + offset[1], p[2] + offset[2]];
+            [m(t[0]), m(t[1]), m(t[2])]
+        })
+        .collect()
+}
+
+/// Segments moved by `offset`.
+#[must_use]
+pub fn translate_segs(segs: &[Seg], offset: [f64; 3]) -> Vec<Seg> {
+    let m = |p: [f64; 3]| [p[0] + offset[0], p[1] + offset[1], p[2] + offset[2]];
+    segs.iter().map(|s| [m(s[0]), m(s[1])]).collect()
+}
+
+/// The enclosed volume of a closed, outward-wound mesh (signed: negative when wound inwards).
+#[must_use]
+pub fn volume(tris: &[Tri]) -> f64 {
+    tris.iter()
+        .map(|t| {
+            let (a, b, c) = (t[0], t[1], t[2]);
+            (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                + a[2] * (b[0] * c[1] - b[1] * c[0]))
+                / 6.0
+        })
+        .sum()
+}
+
+/// The total surface area.
+#[must_use]
+pub fn surface_area(tris: &[Tri]) -> f64 {
+    tris.iter()
+        .map(|t| {
+            let u = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
+            let v = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
+            let n = [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ];
+            (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt() / 2.0
+        })
+        .sum()
+}
+
+type Key = [i64; 3];
+
+fn key(p: [f64; 3]) -> Key {
+    let q = |v: f64| (v * 1e9).round() as i64;
+    [q(p[0]), q(p[1]), q(p[2])]
+}
+
+/// True when every edge is used exactly once in each direction: the mesh is closed and
+/// consistently oriented (no holes, no flipped triangle). Points are matched to 1e-9.
+#[must_use]
+pub fn is_closed_oriented(tris: &[Tri]) -> bool {
+    let mut count: HashMap<(Key, Key), i32> = HashMap::new();
+    for t in tris {
+        for i in 0..3 {
+            let (a, b) = (key(t[i]), key(t[(i + 1) % 3]));
+            if a == b {
+                return false;
+            }
+            *count.entry((a, b)).or_insert(0) += 1;
+        }
+    }
+    count
+        .iter()
+        .all(|(&(a, b), &n)| n == 1 && count.get(&(b, a)) == Some(&1))
+}
+
+/// The edges where the surface bends by more than `angle` radians, plus the open boundary of
+/// the mesh, as pairs of points. These are the lines a wireframe of the solid shows: flat faces
+/// split into triangles do not show their diagonals.
+#[must_use]
+pub fn feature_edges(tris: &[Tri], angle: f64) -> Vec<([f64; 3], [f64; 3])> {
+    type Normals = Vec<[f64; 3]>;
+    type Entry = (([f64; 3], [f64; 3]), Normals);
+    let mut edges: HashMap<(Key, Key), Entry> = HashMap::new();
+    for t in tris {
+        let u = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
+        let v = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
+        let mut n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if len <= 0.0 {
+            continue;
+        }
+        n = [n[0] / len, n[1] / len, n[2] / len];
+        for i in 0..3 {
+            let (p, q) = (t[i], t[(i + 1) % 3]);
+            let (kp, kq) = (key(p), key(q));
+            let k = if kp <= kq { (kp, kq) } else { (kq, kp) };
+            edges.entry(k).or_insert(((p, q), Vec::new())).1.push(n);
+        }
+    }
+    let cos_limit = angle.cos();
+    let mut out: Vec<([f64; 3], [f64; 3])> = edges
+        .into_values()
+        .filter(|(_, ns)| {
+            ns.len() != 2
+                || ns[0][0] * ns[1][0] + ns[0][1] * ns[1][1] + ns[0][2] * ns[1][2] < cos_limit
+        })
+        .map(|(e, _)| e)
+        .collect();
+    out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    out
+}
+
+/// The analytic volume of a cylinder.
+#[must_use]
+pub fn cylinder_volume(radius: f64, height: f64) -> f64 {
+    std::f64::consts::PI * radius * radius * height
+}
+
+/// The analytic volume of a sphere.
+#[must_use]
+pub fn sphere_volume(radius: f64) -> f64 {
+    4.0 / 3.0 * std::f64::consts::PI * radius.powi(3)
+}
+
+/// The analytic volume of a torus.
+#[must_use]
+pub fn torus_volume(major: f64, minor: f64) -> f64 {
+    2.0 * std::f64::consts::PI.powi(2) * major * minor * minor
+}
+
+/// The analytic volume of a cone of radius `r` and height `h`.
+#[must_use]
+pub fn cone_volume(r: f64, h: f64) -> f64 {
+    std::f64::consts::PI * r * r * h / 3.0
+}

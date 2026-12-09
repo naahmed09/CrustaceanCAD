@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 egui = { version = "0.33.3", default-features = false }
+mcad-brep = { path = "../mcad-brep" }
 mcad-cmd = { path = "../mcad-cmd" }
 mcad-db = { path = "../mcad-db" }
 mcad-dwg = { path = "../mcad-dwg" }

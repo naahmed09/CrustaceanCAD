@@ -67,6 +67,12 @@ pub fn grips(entity: &Entity) -> Vec<Grip> {
             kind: GripKind::Center,
             point: Point2::new(p.x, p.y),
         }],
+        Entity::Solid3(s) => s.bounds().map_or_else(Vec::new, |(lo, hi)| {
+            vec![Grip {
+                kind: GripKind::Center,
+                point: Point2::new((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0),
+            }]
+        }),
         Entity::Line3 { a, b } => vec![
             Grip {
                 kind: GripKind::End(0),

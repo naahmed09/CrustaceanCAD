@@ -1023,6 +1023,7 @@ name = "mcad-app"
 version = "0.0.0"
 dependencies = [
  "egui",
+ "mcad-brep",
  "mcad-cmd",
  "mcad-db",
  "mcad-dwg",
@@ -1045,6 +1046,7 @@ dependencies = [
 name = "mcad-cmd"
 version = "0.0.0"
 dependencies = [
+ "mcad-brep",
  "mcad-constraint",
  "mcad-db",
  "mcad-dim",

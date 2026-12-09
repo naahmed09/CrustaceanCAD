@@ -1485,6 +1485,37 @@ mod shots {
         Ok(())
     }
 
+    /// Solids made by the primitive commands show in the plan view and the 3D view.
+    #[test]
+    fn solids_draw_in_plan_and_in_3d() -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = App::new();
+        for line in [
+            "BOX", "0,0", "4,3", "2", "CYLINDER", "8,1.5", "1.5", "3", "SPHERE", "13,1.5,1", "1.5",
+            "CONE", "18,1.5", "1.5", "3", "TORUS", "23,1.5", "1.5", "0.5",
+        ] {
+            app.submit(line);
+        }
+        assert_eq!(
+            app.entities()
+                .iter()
+                .filter(|(_, e)| matches!(e, Entity::Solid3(_)))
+                .count(),
+            5
+        );
+        app.zoom_extents();
+        let plan = shot(&mut app, vec![vec![], vec![]]);
+        assert!(
+            plan.count_not([33, 40, 48, 255]) > 3_000,
+            "plan view draws edges"
+        );
+        save("solids-plan.png", &plan)?;
+        app.submit("3DORBIT");
+        let iso = shot(&mut app, vec![vec![], vec![]]);
+        assert!(iso.count_not([33, 40, 48, 255]) > 3_000);
+        save("solids-3d.png", &iso)?;
+        Ok(())
+    }
+
     /// Navigation and isometric states, written when `MCAD_SCREENSHOT_DIR` is set.
     #[test]
     fn navigation_and_isometric_states_draw() -> Result<(), Box<dyn std::error::Error>> {

@@ -247,6 +247,7 @@ pub(crate) fn entity_type(e: &Entity) -> &'static str {
         Entity::Point(_) => "POINT",
         Entity::Line3 { .. } => "LINE",
         Entity::Point3(_) => "POINT",
+        Entity::Solid3(_) => "3DSOLID",
         Entity::Ray { .. } => "RAY",
         Entity::Xline { .. } => "XLINE",
     }
@@ -330,6 +331,10 @@ fn object_alist(h: Handle, rec: &ObjectRecord) -> Option<Value> {
                 }
                 Entity::Point3(p) => {
                     items.push(point3_code(10, *p));
+                }
+                Entity::Solid3(s) => {
+                    items.push(pair(2, Value::Str(s.name.clone())));
+                    items.push(pair(90, Value::Int(s.triangles.len() as i64)));
                 }
                 Entity::Ray { origin, direction } | Entity::Xline { origin, direction } => {
                     items.push(point_code(10, *origin));
@@ -551,6 +556,10 @@ pub(crate) fn entity_bounds(e: &Entity) -> Bounds2 {
             Bounds2::from_corners(Point2::new(a.x, a.y), Point2::new(b.x, b.y))
         }
         Entity::Point3(p) => Bounds2::from_corners(Point2::new(p.x, p.y), Point2::new(p.x, p.y)),
+        Entity::Solid3(s) => s.bounds().map_or_else(
+            || Bounds2::from_corners(Point2::new(0.0, 0.0), Point2::new(0.0, 0.0)),
+            |(lo, hi)| Bounds2::from_corners(Point2::new(lo[0], lo[1]), Point2::new(hi[0], hi[1])),
+        ),
         Entity::Polyline(pl) => points_bounds(pl.vertices.iter().map(|v| v.point)),
         // A bulge can reach past its vertices, so this box is not conservative for bulged
         // segments. It is exact for straight polylines.

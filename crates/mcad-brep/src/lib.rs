@@ -21,6 +21,7 @@ pub mod boolean;
 pub mod curved;
 pub mod primitives;
 pub mod section;
+pub mod solids;
 pub mod topo;
 
 /// A point in 3D space.

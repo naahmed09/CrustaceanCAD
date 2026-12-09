@@ -19,6 +19,9 @@ const ISO_PITCH: f64 = 0.615_479_708_670_387_3;
 /// The pitch of the plan view. The camera keeps just short of the pole.
 const POLE: f64 = std::f64::consts::FRAC_PI_2 - 1e-3;
 
+/// A solid's edge shows in wireframe when its two faces differ by more than this angle.
+const SOLID_EDGE_ANGLE: f64 = 0.35;
+
 /// The state of the 3D view.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View3 {
@@ -160,6 +163,14 @@ impl View3 {
     }
 }
 
+/// The edges of a solid that a wireframe shows.
+#[must_use]
+pub fn solid_edges(s: &mcad_db::SolidMesh) -> Vec<([f64; 3], [f64; 3])> {
+    let mut edges = mcad_brep::solids::feature_edges(&s.triangles, SOLID_EDGE_ANGLE);
+    edges.extend(s.lines.iter().map(|l| (l[0], l[1])));
+    edges
+}
+
 /// The wireframe of an entity as polylines of 3D points. Flat entities lie at Z = 0. Entities
 /// with no finite outline (rays and construction lines) give nothing.
 #[must_use]
@@ -167,6 +178,11 @@ pub fn wire_polylines(e: &Entity) -> Vec<Vec<[f64; 3]>> {
     match e {
         Entity::Line3 { a, b } => vec![vec![[a.x, a.y, a.z], [b.x, b.y, b.z]]],
         Entity::Point3(p) => vec![vec![[p.x, p.y, p.z]]],
+        // Only the edges that bend, so flat faces split into triangles show no diagonals.
+        Entity::Solid3(s) => solid_edges(s)
+            .into_iter()
+            .map(|(a, b)| vec![a, b])
+            .collect(),
         other => {
             let pts = pick::outline(other);
             if pts.is_empty() {

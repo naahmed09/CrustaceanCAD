@@ -508,6 +508,31 @@ fn write_entity(
 ) {
     let s = |t: &str| RawValue::Str(t.to_string());
     let r = RawValue::Real;
+    // A solid has no DXF form without ACIS data. It is written as one 3DFACE per triangle, which
+    // other programs show as a faceted surface. The first face carries the entity's handle.
+    if let Entity::Solid3(solid) = geometry {
+        for (i, tri) in solid.triangles.iter().enumerate() {
+            push(0, s("3DFACE"));
+            if i == 0 {
+                push(5, s(&format!("{handle}")));
+                if let Some(o) = owner {
+                    push(330, s(&format!("{o}")));
+                }
+            }
+            push(8, s(layer));
+            // Corners 1 to 4; a triangle repeats the third corner as the fourth.
+            for (k, p) in [tri[0], tri[1], tri[2], tri[2]].iter().enumerate() {
+                let k = i32::try_from(k).unwrap_or(0);
+                push(10 + k, r(p[0]));
+                push(20 + k, r(p[1]));
+                push(30 + k, r(p[2]));
+            }
+        }
+        for (c, v) in extra {
+            push(*c, v.clone());
+        }
+        return;
+    }
     let type_name = match geometry {
         Entity::Line(_) | Entity::Line3 { .. } => "LINE",
         Entity::Circle(_) => "CIRCLE",
@@ -517,6 +542,7 @@ fn write_entity(
         Entity::Ellipse(_) => "ELLIPSE",
         Entity::Spline(_) => "SPLINE",
         Entity::Point(_) | Entity::Point3(_) => "POINT",
+        Entity::Solid3(_) => "3DFACE",
         Entity::Ray { .. } => "RAY",
         Entity::Xline { .. } => "XLINE",
     };
@@ -527,6 +553,7 @@ fn write_entity(
     }
     push(8, s(layer));
     match geometry {
+        Entity::Solid3(_) => {}
         Entity::Line(l) => {
             push(10, r(l.a.x));
             push(20, r(l.a.y));

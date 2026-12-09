@@ -176,6 +176,10 @@ fn stretch_entity(e: &Entity, lo: P, hi: P, d: P) -> Entity {
             let q = sh(Point2::new(p.x, p.y));
             Entity::Point3(mcad_geom::Point3::new(q.x, q.y, p.z))
         }
+        Entity::Solid3(s) => Entity::Solid3(s.map_points(false, |p| {
+            let q = sh(Point2::new(p[0], p[1]));
+            [q.x, q.y, p[2]]
+        })),
         Entity::Line3 { a, b } => {
             let (pa, pb) = (sh(Point2::new(a.x, a.y)), sh(Point2::new(b.x, b.y)));
             Entity::Line3 {
