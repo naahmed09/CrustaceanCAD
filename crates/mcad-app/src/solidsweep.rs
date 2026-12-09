@@ -5,7 +5,9 @@
 //! outlines. The outlines are replaced by the solids, as one undo step. A bad outline (one that
 //! crosses itself, or crosses the axis) changes nothing and the log says why.
 //!
-//! Not done: taper angle, extrusion along a path (SWEEP), partial revolution, LOFT, regions and
+//! EXTRUDE takes an optional top scale after the height (a taper), and LOFT joins two outlines.
+//!
+//! Not done: taper by angle, extrusion along a path (SWEEP), partial revolution, regions and
 //! outlines made of separate lines (join them with PEDIT first), and extruding on a UCS.
 
 use std::f64::consts::TAU;
@@ -24,6 +26,7 @@ const SEGMENTS: usize = 48;
 enum Kind {
     Extrude,
     Revolve,
+    Loft,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,10 +162,10 @@ fn point(text: &str) -> Option<[f64; 2]> {
 impl App {
     /// Starts EXTRUDE or REVOLVE. Outlines that are already selected are used at once.
     pub(crate) fn start_sweep(&mut self, name: &str) {
-        let kind = if name == "REVOLVE" {
-            Kind::Revolve
-        } else {
-            Kind::Extrude
+        let kind = match name {
+            "REVOLVE" => Kind::Revolve,
+            "LOFT" => Kind::Loft,
+            _ => Kind::Extrude,
         };
         let op = Op {
             kind,
@@ -171,7 +174,11 @@ impl App {
             axis_start: None,
         };
         if self.profiles_of(&self.selected_handles()).is_empty() {
-            self.prompt = "Select objects to extrude or revolve (closed outlines):".to_string();
+            self.prompt = if kind == Kind::Loft {
+                "Select two closed outlines to loft, bottom first:".to_string()
+            } else {
+                "Select objects to extrude or revolve (closed outlines):".to_string()
+            };
             self.pending = Some(Pending::Sweep(op));
         } else {
             self.sweep_enter(op);
@@ -227,11 +234,23 @@ impl App {
             return;
         }
         self.log.push(format!("{} found", chosen.len()));
+        if op.kind == Kind::Loft && chosen.len() != 2 {
+            self.log
+                .push("LOFT needs exactly two closed outlines.".to_string());
+            self.prompt.clear();
+            return;
+        }
         op.profiles = chosen;
         match op.kind {
             Kind::Extrude => {
                 op.stage = Stage::Height;
-                self.prompt = "Specify height of extrusion:".to_string();
+                self.prompt =
+                    "Specify height of extrusion (a number, or height and top scale like 10 0.5):"
+                        .to_string();
+            }
+            Kind::Loft => {
+                op.stage = Stage::Height;
+                self.prompt = "Specify the distance between the two outlines:".to_string();
             }
             Kind::Revolve => {
                 op.stage = Stage::AxisStart;
@@ -255,10 +274,26 @@ impl App {
                     self.pending = Some(Pending::Sweep(op));
                 }
             }
-            Stage::Height => match number(text).filter(|h| *h != 0.0) {
-                Some(h) => self.finish_sweep(&op, |p| make_extrusion(p, h)),
-                None => keep(self, op, "Enter a non-zero number."),
-            },
+            Stage::Height => {
+                let mut it = text.split_whitespace();
+                let h = it.next().and_then(number).filter(|h| *h != 0.0);
+                let scale = it.next().map(number);
+                let bad_scale = matches!(scale, Some(None) | Some(Some(0.0)))
+                    || scale.flatten().is_some_and(|v| v < 0.0)
+                    || it.next().is_some();
+                match h {
+                    Some(h) if op.kind == Kind::Loft && scale.is_none() => self.finish_loft(&op, h),
+                    Some(h) if op.kind == Kind::Extrude && !bad_scale => {
+                        let sc = scale.flatten();
+                        self.finish_sweep(&op, |p| make_extrusion(p, h, sc));
+                    }
+                    _ => keep(
+                        self,
+                        op,
+                        "Enter a non-zero number (and for EXTRUDE an optional positive top scale).",
+                    ),
+                }
+            }
             Stage::AxisStart => match point(text) {
                 Some(p) => {
                     op.axis_start = Some(p);
@@ -276,6 +311,55 @@ impl App {
                 _ => keep(self, op, "Enter a point as x,y."),
             },
         }
+    }
+
+    /// LOFT: joins the first selected outline (at Z = 0) to the second (at Z = `height`) with a
+    /// solid, replacing both outlines, as one undo step.
+    fn finish_loft(&mut self, op: &Op, height: f64) {
+        self.prompt.clear();
+        let all: Vec<Handle> = op.profiles.iter().flatten().copied().collect();
+        let found = self.profiles_of(&all);
+        // Keep the order they were selected in.
+        let pick = |hs: &Vec<Handle>| found.iter().find(|(f, _)| f == hs).map(|(_, p)| p.clone());
+        let (Some(a), Some(b)) = (
+            op.profiles.first().and_then(pick),
+            op.profiles.get(1).and_then(pick),
+        ) else {
+            self.log
+                .push("LOFT failed: the outlines are gone.".to_string());
+            return;
+        };
+        let tris = match solids::loft_mesh(&a.points, &b.points, height) {
+            Ok(t) => t,
+            Err(msg) => {
+                self.log
+                    .push(format!("LOFT failed: {msg}. The drawing is unchanged."));
+                return;
+            }
+        };
+        let Some(doc) = self.session.document_mut() else {
+            return;
+        };
+        let first = op.profiles.first().and_then(|h| h.first()).copied();
+        let layer = match first.and_then(|h| doc.db.get(h)).map(|r| &r.kind) {
+            Some(ObjectKind::Entity { layer, .. }) => layer.clone(),
+            _ => doc.current_layer.clone(),
+        };
+        let mut txn = Transaction::new();
+        let erased = all.iter().all(|h| txn.erase(&mut doc.db, *h).is_ok());
+        let kind = ObjectKind::Entity {
+            geometry: Entity::Solid3(SolidMesh::new("LOFT", tris)),
+            layer,
+            extra: Vec::new(),
+        };
+        if !erased || txn.add(&mut doc.db, kind, None).is_err() {
+            txn.abort(&mut doc.db);
+            return;
+        }
+        txn.commit(&mut doc.history);
+        doc.record_db_change();
+        self.log.push("LOFT: solid made.".to_string());
+        self.after_change();
     }
 
     /// Builds one solid per outline and swaps them for the outlines, as one undo step. If any
@@ -337,7 +421,12 @@ impl App {
 fn make_extrusion(
     p: &Profile,
     height: f64,
+    scale: Option<f64>,
 ) -> Result<(Vec<solids::Tri>, Vec<solids::Seg>), String> {
+    if let Some(s) = scale.filter(|s| (s - 1.0).abs() > 1e-12) {
+        let top = solids::scaled_outline(&p.points, s);
+        return Ok((solids::loft_mesh(&p.points, &top, height)?, Vec::new()));
+    }
     let tris = solids::extrude_mesh(&p.points, height)?;
     let lines = if p.round && p.points.len() >= 4 {
         let n = p.points.len();
@@ -559,5 +648,65 @@ mod tests {
             "{:?}",
             app.log
         );
+    }
+
+    #[test]
+    fn extrude_with_a_top_scale_tapers() {
+        let mut app = App::new();
+        for l in ["RECTANG", "0,0", "2,2"] {
+            app.submit(l);
+        }
+        let all = outlines(&app);
+        app.set_selected(all);
+        app.submit("EXTRUDE");
+        app.submit("3 0.5");
+        let s = solids_in(&app);
+        assert_eq!(s.len(), 1, "{:?}", app.log);
+        // h/3 (A1 + A2 + sqrt(A1 A2)) with A1 = 4, A2 = 1
+        assert!((s[0].volume() - 7.0).abs() < 1e-9, "{}", s[0].volume());
+        app.submit("UNDO");
+        app.set_selected(outlines(&app));
+        app.submit("EXTRUDE");
+        app.submit("3 -1");
+        assert!(app.log.iter().any(|l| l.contains("positive top scale")));
+        assert!(solids_in(&app).is_empty());
+    }
+
+    #[test]
+    fn loft_joins_two_outlines() {
+        let mut app = App::new();
+        for l in ["RECTANG", "0,0", "4,4", "CIRCLE", "20,2", "1"] {
+            app.submit(l);
+        }
+        let all = outlines(&app);
+        assert_eq!(all.len(), 5, "{:?}", app.log);
+        app.set_selected(all);
+        app.submit("LOFT");
+        // Four lines make one outline and the circle another.
+        app.submit("6");
+        let s = solids_in(&app);
+        assert_eq!(s.len(), 1, "{:?}", app.log);
+        let v = s[0].volume();
+        let (lo, hi) = (std::f64::consts::PI * 6.0, 16.0 * 6.0);
+        assert!(v > lo && v < hi, "{v}");
+        app.submit("UNDO");
+        assert!(solids_in(&app).is_empty());
+        assert_eq!(outlines(&app).len(), 5);
+    }
+
+    #[test]
+    fn loft_needs_two_outlines() {
+        let mut app = App::new();
+        for l in ["CIRCLE", "0,0", "1"] {
+            app.submit(l);
+        }
+        app.set_selected(outlines(&app));
+        app.submit("LOFT");
+        assert!(
+            app.log.iter().any(|l| l.contains("exactly two")),
+            "{:?}",
+            app.log
+        );
+        assert!(solids_in(&app).is_empty());
     }
 }

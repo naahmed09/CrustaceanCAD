@@ -893,3 +893,155 @@ pub fn blend_edge(
     }
     Ok(out)
 }
+
+fn signed_area(p: &[[f64; 2]]) -> f64 {
+    let n = p.len();
+    (0..n)
+        .map(|i| {
+            let (a, b) = (p[i], p[(i + 1) % n]);
+            a[0] * b[1] - b[0] * a[1]
+        })
+        .sum::<f64>()
+        / 2.0
+}
+
+/// The outline counter-clockwise and starting where a ray from its mean point along +X leaves
+/// it, so two outlines line up when they are lofted.
+fn aligned_outline(poly: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut p: Vec<[f64; 2]> = poly.to_vec();
+    if signed_area(&p) < 0.0 {
+        p.reverse();
+    }
+    let n = p.len();
+    let c = [
+        p.iter().map(|q| q[0]).sum::<f64>() / n as f64,
+        p.iter().map(|q| q[1]).sum::<f64>() / n as f64,
+    ];
+    let mut best: Option<(f64, usize, [f64; 2])> = None;
+    for i in 0..n {
+        let (a, b) = (p[i], p[(i + 1) % n]);
+        if (a[1] - c[1]) * (b[1] - c[1]) > 0.0 || (a[1] - b[1]).abs() < 1e-14 {
+            continue;
+        }
+        let t = (c[1] - a[1]) / (b[1] - a[1]);
+        if !(0.0..1.0).contains(&t) {
+            continue;
+        }
+        let x = a[0] + t * (b[0] - a[0]);
+        if x > c[0] && best.is_none_or(|(bx, _, _)| x < bx) {
+            best = Some((x, i, [x, c[1]]));
+        }
+    }
+    let Some((_, i, hit)) = best else { return p };
+    let mut out = vec![hit];
+    for k in 1..=n {
+        out.push(p[(i + k) % n]);
+    }
+    out.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-12);
+    if out.len() > 1 {
+        if let (Some(f), Some(l)) = (out.first(), out.last()) {
+            if (f[0] - l[0]).hypot(f[1] - l[1]) < 1e-12 {
+                out.pop();
+            }
+        }
+    }
+    out
+}
+
+/// Arc-length fractions (0 to below 1) of each corner of a closed outline.
+fn corner_fractions(p: &[[f64; 2]]) -> Vec<f64> {
+    let n = p.len();
+    let mut cum = vec![0.0];
+    for i in 0..n {
+        let (a, b) = (p[i], p[(i + 1) % n]);
+        let last = cum.last().copied().unwrap_or(0.0);
+        cum.push(last + (a[0] - b[0]).hypot(a[1] - b[1]));
+    }
+    let total = cum.last().copied().unwrap_or(1.0).max(1e-300);
+    cum.iter().take(n).map(|d| d / total).collect()
+}
+
+/// The point at arc-length fraction `t` on a closed outline.
+fn point_at(p: &[[f64; 2]], fr: &[f64], t: f64) -> [f64; 2] {
+    let n = p.len();
+    let i = fr.iter().rposition(|f| *f <= t + 1e-12).unwrap_or(0);
+    let end = if i + 1 < n { fr[i + 1] } else { 1.0 };
+    let span = (end - fr[i]).max(1e-300);
+    let u = ((t - fr[i]) / span).clamp(0.0, 1.0);
+    let (a, b) = (p[i], p[(i + 1) % n]);
+    [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])]
+}
+
+/// A solid joining the outline `bottom` at Z = 0 to the outline `top` at Z = `height` with
+/// ruled sides. The outlines may differ in shape and number of corners; corners of both are
+/// kept (each outline gets the other's corner positions by arc length from the point where a
+/// ray from its mean point along +X crosses it). Both are simple closed outlines; `height` may
+/// be negative.
+///
+/// # Errors
+///
+/// A message when an outline has fewer than three corners or no area, the height is zero, or the
+/// sides cross so the result is not a closed solid.
+pub fn loft_mesh(bottom: &[[f64; 2]], top: &[[f64; 2]], height: f64) -> Result<Vec<Tri>, String> {
+    use crate::{Body, Point3, boolean::to_mesh};
+    if !height.is_finite() || height == 0.0 {
+        return Err("the height must be a non-zero number".to_string());
+    }
+    for p in [bottom, top] {
+        if p.len() < 3 || signed_area(p).abs() < 1e-12 {
+            return Err("an outline needs at least three corners and an area".to_string());
+        }
+    }
+    let (a, b) = (aligned_outline(bottom), aligned_outline(top));
+    let (fa, fb) = (corner_fractions(&a), corner_fractions(&b));
+    let mut ts: Vec<f64> = fa.iter().chain(fb.iter()).copied().collect();
+    ts.sort_by(f64::total_cmp);
+    ts.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
+    let m = ts.len();
+    let mut vertices: Vec<Point3> = Vec::with_capacity(2 * m);
+    for t in &ts {
+        let p = point_at(&a, &fa, *t);
+        vertices.push(Point3::new(p[0], p[1], 0.0));
+    }
+    for t in &ts {
+        let p = point_at(&b, &fb, *t);
+        vertices.push(Point3::new(p[0], p[1], height));
+    }
+    let mut faces: Vec<Vec<usize>> = Vec::new();
+    faces.push((0..m).rev().collect());
+    faces.push((m..2 * m).collect());
+    for i in 0..m {
+        let j = (i + 1) % m;
+        faces.push(vec![i, j, m + j]);
+        faces.push(vec![i, m + j, m + i]);
+    }
+    let body = Body { vertices, faces };
+    let mut tris: Vec<Tri> = to_mesh(&body)
+        .map_err(|e| e.to_string())?
+        .triangles
+        .iter()
+        .map(|t| t.map(|p| [p.x, p.y, p.z]))
+        .collect();
+    if volume(&tris) < 0.0 {
+        for t in &mut tris {
+            t.swap(1, 2);
+        }
+    }
+    if !is_closed_oriented(&tris) || volume(&tris) <= 0.0 {
+        return Err("the outlines cannot be joined into a solid".to_string());
+    }
+    Ok(tris)
+}
+
+/// The outline `poly` scaled by `factor` about its mean point (for a tapered extrusion).
+#[must_use]
+pub fn scaled_outline(poly: &[[f64; 2]], factor: f64) -> Vec<[f64; 2]> {
+    let n = poly.len().max(1) as f64;
+    let c = [
+        poly.iter().map(|q| q[0]).sum::<f64>() / n,
+        poly.iter().map(|q| q[1]).sum::<f64>() / n,
+    ];
+    poly.iter()
+        .map(|q| [c[0] + (q[0] - c[0]) * factor, c[1] + (q[1] - c[1]) * factor])
+        .collect()
+}
