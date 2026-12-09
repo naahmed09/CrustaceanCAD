@@ -102,9 +102,39 @@ impl Op {
     }
 }
 
-/// `n` points spaced evenly along a line, arc, circle or polyline, the first at its start.
-/// `None` for other objects or fewer than two items.
-fn path_points(e: &Entity, n: u32) -> Option<Vec<P>> {
+/// A line, arc, circle or polyline flattened to a path, with the length up to each point.
+pub(super) struct PathInfo {
+    flat: Vec<Point2>,
+    cum: Vec<f64>,
+    /// True for a circle or a closed polyline.
+    pub closed: bool,
+    /// The whole length.
+    pub total: f64,
+}
+
+impl PathInfo {
+    /// The point `s` along the path (clamped to its ends).
+    pub(super) fn at(&self, s: f64) -> Option<P> {
+        let s = s.clamp(0.0, self.total);
+        let i = self
+            .cum
+            .iter()
+            .rposition(|c| *c <= s)
+            .unwrap_or(0)
+            .min(self.flat.len() - 2);
+        let seg = self.cum.get(i + 1)? - self.cum.get(i)?;
+        let t = if seg > 0.0 {
+            (s - self.cum.get(i)?) / seg
+        } else {
+            0.0
+        };
+        let (a, b) = (self.flat.get(i)?, self.flat.get(i + 1)?);
+        Some([a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t])
+    }
+}
+
+/// The path of a line, arc, circle or polyline. `None` for other objects or an empty path.
+pub(super) fn path_info(e: &Entity) -> Option<PathInfo> {
     use mcad_geom::Curve2;
     use mcad_geom::curve2::bulge_points;
     let (flat, closed): (Vec<Point2>, bool) = match e {
@@ -148,7 +178,7 @@ fn path_points(e: &Entity, n: u32) -> Option<Vec<P>> {
         }
         _ => return None,
     };
-    if n < 2 || flat.len() < 2 {
+    if flat.len() < 2 {
         return None;
     }
     let mut cum = vec![0.0];
@@ -157,32 +187,27 @@ fn path_points(e: &Entity, n: u32) -> Option<Vec<P>> {
         cum.push(last + (w[1].x - w[0].x).hypot(w[1].y - w[0].y));
     }
     let total = *cum.last()?;
-    if total <= 0.0 {
+    (total > 0.0).then_some(PathInfo {
+        flat,
+        cum,
+        closed,
+        total,
+    })
+}
+
+/// `n` points spaced evenly along a line, arc, circle or polyline, the first at its start.
+/// `None` for other objects or fewer than two items.
+fn path_points(e: &Entity, n: u32) -> Option<Vec<P>> {
+    if n < 2 {
         return None;
     }
-    let step = if closed {
-        total / f64::from(n)
+    let info = path_info(e)?;
+    let step = if info.closed {
+        info.total / f64::from(n)
     } else {
-        total / f64::from(n - 1)
+        info.total / f64::from(n - 1)
     };
-    let mut out = Vec::new();
-    for k in 0..n {
-        let s = (step * f64::from(k)).min(total);
-        let i = cum
-            .iter()
-            .rposition(|c| *c <= s)
-            .unwrap_or(0)
-            .min(flat.len() - 2);
-        let seg = cum.get(i + 1)? - cum.get(i)?;
-        let t = if seg > 0.0 {
-            (s - cum.get(i)?) / seg
-        } else {
-            0.0
-        };
-        let (a, b) = (flat.get(i)?, flat.get(i + 1)?);
-        out.push([a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t]);
-    }
-    Some(out)
+    (0..n).map(|k| info.at(step * f64::from(k))).collect()
 }
 
 fn pt(p: Point2) -> P {

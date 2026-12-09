@@ -1175,3 +1175,6 @@ At any "Select objects" prompt (ERASE, MOVE, COPY, ROTATE, SCALE, MIRROR, JOIN, 
 - While a command waits for a point, a click in the 3D view gives the point where the cursor's ray meets the ground plane (Z = 0), in both parallel and perspective views. Drag still orbits. In an exactly side-on view (ray parallel to the ground) the click is ignored.
 - Kernel: `Camera3::ray` and `Camera3::point_on_plane_z` in `mcad-render`, tested as the inverse of projection.
 - Not done: snaps in 3D (object snap on solid vertices and edges, Z-aware), picking other planes or a Z height (type `x,y,z` for that; the UCS step adds a drawing plane), selecting objects by clicking in 3D, rubber-band previews.
+
+## DIVIDE, MEASURE, LENGTHEN, ALIGN (2026-12-09)
+DIVIDE and MEASURE put point objects along a line, arc, circle or polyline (equal parts, or at a set distance from the start). LENGTHEN changes a line or arc by DElta, Percent or Total, at the end nearer your click; clicking an object with no option shows its length. ALIGN takes one or two pairs of source and destination points (move, rotate, and optionally scale). Not done: the Block option of DIVIDE and MEASURE, LENGTHEN DYnamic and polylines, ALIGN's 3D three-point form.

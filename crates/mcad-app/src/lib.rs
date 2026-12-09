@@ -45,6 +45,7 @@ mod plot;
 mod selopts;
 mod solidops;
 mod solidsweep;
+mod tools;
 mod track;
 mod units;
 pub mod view3;
@@ -159,6 +160,7 @@ enum Pending {
     Inquiry(inquiry::Op),
     Block(bedit::Op),
     Qsel(selopts::Op),
+    Tool(tools::Op),
     Mode(&'static str),
     SaveAs,
     PlotName(plot::Format),
@@ -463,6 +465,7 @@ impl App {
                 Pending::Inquiry(op) => self.inquiry_input(op, text),
                 Pending::Block(op) => self.block_input(op, text),
                 Pending::Qsel(op) => self.qselect_input(op, text),
+                Pending::Tool(op) => self.tool_input(op, text),
                 Pending::Layer(op) => self.layer_input(op, text),
                 Pending::Match(stage) => self.match_input(&stage, text),
                 Pending::Mode(name) => {
@@ -542,6 +545,11 @@ impl App {
             "BEDIT" | "BSAVE" | "BCLOSE" | "ATTDEF" | "EATTEDIT" => self.start_block_cmd(&resolved),
             "ARRAYRECT" | "ARRAYPOLAR" | "ARRAYPATH" => self.start_array_variant(&resolved),
             "BREAKATPOINT" => self.start_break_at_point(),
+            "DIVIDE" | "MEASURE" | "LENGTHEN" | "ALIGN" => {
+                if let Some(kind) = tools::Kind::from_name(&resolved) {
+                    self.start_tool(kind);
+                }
+            }
             "SELECTSIMILAR" => self.select_similar(),
             "QSELECT" => self.start_qselect(),
             "LIST" => self.list_selection(),
@@ -703,6 +711,14 @@ impl App {
                 ))
         ) {
             self.layer_click(point);
+        } else if matches!(&self.pending, Some(Pending::Tool(op)) if op.picking()) {
+            let tol = PICK_RADIUS_PX / self.view.px_per_unit;
+            let hit = self.pick_for_click(point, tol);
+            if let Some(Pending::Tool(op)) = self.pending.take() {
+                self.tool_pick(op, hit, point);
+            }
+        } else if matches!(&self.pending, Some(Pending::Tool(op)) if !op.selecting()) {
+            self.submit(&format!("{x:.4},{y:.4}"));
         } else if matches!(&self.pending, Some(Pending::Block(op)) if op.picking()) {
             let tol = PICK_RADIUS_PX / self.view.px_per_unit;
             let hit = self.pick_for_click(point, tol);
