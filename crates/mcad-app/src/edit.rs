@@ -866,4 +866,29 @@ mod tests {
             .expect("1.5");
         assert!(!small.1.is_world());
     }
+
+    #[test]
+    fn plan_edits_skip_tilted_entities_but_not_lifted_ones() {
+        let mut a = app();
+        tilted_circle(&mut a, 2.0);
+        let lifted = Entity::Circle(Circle2 {
+            center: Point2::new(0.0, 0.0),
+            radius: 1.0,
+        });
+        let mut extra = Vec::new();
+        mcad_db::plane::set_plane(
+            &lifted,
+            &mut extra,
+            mcad_db::plane::Plane::new([0.0, 0.0, 1.0], 3.0),
+        );
+        a.add_entity_with(lifted, extra);
+        a.add_entity(line([0.0, 0.0], [1.0, 0.0]));
+        let got: Vec<bool> = a
+            .entities()
+            .into_iter()
+            .map(|(h, _)| a.flat_entity_of(h).is_some())
+            .collect();
+        assert_eq!(got.iter().filter(|b| **b).count(), 2, "{got:?}");
+        assert_eq!(got.iter().filter(|b| !**b).count(), 1);
+    }
 }

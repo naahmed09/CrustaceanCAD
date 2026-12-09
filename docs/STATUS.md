@@ -1360,3 +1360,11 @@ DIVIDE, MEASURE and ALIGN.
 - OVERKILL deletes duplicate lines (either direction), circles and arcs, removes zero-length lines, and joins lines that overlap or touch end to end on the same straight line. It uses the selection, or every shown unlocked object when nothing is selected, and reports the counts.
 - Not done: the dialog (tolerance, ignore-property switches, polyline and arc-segment options), and duplicate or overlapping polylines, arcs and other types.
 - Test: duplicates, reversed duplicates, overlapping and touching collinear lines and a duplicate circle.
+
+## Plan edits leave tilted entities alone
+
+BREAK, BREAKATPOINT, JOIN, CHAMFER, STRETCH, PEDIT, LENGTHEN, DIVIDE, MEASURE and ALIGN work on
+the plan's 2D coordinates, which are wrong for an entity in a tilted (or flipped) object plane.
+They now skip such entities as if they were not pickable, rather than change them with the wrong
+numbers. An entity that is only lifted along Z (normal up, any elevation) is still edited. Doing
+these edits inside a tilted plane, as TRIM, EXTEND and OFFSET now do, is still to do.

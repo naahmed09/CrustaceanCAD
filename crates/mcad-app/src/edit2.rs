@@ -728,7 +728,7 @@ impl App {
     pub(crate) fn edit2_pick(&mut self, mut op: Op, point: P) {
         let hit = self
             .pick(point, super::PICK_RADIUS_PX / self.view.px_per_unit)
-            .and_then(|h| Some((h, self.entity_of(h)?)));
+            .and_then(|h| Some((h, self.flat_entity_of(h)?)));
         match (op.stage, hit) {
             (Stage::PickFirst, Some((h, Entity::Line(_)))) => {
                 op.first = Some(h);
@@ -845,11 +845,11 @@ impl App {
                 let (Some(h1), Some((h2, Entity::Line(l2)))) = (
                     op.first,
                     self.pick(cursor, super::PICK_RADIUS_PX / self.view.px_per_unit)
-                        .and_then(|h| Some((h, self.entity_of(h)?))),
+                        .and_then(|h| Some((h, self.flat_entity_of(h)?))),
                 ) else {
                     return Vec::new();
                 };
-                let Some(Entity::Line(l1)) = self.entity_of(h1) else {
+                let Some(Entity::Line(l1)) = self.flat_entity_of(h1) else {
                     return Vec::new();
                 };
                 if h1 == h2 {
@@ -873,7 +873,7 @@ impl App {
     fn array_origin(&self) -> P {
         self.selected_handles()
             .into_iter()
-            .filter_map(|h| self.entity_of(h))
+            .filter_map(|h| self.flat_entity_of(h))
             .flat_map(|e| mcad_db::grip_points(&e))
             .map(pt)
             .next()
@@ -882,7 +882,7 @@ impl App {
 
     fn chamfer_lines(&mut self, h1: Handle, h2: Handle) {
         let (Some(Entity::Line(l1)), Some(Entity::Line(l2))) =
-            (self.entity_of(h1), self.entity_of(h2))
+            (self.flat_entity_of(h1), self.flat_entity_of(h2))
         else {
             return;
         };
@@ -910,7 +910,7 @@ impl App {
         let (Some(h), Some(first)) = (op.first, op.pts.first().copied()) else {
             return Err("no break point was given".to_string());
         };
-        let Some(Entity::Line(l)) = self.entity_of(h) else {
+        let Some(Entity::Line(l)) = self.flat_entity_of(h) else {
             return Err("BREAK works on lines in this edition.".to_string());
         };
         let project = |p: P| {
@@ -967,7 +967,7 @@ impl App {
         let items: Vec<Entity> = self
             .selected_handles()
             .into_iter()
-            .filter_map(|h| self.entity_of(h))
+            .filter_map(|h| self.flat_entity_of(h))
             .collect();
         let mut out = Vec::new();
         for r in 0..rows {
@@ -999,7 +999,7 @@ impl App {
         let items: Vec<Entity> = self
             .selected_handles()
             .into_iter()
-            .filter_map(|h| self.entity_of(h))
+            .filter_map(|h| self.flat_entity_of(h))
             .collect();
         let mut out = Vec::new();
         for k in 1..n {
@@ -1026,7 +1026,7 @@ impl App {
     /// PATH array: `n` items along the path, the first at the path's start. The selection stays
     /// where it is and the copies are moved by each point's offset from the start.
     fn finish_array_path(&mut self, op: &Op, n: u32) {
-        let Some(path) = op.first.and_then(|h| self.entity_of(h)) else {
+        let Some(path) = op.first.and_then(|h| self.flat_entity_of(h)) else {
             return;
         };
         let Some(points) = path_points(&path, n) else {
@@ -1035,7 +1035,7 @@ impl App {
         let items: Vec<Entity> = self
             .selected_handles()
             .into_iter()
-            .filter_map(|h| self.entity_of(h))
+            .filter_map(|h| self.flat_entity_of(h))
             .collect();
         let start = points[0];
         let mut added = 0;
@@ -1067,7 +1067,7 @@ impl App {
         let handles = self.selected_handles();
         let lines: Vec<(Handle, LineSeg)> = handles
             .iter()
-            .filter_map(|h| match self.entity_of(*h) {
+            .filter_map(|h| match self.flat_entity_of(*h) {
                 Some(Entity::Line(l)) => Some((*h, l)),
                 _ => None,
             })

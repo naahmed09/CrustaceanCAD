@@ -174,6 +174,16 @@ impl App {
         }
     }
 
+    /// Like `entity_of`, but `None` for an entity whose plane is not parallel to the plan with
+    /// its normal up (tilted, or flipped). Edits that work on the plan's 2D coordinates use this,
+    /// so they leave such an entity alone instead of changing it with the wrong coordinates. A
+    /// plane that is only lifted along Z is fine.
+    pub(crate) fn flat_entity_of(&self, h: Handle) -> Option<Entity> {
+        let e = self.entity_of(h)?;
+        let up = mcad_db::plane::plane_of(&e, &self.extra_of(h)).normal[2];
+        (up > 1.0 - 1e-12).then_some(e)
+    }
+
     /// True when what is pending (or nothing) takes a click as picking objects.
     pub(crate) fn pending_selecting(&self) -> bool {
         match &self.pending {
