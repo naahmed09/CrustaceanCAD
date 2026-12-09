@@ -94,8 +94,22 @@ fn a_solid_is_written_as_3dface_triangles_and_the_file_still_reads() {
     .expect("insert");
     let text = write_ascii(&db);
     assert_eq!(text.matches("3DFACE").count(), 2, "one 3DFACE per triangle");
-    // The corner 4 repeats corner 3, as a triangle is written.
-    assert!(text.contains("13\r\n0.0") || text.contains("13\n0.0"));
+    // A triangle repeats corner 3 as corner 4: groups 13, 23 and 33 equal 12, 22 and 32.
+    let pairs = ascii::parse(&text).expect("parse");
+    let value = |code: i32| -> Vec<f64> {
+        pairs
+            .iter()
+            .filter(|p| p.code == code)
+            .filter_map(|p| match &p.value {
+                mcad_db::RawValue::Real(r) => Some(*r),
+                _ => None,
+            })
+            .collect()
+    };
+    for (a, b) in [(12, 13), (22, 23), (32, 33)] {
+        assert_eq!(value(a), value(b), "group {b} repeats group {a}");
+    }
+    assert_eq!(value(33).len(), 2);
     let again = read_pairs(&ascii::parse(&text).expect("parse")).expect("read");
     // Our reader keeps 3DFACE verbatim for now; the file must still load.
     assert!(again.db.objects().count() >= 1);
