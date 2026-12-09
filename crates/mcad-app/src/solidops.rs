@@ -41,6 +41,7 @@ enum Kind {
     PressPull,
     Move3,
     Rotate3,
+    Interfere,
 }
 
 impl Kind {
@@ -55,6 +56,7 @@ impl Kind {
             Kind::PressPull => "PRESSPULL",
             Kind::Move3 => "3DMOVE",
             Kind::Rotate3 => "3DROTATE",
+            Kind::Interfere => "INTERFERE",
         }
     }
 }
@@ -165,6 +167,7 @@ impl App {
             "PRESSPULL" => Kind::PressPull,
             "3DMOVE" => Kind::Move3,
             "3DROTATE" => Kind::Rotate3,
+            "INTERFERE" => Kind::Interfere,
             _ => Kind::Intersect,
         };
         let op = Op {
@@ -253,6 +256,10 @@ impl App {
             op.base = Some(chosen);
             self.prompt = "Slice plane, an axis and where it cuts (X 2, Y 0, Z 1.5):".to_string();
             self.pending = Some(Pending::Solid(op));
+            return;
+        }
+        if op.kind == Kind::Interfere {
+            self.interfere(&chosen);
             return;
         }
         let result = match (&op.kind, &op.base) {
@@ -659,6 +666,44 @@ impl App {
     }
 
     /// Combines all `handles` with one operation, in order.
+    /// INTERFERE: reports which pairs of the chosen solids share volume, and how much. The
+    /// drawing is not changed.
+    fn interfere(&mut self, handles: &[Handle]) {
+        let solids = self.solids_of(handles);
+        if solids.len() < 2 {
+            self.log
+                .push("INTERFERE needs at least two solids.".to_string());
+            return;
+        }
+        let mut found = 0usize;
+        let mut total = 0.0;
+        for (i, (_, a)) in solids.iter().enumerate() {
+            for (j, (_, b)) in solids.iter().enumerate().skip(i + 1) {
+                match mesh_boolean(a, b, BoolOp::Intersect) {
+                    Ok(t) if !t.is_empty() => {
+                        let v = mcad_brep::solids::volume(&t);
+                        found += 1;
+                        total += v;
+                        self.log.push(format!(
+                            "Solids {} and {} interfere, shared volume {v:.4}.",
+                            i + 1,
+                            j + 1
+                        ));
+                    }
+                    Ok(_) => {}
+                    Err(msg) => self
+                        .log
+                        .push(format!("A pair could not be checked: {msg}.")),
+                }
+            }
+        }
+        self.log.push(if found == 0 {
+            "INTERFERE: no interference found.".to_string()
+        } else {
+            format!("INTERFERE: {found} interfering pair(s), total shared volume {total:.4}.")
+        });
+    }
+
     fn do_fold(&self, handles: &[Handle], op: BoolOp) -> Result<(Vec<Handle>, Tris), String> {
         let solids = self.solids_of(handles);
         let [(_, first), rest @ ..] = solids.as_slice() else {
@@ -1130,5 +1175,35 @@ mod tests {
         assert!(app.prompt.contains("axis"), "{}", app.prompt);
         make(&mut app, &["X", "0,0,0", "abc"]);
         assert!(app.prompt.contains("angle"), "{}", app.prompt);
+    }
+
+    #[test]
+    fn interfere_reports_overlap_and_changes_nothing() {
+        let mut app = App::new();
+        make(
+            &mut app,
+            &[
+                "BOX", "0,0", "2,2", "2", "BOX", "1,1,1", "3,3", "2", "BOX", "10,10", "11,11", "1",
+            ],
+        );
+        let all: Vec<Handle> = solids(&app).iter().map(|(h, _)| *h).collect();
+        app.set_selected(all);
+        app.submit("INTERFERE");
+        assert_eq!(solids(&app).len(), 3);
+        assert!(
+            app.log
+                .iter()
+                .any(|l| l.contains("1 interfering pair") && l.contains("1.0000")),
+            "{:?}",
+            app.log
+        );
+        let two: Vec<Handle> = solids(&app).iter().map(|(h, _)| *h).skip(2).collect();
+        app.set_selected(two);
+        app.submit("INTERFERE");
+        assert!(
+            app.log.iter().any(|l| l.contains("at least two")),
+            "{:?}",
+            app.log
+        );
     }
 }
